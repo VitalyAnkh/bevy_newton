@@ -4,7 +4,7 @@
 
 在第 5 章结束时，我们亲手敲出来的物理引擎已经能跑通带旋转的圆球与木箱混战（`examples/part5_spinning.rs`）。但只要你试着继续改几行窄相碰撞代码，很快就会撞上物理开发里最让人抓狂的一幕：程序前两秒跑得好好的，第 142 帧画面一切正常，到了第 143 帧，屏幕上的木箱突然原地人间蒸发——查一下坐标，它已经飞到了地下 `y = -7.31 m`，向下速度飙到了 `-710 m/s`（超过两倍音速）。
 
-为什么在 60 FPS 的实时画面里几乎不可能靠肉眼或 `println!` 抓到这类物理 Bug？算一笔账就明白了。假设半高 $0.50\,\text{m}$ 的动态木箱 $A$ 正以 $v_y = -0.50\,\text{m/s}$ 落向顶面位于 $y = 0.50\,\text{m}$ 的静态平台 $B$（接触阈值 $y = 1.00\,\text{m}$）。第 142 帧结束时木箱中心在 $y = 0.995\,\text{m}$，仅有 $5\,\text{mm}$ 轻微重叠。按我们的 **A -> B** 法线约定，正确法线应朝下指向平台 $\mathbf{n} = (0, -1)$，从而沿 $-\mathbf{n} = (0, +1)$ 把木箱向上推离地板；假如分离轴（SAT）符号写反成了 $\mathbf{n} = (0, +1)$，反手把木箱**向下**摁进地板，看看接下来**仅仅一帧（$\Delta t = 1/60\,\text{s}$，内部连跑 12 个子步，$h = 1/720\,\text{s}$）**内会发生什么：
+为什么在 60 FPS 的实时画面里几乎不可能靠肉眼或 `println!` 抓到这类物理 Bug？算一笔账就明白了。假设半高 $0.50\,\text{m}$ 的动态木箱 $A$ 正以 $v_y = -0.50\,\text{m/s}$ 落向顶面位于 $y = 0.50\,\text{m}$ 的静态平台 $B$（接触阈值 $y = 1.00\,\text{m}$）。第 142 帧结束时木箱中心在 $y = 0.995\,\text{m}$，仅有 $5\,\text{mm}$ 轻微重叠。按我们的 **A -> B** 法线约定，正确法线应朝下指向平台 $\mathbf{n} = (0, -1)$，从而沿 $-\mathbf{n} = (0, +1)$ 把木箱向上推离地板；假如分离轴（SAT）符号写反成了 $\mathbf{n} = (0, +1)$，反手把木箱**向下**摁进地板，看看接下来**仅仅一帧**（$\Delta t = 1/60\,\text{s}$，内部连跑 12 个子步，$h = 1/720\,\text{s}$）内会发生什么：
 
 | 子步序号 | 重力预测位置 $y_{\text{pred}}$ ($\text{m}$) | 穿透深度 $d$ ($\text{m}$) | 错误法线修正后 $y_{\text{solved}}$ ($\text{m}$) | 反推导出速度 $v_y$ ($\text{m/s}$) |
 | :---: | :---: | :---: | :---: | :---: |
@@ -31,7 +31,7 @@
 
 ## Step 1：手敲暂停与逐帧单步控制（`PhysicsPaused` & `PhysicsStepOnce`）
 
-在 Johan Helsing 写于 2022 年（Bevy 0.6）的原版第 6 篇教程中，他引入了第三方编辑器插件 `bevy_editor_pls` 和 `bevy_snap`，并在自定义累加器里手写 `ShouldRun::YesAndCheckAgain` 控制暂停。经历过 Bevy 升级的开发者都知道重型第三方 UI 插件经常落后主版本数月无法编译；而在现代 **Bevy 0.20** 中，内置的 `FixedUpdate` 条件门控（`.run_if(...)`）、原生 `Gizmos` 和 `serde_json` 足够直接用两百行纯正 Bevy 代码造出更轻快的专用调试器。
+在 [Johan Helsing](https://johanhelsing.studio/) 写于 2022 年（Bevy 0.6）的[原版第 6 篇教程](https://johanhelsing.studio/posts/physics-06-debugging)中，他引入了第三方编辑器插件 [`bevy_editor_pls`](https://github.com/jakobhellermann/bevy_editor_pls) 和 [`bevy_snap`](https://github.com/johanhelsing/bevy_snap)，并在自定义累加器里手写 `ShouldRun::YesAndCheckAgain` 控制暂停。经历过 Bevy 升级的开发者都知道重型第三方 UI 插件经常落后主版本数月无法编译；而在现代 [**Bevy 0.20**](https://bevyengine.org/) 中，内置的 `FixedUpdate` 条件门控（`.run_if(...)`）、原生 `Gizmos` 和 [`serde_json`](https://docs.rs/serde_json) 足够直接用两百行纯正 Bevy 代码造出更轻快的专用调试器。
 
 暂停物理模拟有一条铁律：**只能冻住 `FixedUpdate` 里的物理求解器，绝不能冻住 `Update` 里的相机、键盘监听和线框渲染。**
 
@@ -299,7 +299,7 @@ fn draw_physics_gizmos(
 ### 逐行拆解 `draw_physics_gizmos` 里的几何细节
 
 - **`let iso = Isometry2d::new(pos.0, Rot2::radians(r.as_angle()));`**：Bevy 0.20 的 2D Gizmos API 采用二维刚体等距变换 `Isometry2d`（打包了平移 `Vec2` 与旋转 `Rot2`）。把我们自定义旋量 `r.as_angle()` 喂进去后，`gizmos.rect_2d(iso, size, ...)` 会自动画出精确旋转后的碰撞框，不需要我们手动去算矩形四个顶点！
-- **`let spoke = pos.0 + r.rotate_vec(Vec2::X * radius);`**：圆本身是旋转对称的，只画圆周根本看不出球体有没有转动。我们把局部 $+X$ 半径向量 `(radius, 0)` 用 `r.rotate_vec(...)` 转到世界空间，从球心连一条**旋转辐条线（Orientation Spoke）**到圆周——下一章调试圆球在斜坡上是“打滑”还是“纯滚动”全靠这根指针！
+- **`let spoke = pos.0 + r.rotate_vec(Vec2::X * radius);`**：圆本身是旋转对称的，只画圆周根本看不出球体有没有转动。我们把局部 $+X$ 半径向量 `(radius, 0)` 用 `r.rotate_vec(...)` 转到世界空间，从球心连一条**旋转辐条线**（Orientation Spoke）到圆周——下一章调试圆球在斜坡上是“打滑”还是“纯滚动”全靠这根指针！
 - **`gizmos.arrow_2d(c.point, c.point + c.normal * config.normal_scale, MAGENTA);`**：在每个珊瑚红接触点 `c.point` 上画出一根长为 `0.45 m` 的品红色法线箭头。只要看到箭头指反了方向，符号 Bug 一秒现形。
 
 ![Gizmo 矢量诊断图层解剖与法线反号子步指数爆炸](images/svg/ch06-flipped-normal-gizmo-anatomy.svg)
@@ -375,7 +375,7 @@ fn debug_mouse_slingshot(
 
 ## Step 3：手敲确定性 JSON 快照系统（`PhysicsSnapshot`）
 
-单步执行解决了“往后慢慢看”，但万一手指按快了 `S` 跳过了第 142 帧怎么办？接下来我们正式引入 `serde` 与 `serde_json`，在 `src/debug.rs` 里敲出 `PhysicsSnapshot`，按 `K` 随时把整个世界存成可读的 JSON 文件、按 `L` 瞬间时光倒流。
+单步执行解决了“往后慢慢看”，但万一手指按快了 `S` 跳过了第 142 帧怎么办？接下来我们正式引入 [`serde`](https://serde.rs/) 与 [`serde_json`](https://docs.rs/serde_json)，在 `src/debug.rs` 里敲出 `PhysicsSnapshot`，按 `K` 随时把整个世界存成可读的 JSON 文件、按 `L` 瞬间时光倒流。
 
 ### 1. 引入 `serde` 并定义刚体快照结构
 
@@ -573,7 +573,7 @@ cargo run --example part6_debugging
 - 调试插件与 JSON 快照：`src/debug.rs`（`NewtonDebugPlugin`、`DebugGizmoConfig`、`PhysicsSnapshot`）
 - 交互沙盒示例：`examples/part6_debugging.rs`（运行 `cargo run --example part6_debugging`）
 
-注意：配套仓库中的 `src/debug.rs` 是走完全书 8 章后的最终整合版，在 `BodySnapshot` 中额外包含了第 7 章新增的 `"friction": { "static_coeff": 0.65, "dynamic_coeff": 0.65 }` 与第 8 章新增的 `"compliance": 0.0`（共 16 个刚体字段），并在 `PhysicsSnapshot` 与 `DebugGizmoConfig` 中加入了第 8 章的距离关节快照 `"joints": []`（`JointSnapshot`）和 `show_joints` 图层开关。若直接调用完整仓库的 `PhysicsSnapshot::from_json(...)`，JSON 中需包含这三项扩展字段。
+注意：配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中的 `src/debug.rs` 是走完全书 8 章后的最终整合版，在 `BodySnapshot` 中额外包含了第 7 章新增的 `"friction": { "static_coeff": 0.65, "dynamic_coeff": 0.65 }` 与第 8 章新增的 `"compliance": 0.0`（共 16 个刚体字段），并在 `PhysicsSnapshot` 与 `DebugGizmoConfig` 中加入了第 8 章的距离关节快照 `"joints": []`（`JointSnapshot`）和 `show_joints` 图层开关。若直接调用完整仓库的 `PhysicsSnapshot::from_json(...)`，JSON 中需包含这三项扩展字段。
 ```
 
 ---
@@ -587,13 +587,13 @@ cargo run --example part6_debugging
 在商业游戏里，**美术渲染画面几乎总是在“撒谎”**：角色网格带有骨骼动画平滑与脚底偏移，跟底层真实的碰撞胶囊体并不重合，空气墙与触发器（Sensor）更是完全隐形；而开放世界游戏里“玩两小时才偶发一次”的飞天 Bug 出现在测试员的主机上，现场根本没有挂载 `gdb` 调试器。为此，工业界普遍采用与我们刚才手敲架构一脉相承的两级工具：
 
 - **与图形 API 解耦的即时线框回调（`Box2D` `b2DebugDraw`、`RapierDebugRenderPlugin`、`Avian`）**：
-  物理引擎内核绝不直接绑定 Vulkan 或 DirectX。Erin Catto 在 **Box2D** 中定义了极简的抽象绘图接口 `b2Draw`（画多边形、带旋转半径线的圆、线段与坐标轴），由宿主引擎负责画上屏幕。而在 Bevy ECS 中，**Rapier**、**Avian** 和我们的 `NewtonDebugPlugin` 直接用 ECS 查询喂给内置 `Gizmos`，连虚函数回调都省了。
-- **独立进程遥测录像机（NVIDIA `PhysX Visual Debugger / Omniverse PVD` 与 `JoltViewer`）**：
-  在《地平线：西之绝境》（使用 **Jolt Physics**）或大型 Unreal/Unity 项目（使用 **PhysX**）中，单帧快照升级成了连续帧二进制遥测流（PVD 的 `.pxd2` 文件、Jolt 的 `.jor` 录像文件）。游戏后台每帧把刚体位姿、宽相包围盒树、休眠岛染色与接触冲量写入十几 MB 的录像流（剥离了几十 GB 的贴图音效）。测试员撞出飞天 Bug 后只需把 `.jor` 附件上传工单；物理程序员用独立的 **`JoltViewer`** 打开录像，像拖视频进度条一样倒回崩溃前一帧，3D 旋转放大查看出错的那根接触法线，并一键切片导出单元测试！
+  物理引擎内核绝不直接绑定 Vulkan 或 DirectX。[Erin Catto](https://box2d.org/publications/) 在 [**Box2D**](https://box2d.org/) 中定义了极简的抽象绘图接口 `b2Draw`（画多边形、带旋转半径线的圆、线段与坐标轴），由宿主引擎负责画上屏幕。而在 Bevy ECS 中，[**Rapier**](https://rapier.rs/)、[**Avian**](https://github.com/Jondolf/avian) 和我们的 `NewtonDebugPlugin` 直接用 ECS 查询喂给内置 `Gizmos`，连虚函数回调都省了。
+- **独立进程遥测录像机（NVIDIA [`PhysX Visual Debugger / Omniverse PVD`](https://developer.nvidia.com/omniverse/physx-visual-debugger) 与 [`JoltViewer`](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md)）**：
+  在《地平线：西之绝境》（使用 [**Jolt Physics**](https://github.com/jrouwe/JoltPhysics)）或大型 [Unreal](https://www.unrealengine.com/) / [Unity](https://unity.com/) 项目（使用 [**PhysX**](https://github.com/NVIDIA-Omniverse/PhysX)）中，单帧快照升级成了连续帧二进制遥测流（PVD 的 `.pxd2` 文件、Jolt 的 `.jor` 录像文件）。游戏后台每帧把刚体位姿、宽相包围盒树、休眠岛染色与接触冲量写入十几 MB 的录像流（剥离了几十 GB 的贴图音效）。测试员撞出飞天 Bug 后只需把 `.jor` 附件上传工单；物理程序员用独立的 [**`JoltViewer`**](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md) 打开录像，像拖视频进度条一样倒回崩溃前一帧，3D 旋转放大查看出错的那根接触法线，并一键切片导出单元测试！
 
 ### 2. 同机确定性 vs 跨平台联机确定性（Rollback Netcode）
 
-我们在 Step 3 里靠固定步长 `FixedUpdate` + `Entity::to_bits()` 排序实现了**同机确定性（Same-Machine Determinism）**。而在采用**回滚网络同步（Rollback Netcode）**的多人联机游戏（如采用 GGPO 架构的《街头霸王》格斗游戏、《火箭联盟》高速物理球类竞技、以及同屏两千单位的锁步 RTS）中，客户端之间只传几十字节的按键输入；一旦第 104 帧收到对手在第 100 帧的迟到按键包，引擎必须瞬间**读回第 100 帧内存快照，并在 1 毫秒内快进重算 100 → 104 共 4 帧**！只要两台设备算同一帧碰撞差了 $10^{-6}\,\text{m}$，几秒钟内蝴蝶效应就会让两边画面彻底分叉（**Desync**）。
+我们在 Step 3 里靠固定步长 `FixedUpdate` + `Entity::to_bits()` 排序实现了**同机确定性**（Same-Machine Determinism）。而在采用**回滚网络同步**（Rollback Netcode）的多人联机游戏（如采用 [GGPO](https://www.ggpo.net/) 架构的《街头霸王》格斗游戏、《火箭联盟》高速物理球类竞技、以及同屏两千单位的锁步 RTS）中，客户端之间只传几十字节的按键输入；一旦第 104 帧收到对手在第 100 帧的迟到按键包，引擎必须瞬间**读回第 100 帧内存快照，并在 1 毫秒内快进重算 100 → 104 共 4 帧**！只要两台设备算同一帧碰撞差了 $10^{-6}\,\text{m}$，几秒钟内蝴蝶效应就会让两边画面彻底分叉（**Desync**）。
 
 当联机双方分别使用 Windows PC（`x86_64`）、Mac / Switch（`aarch64` ARM）和网页端（`WebAssembly`）时，哪怕跑同一份 Rust 源码，标准 `f32` 运算依然会在末位比特（`1 ULP`）出现分叉：
 1. **浮点加法不满足结合律**：`(a + b) + c != a + (b + c)`，因为每次加法都在 24 位尾数处舍入，不同编译器的指令重排会改变末位；
@@ -604,9 +604,9 @@ cargo run --example part6_debugging
 
 | 引擎 / 方案 | 确定性级别 | 核心工程手段 | 适用场景 |
 | :--- | :--- | :--- | :--- |
-| **`bevy_newton`** | 同平台确定性 | 固定步长 `FixedUpdate` + `Entity::to_bits()` 排序 + 完整 XPBD 历史分量 JSON 快照 | 本地排障回放、无头回归测试、同架构回滚原型 |
-| **`Rapier`（开启 `enhanced-determinism`）** | 严格跨平台（单线程） | 纯软件 IEEE-754 数学库（`libm`）、禁用硬件 FMA 收缩、确定性岛屿与接触排序 | Rust / Bevy / WebAssembly 跨平台联机对战与回滚网络 |
-| **`Jolt Physics`（`CROSS_PLATFORM_DETERMINISTIC`）** | 严格跨平台（支持多核！） | 编译期 `-ffp-contract=off` 禁 FMA、自研跨平台一致 `Sin`/`ATan2`、多线程窄相结果按 `BodyID` 归并排序 | 大型 3D 跨主机/PC 多核联机动作与体育游戏 |
+| [**`bevy_newton`**](https://github.com/VitalyAnkh/bevy_newton) | 同平台确定性 | 固定步长 `FixedUpdate` + `Entity::to_bits()` 排序 + 完整 XPBD 历史分量 JSON 快照 | 本地排障回放、无头回归测试、同架构回滚原型 |
+| [**`Rapier`**](https://rapier.rs/)（开启 `enhanced-determinism`） | 严格跨平台（单线程） | 纯软件 IEEE-754 数学库（`libm`）、禁用硬件 FMA 收缩、确定性岛屿与接触排序 | Rust / Bevy / WebAssembly 跨平台联机对战与回滚网络 |
+| [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics)（`CROSS_PLATFORM_DETERMINISTIC`） | 严格跨平台（支持多核！） | 编译期 `-ffp-contract=off` 禁 FMA、自研跨平台一致 `Sin`/`ATan2`、多线程窄相结果按 `BodyID` 归并排序 | 大型 3D 跨主机/PC 多核联机动作与体育游戏 |
 | **定点数物理引擎（Fixed-Point）** | 全平台天然比特一致 | 放弃 `f32`，改用 `i32`/`i64` 定点整数（如 `65536 = 1 米`），整数算术在任何 CPU 上绝对一致 | 帧判定极严苛的 2D/2.5D 格斗游戏与大规模锁步 RTS |
 
 ---

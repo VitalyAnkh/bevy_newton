@@ -225,7 +225,7 @@ impl Plugin for NewtonPlugin {
 ### Unpacking Every Tricky Line of `solve_pos`
 
 1. **How does `query.iter_combinations_mut()` mutate two entities safely with zero `unsafe`?**
-   In standard Rust, you cannot run two nested mutable loops over the same `Query`—if outer and inner loops hit the same entity, you would create two aliased `&mut Pos` references to the exact same memory! Bevy's `iter_combinations_mut::<2>()` (inferred automatically from the 2-element array pattern `[a, b]`) solves both aliasing and double-counting at once:
+   In standard Rust, you cannot run two nested mutable loops over the same `Query`—if outer and inner loops hit the same entity, you would create two aliased `&mut Pos` references to the exact same memory! [Bevy](https://bevyengine.org/)'s `iter_combinations_mut::<2>()` (inferred automatically from the 2-element array pattern `[a, b]`) solves both aliasing and double-counting at once:
    - Given three balls $A, B, C$, it yields `[A, B]`, `[A, C]`, and `[B, C]`—never pairing `[A, A]` with itself, and never visiting `[B, A]` a second time!
    - Why `while let Some(...) = iter.fetch_next()` instead of `for`? Because each yielded pair borrows mutably from the iterator itself (a *lending iterator*), which Rust's `for` trait (`Iterator`) cannot express.
 2. **Why test `dist_sq >= combined_radius * combined_radius` before `.sqrt()`?**
@@ -241,7 +241,7 @@ Trace why: on the impact tick, `solve_pos` pushes both balls back to `x = -0.5` 
 
 How do we make colliding balls bounce like billiard balls ($e = 1.0$) or rubber ($e = 0.7$) instead of wet clay ($e = 0.0$)?
 
-Following Müller et al. (2020), XPBD separates **geometric overlap removal (`solve_pos`)** from **velocity restitution (`solve_vel`)** across a clean four-stage loop:
+Following [Müller et al. (2020)](https://matthias-research.github.io/pages/publications/PBDBodies.pdf), XPBD separates **geometric overlap removal (`solve_pos`)** from **velocity restitution (`solve_vel`)** across a clean four-stage loop:
 
 ![Position Prediction and Implicit Velocity Update](images/svg/verlet-position-update.svg)
 
@@ -550,7 +550,7 @@ impl Plugin for NewtonPlugin {
 ### Unpacking Two Key Details in `solve_vel`
 
 1. **Why switch from `iter_combinations_mut()` to `query.get_many_mut([entity_a, entity_b])`?**
-   In `solve_pos` we searched across all pairs; in `solve_vel` we already have the exact `(entity_a, entity_b)` IDs inside `contacts.0`. Bevy `0.20`'s `get_many_mut([entity_a, entity_b])` verifies `entity_a != entity_b` at runtime and hands back disjoint mutable borrows with zero `unsafe` blocks (replacing the `unsafe { query.get_unchecked(...) }` workaround required in 2022 Bevy `0.6`).
+   In `solve_pos` we searched across all pairs; in `solve_vel` we already have the exact `(entity_a, entity_b)` IDs inside `contacts.0`. Bevy `0.20`'s `get_many_mut([entity_a, entity_b])` verifies `entity_a != entity_b` at runtime and hands back disjoint mutable borrows with zero `unsafe` blocks (replacing the `unsafe { query.get_unchecked(...) }` workaround required in [Johan Helsing's 2022 Part 1 tutorial](https://johanhelsing.studio/posts/physics-01-balls) on Bevy `0.6`).
 2. **Why `bounce_threshold = 2.0 * gravity.0.length() * DELTA_TIME`?**
    Once we add a floor under Earth gravity in Chapter 02, `integrate` adds a tiny downward speed $|\mathbf{g}|\Delta t$ to resting balls every step; zeroing `e` below `2 |g| dt` keeps resting balls from buzzing forever, while vanishing (`0.0`) automatically in zero-G tabletop scenes!
 
@@ -699,7 +699,7 @@ $$
 ![Three-Stage Velocity Timeline for 2 kg vs. 1 kg Head-On Impact (e = 1.0 vs. e = 0.0)](images/svg/ch01-restitution-velocity-pass.svg)
 
 ```admonish note title="Mapping to the Companion bevy_newton Repository"
-In the companion `bevy_newton` crate, the exact four-stage pipeline you just typed is organized cleanly into modules (run `cargo run --example part1_ball_collisions` to launch the companion 3-lane demo):
+In the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) crate, the exact four-stage pipeline you just typed is organized cleanly into modules (run `cargo run --example part1_ball_collisions` to launch the companion 3-lane demo):
 - `src/components.rs` — `Pos`, `PrevPos`, `Vel`, `PreSolveVel`, `Mass`, `Restitution`, `CircleCollider`, `Gravity`;
 - `src/integrator.rs` — `integrate`, `update_velocities`, `sync_transforms`;
 - `src/collision.rs` — `collide_circle_circle` (computing circle-circle overlap depth and unit normal);
@@ -714,9 +714,9 @@ Now that your own four-stage billiard engine runs on screen, let's see how major
 
 ### 1. Degrees of Freedom (DoF) & Glenn Fiedler's *"Fix Your Timestep!"* Accumulator
 
-Our balls currently track just two coordinates $(x, y)$—a **2-DoF translational particle**. Adding box corners and orientation angle $\theta$ in Chapters 04–05 upgrades each body to a **3-DoF 2D rigid body** $(x, y, \theta)$, while 3D engines (`Jolt`, `PhysX`, `Rapier3D`, `Avian3D`) track three translation axes plus three rotation axes (**6 DoF**).
+Our balls currently track just two coordinates $(x, y)$—a **2-DoF translational particle**. Adding box corners and orientation angle $\theta$ in Chapters 04–05 upgrades each body to a **3-DoF 2D rigid body** $(x, y, \theta)$, while 3D engines ([`Jolt`](https://github.com/jrouwe/JoltPhysics), [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX), [`Rapier3D`](https://rapier.rs/), [`Avian3D`](https://github.com/Jondolf/avian)) track three translation axes plus three rotation axes (**6 DoF**).
 
-Regardless of dimension, every engine obeys one golden rule: **never feed variable render `time.delta_secs()` into physics!** As Glenn Fiedler's classic article *Fix Your Timestep!* demonstrated:
+Regardless of dimension, every engine obeys one golden rule: **never feed variable render `time.delta_secs()` into physics!** As Glenn Fiedler's classic article [*Fix Your Timestep!*](https://gafferongames.com/post/fix_your_timestep/) demonstrated:
 
 - **Framerate-dependent jump heights**: discrete Euler steps approximate gravity differently at `144 FPS` ($6.94\,\text{ms}$) versus `25 FPS` ($40\,\text{ms}$), making a jump clear a ledge on one monitor and miss on another.
 - **Window-drag explosions**: dragging a window pauses rendering for `0.5 s`, handing the next frame `dt = 0.5` and teleporting fast bodies straight through walls.
@@ -724,21 +724,21 @@ Regardless of dimension, every engine obeys one golden rule: **never feed variab
 
 Production engines universally use a **Fixed-Timestep Accumulator**: pour elapsed render time `frame_dt` into an `accumulator` bucket (capped at ~`250 ms` to prevent a lag spike from triggering an endless catch-up **"Spiral of Death"**), drain exact fixed-size cups of `FIXED_DT` to step physics deterministically, and optionally use the leftover fraction $\alpha \in [0, 1)$ to render $\operatorname{lerp}(\mathbf{x}_{\text{prev}}, \mathbf{x}_{\text{curr}}, \alpha)$:
 
-- **Unity**: `Update()` vs. **`FixedUpdate()`** (`Time.fixedDeltaTime`, default `0.02 s` / 50 Hz);
-- **Godot**: `_process(delta)` vs. **`_physics_process(delta)`** (default 60 Hz);
-- **Unreal Engine (Chaos)**: **Physics Sub-stepping** & dedicated **Async Physics Tick**;
-- **Bevy `0.20`**: the **`FixedUpdate`** + **`Time<Fixed>`** schedule we wired into `NewtonPlugin`.
+- [**Unity**](https://unity.com/): `Update()` vs. **`FixedUpdate()`** (`Time.fixedDeltaTime`, default `0.02 s` / 50 Hz);
+- [**Godot**](https://godotengine.org/): `_process(delta)` vs. **`_physics_process(delta)`** (default 60 Hz);
+- [**Unreal Engine (Chaos)**](https://www.unrealengine.com/): **Physics Sub-stepping** & dedicated **Async Physics Tick**;
+- [**Bevy `0.20`**](https://bevyengine.org/): the **`FixedUpdate`** + **`Time<Fixed>`** schedule we wired into `NewtonPlugin`.
 
 ![Variable-Framerate Trajectory Drift vs. the Universal Fixed-Timestep Accumulator](images/svg/ch01-fixed-vs-variable-timestep.svg)
 
 ### 2. Explicit Velocity (`Box2D` / `Rapier`) vs. Position-Difference Velocity (`XPBD`)
 
-- **Velocity-first (`Box2D`, `Rapier`, `Jolt`)**: `Vel` is primary; impulse iterations mutate `Vel`, and `pos += vel * dt` runs last. Easy for gameplay velocity edits (`vel.y = 8.0`), at the cost of gradual positional wall-sinking.
-- **Position-first (`Avian` & our XPBD engine)**: projecting `Pos` first prevents wall-sinking outright, then `update_vel` overwrites `Vel = (Pos - PrevPos) / dt`. Caching `PreSolveVel` preserves elastic bounce, and starting `integrate` from explicit `Vel` lets gameplay scripts between ticks read and write `Vel` just as cleanly as in `Box2D`!
+- **Velocity-first ([`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), [`Jolt`](https://github.com/jrouwe/JoltPhysics))**: `Vel` is primary; impulse iterations mutate `Vel`, and `pos += vel * dt` runs last. Easy for gameplay velocity edits (`vel.y = 8.0`), at the cost of gradual positional wall-sinking.
+- **Position-first ([`Avian`](https://github.com/Jondolf/avian) & our XPBD engine)**: projecting `Pos` first prevents wall-sinking outright, then `update_vel` overwrites `Vel = (Pos - PrevPos) / dt`. Caching `PreSolveVel` preserves elastic bounce, and starting `integrate` from explicit `Vel` lets gameplay scripts between ticks read and write `Vel` just as cleanly as in `Box2D`!
 
 ### 3. Resting Bounce Thresholds Across Engines
 
-- **Fixed world-speed cutoffs (`Box2D` / `Rapier` / `PhysX`)**: `Box2D` (`b2_velocityThreshold`) and `Rapier` default to **`1.0 m/s`** (`PhysX` defaults to **`2.0 m/s`**), treating slower impacts as $e = 0$. Great for quieting 60 Hz stacks, though slow `0.5 m/s` billiard shots stick to cushions unless you lower the cutoff manually.
+- **Fixed world-speed cutoffs ([`Box2D`](https://box2d.org/) / [`Rapier`](https://rapier.rs/) / [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX))**: `Box2D` (`b2_velocityThreshold`) and `Rapier` default to **`1.0 m/s`** (`PhysX` defaults to **`2.0 m/s`**), treating slower impacts as $e = 0$. Great for quieting 60 Hz stacks, though slow `0.5 m/s` billiard shots stick to cushions unless you lower the cutoff manually.
 - **Gravity-scaled cutoff (XPBD)**: our `2.0 * |g| * dt` vanishes (`0.0`) in zero-G billiards and shrinks to $\approx 0.027\,\text{m/s}$ once Chapter 03 enables 12 substeps ($h = \frac{1}{720}\,\text{s}$), preserving gentle settling bounces before locking dead still.
 
 ---

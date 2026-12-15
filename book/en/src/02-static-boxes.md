@@ -235,7 +235,7 @@ Now let's wire static boxes into `my_xpbd/src/lib.rs` with three small, clean up
 1. **Add `Without<StaticBody>` to dynamic queries** (`integrate`, `update_vel`, `solve_pos_balls`) so static entities are never integrated as particles.
 2. **Pull `contacts.0.clear()` into a dedicated `clear_contacts` system** right before `solve_pos_balls` and `solve_pos_static_boxes`, so both systems append their `(entity_a, entity_b, n)` records into the same `Contacts` list.
 3. **Make one unified `solve_vel` handle both ball-ball and ball-wall bounces!**
-   Instead of duplicating a separate `StaticContacts` resource and `solve_vel_statics` function, wrap `Vel` and `Mass` in `Option<...>` and query `Has<StaticBody>`: whenever an entity has `StaticBody`, its inverse mass is `0.0` and its velocity defaults to `Vec2::ZERO`. The exact same impulse formula handles both dynamic and static collisions!
+   Instead of duplicating a separate `StaticContacts` resource and `solve_vel_statics` function (as in [Johan Helsing's 2022 Part 2 tutorial](https://johanhelsing.studio/posts/physics-02-static-boxes)), wrap `Vel` and `Mass` in `Option<...>` and query `Has<StaticBody>`: whenever an entity has `StaticBody`, its inverse mass is `0.0` and its velocity defaults to `Vec2::ZERO`. The exact same impulse formula handles both dynamic and static collisions!
 
 Update the systems and `NewtonPlugin` in `my_xpbd/src/lib.rs` (every iterative change from Chapter 01 is marked with `<-- NEW`):
 
@@ -428,7 +428,7 @@ impl Plugin for NewtonPlugin {
 }
 ```
 
-Notice why `solve_pos_static_boxes` can use a simple nested `for` loop instead of `iter_combinations_mut()`: `Without<StaticBody>` on `balls` and `With<StaticBody>` on `boxes` prove to Bevy's scheduler that those two queries are **100% disjoint**!
+Notice why `solve_pos_static_boxes` can use a simple nested `for` loop instead of `iter_combinations_mut()`: `Without<StaticBody>` on `balls` and `With<StaticBody>` on `boxes` prove to [Bevy](https://bevyengine.org/)'s scheduler that those two queries are **100% disjoint**!
 
 ### Hand-Coding the Marble Pour Demo (`examples/marble_pour.rs`)
 
@@ -587,7 +587,7 @@ flowchart LR
 ```
 
 ````admonish note title="Mapping to the Companion bevy_newton Repository"
-In the companion `bevy_newton` crate, run `cargo run --release --example part2_static_boxes` to launch the finished showcase:
+In the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) crate, run `cargo run --release --example part2_static_boxes` to launch the finished showcase:
 - `src/components.rs` — `StaticBody`, `BoxCollider`, and `Mass::STATIC`;
 - `src/collision.rs` — circle-vs-box narrowphase (combining the exact `clamp` and `dx / dy` shallowest-face rescue you just typed with unified shape dispatch from **Chapter 04** and tilted-shelf local rotation from **Chapter 05**!);
 - `src/solver.rs` — unified inverse-mass position and velocity solvers handling $w > 0$ and $w = 0$ identically.
@@ -599,7 +599,7 @@ In the companion `bevy_newton` crate, run `cargo run --release --example part2_s
 
 ### 1. The Unified Table Behind `Dynamic`, `Static`, and `Kinematic` Bodies
 
-Open Unity, Unreal, Godot, `Box2D`, `Rapier`, or `Jolt Physics` and every rigid-body inspector offers the exact same three choices—all driven underneath by **inverse mass $w$** and **velocity authority**:
+Open [Unity](https://unity.com/), [Unreal Engine](https://www.unrealengine.com/), [Godot](https://godotengine.org/), [`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), or [`Jolt Physics`](https://github.com/jrouwe/JoltPhysics) and every rigid-body inspector offers the exact same three choices—all driven underneath by **inverse mass $w$** and **velocity authority**:
 
 | Archetype | Inverse Mass $w = 1/m$ | Velocity $\mathbf{v}$ Source | Everyday Examples | Engine-Level Optimizations |
 | :--- | :--- | :--- | :--- | :--- |
@@ -611,7 +611,7 @@ Look at **Kinematic Bodies**: an elevator rising at $+2.0\,\text{m/s}$ under a $
 
 ### 2. The Collider Shape Zoo & the Famous Tile-Seam "Ghost Collision" Bug
 
-Commercial engines (`Box2D`, `Rapier`/`Parry`, `Jolt`, `PhysX`) offer six standard collider shapes ordered from cheapest to heaviest:
+Commercial engines ([`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/) / [`Parry`](https://parry.rs/), [`Jolt`](https://github.com/jrouwe/JoltPhysics), [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX)) offer six standard collider shapes ordered from cheapest to heaviest:
 
 1. **Sphere / Circle**: center + radius; rotation-invariant, fastest test possible.
 2. **Capsule**: a line segment inflated by radius $r$ (rectangle + two semicircles in 2D; cylinder + two hemispheres in 3D)—nearly as fast as a circle with zero sharp corners.
@@ -627,7 +627,7 @@ Build a flat floor out of ten flush `1m × 1m` `StaticBox` tiles ($y = 1.0000\,\
 Production games cure internal-edge ghost collisions two ways:
 
 - **Use a `Capsule` (or rounded bottom) for character controllers**: a rounded bottom meets tile corners from above so radial clamping points almost purely upward (`+Y`), gliding smoothly across seams;
-- **Weld internal edges in the engine**: `Box2D` uses `b2ChainShape` *ghost vertices*, `Jolt` runs `EnhancedInternalEdgeRemoval`, and `PhysX` plus `Rapier` (`TriMeshFlags::FIX_INTERNAL_EDGES`) mask internal mesh edges during cooking. When laying out flat floors, prefer one merged `StaticBox` slab over abutting micro-tiles!
+- **Weld internal edges in the engine**: [`Box2D`](https://box2d.org/) uses `b2ChainShape` *ghost vertices*, [`Jolt`](https://github.com/jrouwe/JoltPhysics) runs `EnhancedInternalEdgeRemoval`, and [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX) plus [`Rapier`](https://rapier.rs/) (`TriMeshFlags::FIX_INTERNAL_EDGES`) mask internal mesh edges during cooking. When laying out flat floors, prefer one merged `StaticBox` slab over abutting micro-tiles!
 
 ![Dynamic, Static & Kinematic Body Archetypes and the Tile-Seam Ghost Collision Problem](images/svg/ch02-body-types-and-capsule-seams.svg)
 
@@ -635,9 +635,9 @@ Production games cure internal-edge ghost collisions two ways:
 
 Branch 2 rescues any fast ball whose center lands *inside* a box at the end of a step. What if a $0.02\,\text{m}$ rifle bullet flies at $300\,\text{m/s}$, jumping $5.0\,\text{m}$ per 60 Hz frame—$2.0\,\text{m}$ in front of a $0.2\,\text{m}$ door on Frame $k$ and $2.8\,\text{m}$ *behind* it on Frame $k+1$, touching nothing on either snapshot? Production engines fight **Discrete Tunneling** across three tiers:
 
-1. **Collider Thickness + Substepping (`bevy_newton`, `Avian`, `PhysX 5 TGS`)**: splitting 60 Hz into 12 substeps ($h = \frac{1}{720}\,\text{s}$) in Chapter 03 shrinks per-step travel by $12\times$, curing tunneling for 99% of objects at near-zero complexity.
-2. **Speculative Contacts (`Box2D v3`, `PhysX`, Unity)**: inflate broadphase AABBs along velocity *before* moving and pre-insert a positive-gap ($C > 0$) braking constraint—parallel-friendly with no time rewinding.
-3. **Swept Time-of-Impact (TOI) CCD (`Rapier`, `Jolt`, `Bullet`, `Box2D` bullets)**: sweep the moving circle from $\mathbf{p}_0$ to $\mathbf{p}_1$ into a spacetime capsule, solve for the exact first-touch fraction $t^* \in [0, 1]$, bounce at $t^*$, and simulate $1 - t^*$—exact even for Mach-speed bullets, enabled selectively via `ccd_enabled`.
+1. **Collider Thickness + Substepping ([`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton), [`Avian`](https://github.com/Jondolf/avian), [`PhysX 5 TGS`](https://github.com/NVIDIA-Omniverse/PhysX))**: as Macklin et al. showed in [*Small Steps in Physics Simulation*](https://mmacklin.com/smallsteps.pdf), splitting 60 Hz into 12 substeps ($h = \frac{1}{720}\,\text{s}$) in Chapter 03 shrinks per-step travel by $12\times$, curing tunneling for 99% of objects at near-zero complexity.
+2. **Speculative Contacts ([`Box2D v3`](https://box2d.org/posts/2024/02/solver2d/), [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX), [Unity](https://unity.com/))**: inflate broadphase AABBs along velocity *before* moving and pre-insert a positive-gap ($C > 0$) braking constraint—parallel-friendly with no time rewinding.
+3. **Swept Time-of-Impact (TOI) CCD ([`Rapier`](https://rapier.rs/), [`Jolt`](https://github.com/jrouwe/JoltPhysics), [`Bullet`](https://github.com/bulletphysics/bullet3), [`Box2D`](https://box2d.org/) bullets)**: sweep the moving circle from $\mathbf{p}_0$ to $\mathbf{p}_1$ into a spacetime capsule, solve for the exact first-touch fraction $t^* \in [0, 1]$, bounce at $t^*$, and simulate $1 - t^*$—exact even for Mach-speed bullets, enabled selectively via `ccd_enabled`.
 
 ---
 

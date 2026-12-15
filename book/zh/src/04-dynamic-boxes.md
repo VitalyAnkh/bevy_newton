@@ -13,7 +13,7 @@
 1. **第 1 步：统一形状分发与 `DynamicBoxBundle`**——用 `Collider` 枚举把所有形状组合收拢进单一入口 `collide_shapes`，逐行拆解 `(Box, Circle)` 颠倒参数时的法线取反铁律。
 2. **第 2 步：手敲第 1 版矩形窄相（4 轴分离轴定理 SAT）**——从手电筒照影子的直觉推导出有向矩形投影半径公式，写出 35 行 4 轴 SAT 检测，让动态木箱第一次稳稳落在地板上并相互弹开。
 3. **第 3 步：迭代升级为接触点流形（Sutherland-Hodgman 边裁剪）**——发现“只有推出方向、不知道撞在哪个点”的局限，先单独写通 22 行线段半空间裁剪器 `clip_segment_to_line`，再拼上参考面/入射边裁剪，输出精确的单点或双点 `ContactManifold`，并在货架边缘亲眼目睹悬空不倒的“冰球砖块”奇观。
-4. **第 4 步：手算 $3:4:5$ 旋转矩形真账与工业界视野**——逐项手算两块重叠矩形的 4 轴投影、边裁剪插值与位置修正，再延伸探讨主流引擎如何处理凹形状（组合碰撞体、`V-HACD`）以及 **SAT 与 GJK + EPA（闵可夫斯基差）** 的分工。
+4. **第 4 步：手算 $3:4:5$ 旋转矩形真账与工业界视野**——逐项手算两块重叠矩形的 4 轴投影、边裁剪插值与位置修正，再延伸探讨主流引擎如何处理凹形状（组合碰撞体、[`V-HACD`](https://github.com/kmammou/v-hacd)）以及 **SAT 与 GJK + EPA（闵可夫斯基差）** 的分工。
 
 ---
 
@@ -149,7 +149,7 @@ pub fn collide_shapes(
 
 设矩形 $X$ 的半宽、半高为 $\mathbf{h}_X = (h_{X,x}, h_{X,y}) = \frac{1}{2}\mathbf{s}_X$。它的四个角点相对于中心 $\mathbf{p}_X$ 的偏移向量是 $\pm h_{X,x}\mathbf{u}_X \pm h_{X,y}\mathbf{v}_X$。
 
-把这四个角点往任意单位候选轴 $\mathbf{L}$（$\|\mathbf{L}\| = 1$）上做点乘投影，哪个角点伸得最远？当然是两项都取正号的时候！因此矩形 $X$ 在轴 $\mathbf{L}$ 上的**投影半宽（影子半径）**为：
+把这四个角点往任意单位候选轴 $\mathbf{L}$（$\|\mathbf{L}\| = 1$）上做点乘投影，哪个角点伸得最远？当然是两项都取正号的时候！因此矩形 $X$ 在轴 $\mathbf{L}$ 上的**投影半宽**（影子半径）为：
 
 $$
 r_X(\mathbf{L}) = h_{X,x} |\mathbf{u}_X \cdot \mathbf{L}| + h_{X,y} |\mathbf{v}_X \cdot \mathbf{L}|
@@ -332,7 +332,7 @@ fn clip_segment_to_line(
 - **为什么 `d0 * d1 < 0.0` 能精准抓出“跨界线段”？**
   - 如果两个端点都在界内（$d_0 \le 0,\; d_1 \le 0$），前面两个 `if` 已经把两个点都收进 `out`（`count == 2`），整条线段完好无损；
   - 如果两个端点都在界外（$d_0 > 0,\; d_1 > 0$），前面两个 `if` 一个没进，且 $d_0 \cdot d_1 > 0$，函数直接返回 `count == 0`（整条线段被切光）；
-  - 唯独**一端界内（$< 0$）、一端界外（$> 0$）**时，乘积严格小于零 $d_0 \cdot d_1 < 0$！此时我们需要在边界线上补切出一个新端点，凑齐裁剪后的线段。
+  - 唯独**一端在界内、另一端在界外**（分别 $< 0$ 与 $> 0$）时，乘积严格小于零 $d_0 \cdot d_1 < 0$！此时我们需要在边界线上补切出一个新端点，凑齐裁剪后的线段。
 - **插值比例 `let t = d0 / (d0 - d1);` 是怎么来的？**
   沿着线段从 `v0` 走到 `v1`，任一点 $\mathbf{p}(t) = \mathbf{v}_0 + t(\mathbf{v}_1 - \mathbf{v}_0)$（$t \in [0, 1]$）到边界线的有符号距离是线性变化的：$d(t) = d_0 + t(d_1 - d_0)$。我们要找恰好压在边界线上的交点，令 $d(t) = 0$：
   $$
@@ -560,12 +560,14 @@ pub fn solve_positions(
 原因再清楚不过了：我们的木箱目前只有 $(x, y)$ 两个平动自由度，完全不会旋转！而我们刚刚在 `ContactManifold` 里千辛万苦裁剪出来的精确世界接触点 `point`，正是下一章算出力臂与旋转力矩、让这只悬空木箱顺着台角翻滚坠落的钥匙！
 
 ```admonish note title="对照 bevy_newton 仓库完整源码"
-在配套完整仓库 `bevy_newton` 中，本章手敲的几何与分发代码对应：
+在配套完整仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，本章手敲的几何与分发代码对应：
 - **`src/components.rs`**：`Collider` 与 `Collider::resolve`；
 - **`src/collision.rs`**：`ContactPoint`、`ContactManifold`、`clip_segment_to_line`、`collide_box_box` 与 `collide_shapes`（完整仓库已包含下一章马上加上的 `Rot` 旋转参数与 `r_a, r_b` 力臂字段）。
 
 运行配套示例即可观看动态木箱与圆球在 $\pm 18^\circ$ 漏斗斜板上的混合倾泻大混战（完整仓库已开启旋转；若想在配套示例中复现本章末尾滑稽的“悬空冰球砖块”，只需给 `DynamicBoxBundle` 加上 `inertia: MomentOfInertia::LOCKED`）：
 `cargo run --example part4_dynamic_boxes`
+
+本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 4 篇 [Physics engine - Part 4: Dynamic boxes](https://johanhelsing.studio/posts/physics-04-dynamic-boxes)；原文借助外部几何库求接触点，本书改为手写 4 轴 SAT 与边裁剪。
 ```
 
 ---
@@ -626,23 +628,23 @@ pub fn solve_positions(
 
 ## 延伸视野：主流物理引擎是怎么做窄相几何的？
 
-亲手写完 4 轴 SAT 与边裁剪后，我们来看看商业引擎（`Box2D`、`Rapier`、`PhysX`、`Jolt`、`Bullet`）在面对更复杂的游戏几何时是如何扩展这套思路的。
+亲手写完 4 轴 SAT 与边裁剪后，我们来看看商业引擎（[`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/)、[`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`Bullet`](https://github.com/bulletphysics/bullet3)）在面对更复杂的游戏几何时是如何扩展这套思路的。
 
 ### 1. 游戏里的凹形状（椅子、圆环、山谷地形）怎么碰撞？
 
 前面提到，几乎所有物理引擎的底层窄相函数都硬性要求输入必须是**凸形状**——因为一只凹陷的 `U` 形碗扣在木梁上会同时在左右两处刺入，单区间投影假设会当场失效。那真实游戏里满地都是凹形状，工业界怎么破？通用三条流水线：
-1. **组合碰撞体（Compound Shapes，动态物体首选）**：把一把凹形椅子拆成“1 块座板矩形 + 1 块靠背矩形 + 4 根椅腿胶囊体”，绑在同一个刚体实体上共享质心。Unity、Unreal、Godot、`Jolt` 与 `Rapier` 中设计师最爱这套做法，既快又能给出极其干净的接触法线。
+1. **组合碰撞体（Compound Shapes，动态物体首选）**：把一把凹形椅子拆成“1 块座板矩形 + 1 块靠背矩形 + 4 根椅腿胶囊体”，绑在同一个刚体实体上共享质心。[Unity](https://unity.com/)、[Unreal](https://www.unrealengine.com/)、[Godot](https://godotengine.org/)、`Jolt` 与 `Rapier` 中设计师最爱这套做法，既快又能给出极其干净的接触法线。
 2. **离线自动凸分解（`V-HACD`）**：对美术导入的复杂动态网格（如碎石块或异形武器），在资产导入管线运行 **V-HACD（体积层次近似凸分解）** 算法，自动把凹网格切成一簇紧密拼接的凸多胞体（Convex Hulls）。
 3. **静态三角网格与高度图（`TriMesh` / `Heightfield`）**：对于永远不动的山体地形，引擎用空间树（`BVH`）直接管理成千上万个三角形——整座山虽然是凹的，但**每一个单独的三角形都是凸的**！动态刚体只需同附近筛出的两三个凸三角形逐一做凸碰撞即可。
 
 ### 2. 窄相两大几何支柱：SAT vs 闵可夫斯基差（GJK + EPA）
 
-在凸形状内部，除了我们刚写的 SAT，`Bullet`、`PhysX`、`Jolt` 与 `Rapier`（底层几何库 `Parry`）源码里还常驻着另一套大名鼎鼎的组合拳——**GJK + EPA**：
+在凸形状内部，除了我们刚写的 SAT，`Bullet`、`PhysX`、`Jolt` 与 `Rapier`（底层几何库 [`Parry`](https://parry.rs/)）源码里还常驻着另一套大名鼎鼎的组合拳——**GJK + EPA**：
 
 ![窄相碰撞两大几何支柱对比：SAT 手电筒投影分离轴 vs GJK 闵可夫斯基差原点包含测试](images/svg/ch04-sat-vs-gjk-minkowski.svg)
 
 - **分离轴定理（SAT）**：对二维矩形（**4 条轴**）或三维长方体（$3 + 3 + 3\times 3 = \mathbf{15}$ 条轴）这类边数极少的高频图元，SAT 是一串无循环的直线型点乘，哪怕发生极深穿模也能一步算出精确法线，配合边裁剪直接产出饱满的双点/四点接触面。
-- **闵可夫斯基差与 GJK + EPA（通用凸体之王）**：当 3D 引擎同时包含圆锥、圆柱与 64 顶点任意凸包时，两两手写分离轴就不现实了。1988 年提出的 **GJK（Gilbert-Johnson-Keerthi）** 算法抓住了一个等价关系：“形状 $A$ 与 $B$ 有公共点 $\mathbf{p}$” $\iff$ **“原点 $(0, 0) = \mathbf{p} - \mathbf{p}$ 落在点集差 $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$（闵可夫斯基差）内部”**！GJK 甚至不需要算出整个 $A \ominus B$，只需每种形状提供一个三行代码的**支撑点函数（Support Function：“返回你在方向 $\mathbf{d}$ 上最远的点”）**，就能在 $A \ominus B$ 里迭代 3～5 步围出逼近原点的单纯形（三角形/四面体）。一旦判定已穿透（原点在 $A \ominus B$ 内部），再接力运行 **EPA（扩展多胞体算法）** 把内部单纯形往外撑大，找到离原点最近的外壁作为推出法线。
+- **闵可夫斯基差与 GJK + EPA（通用凸体之王）**：当 3D 引擎同时包含圆锥、圆柱与 64 顶点任意凸包时，两两手写分离轴就不现实了。1988 年提出的 [**GJK（Gilbert-Johnson-Keerthi）**](https://doi.org/10.1109/56.2083) 算法抓住了一个等价关系：“形状 $A$ 与 $B$ 有公共点 $\mathbf{p}$” $\iff$ **“原点 $(0, 0) = \mathbf{p} - \mathbf{p}$ 落在点集差 $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$（闵可夫斯基差）内部”**！GJK 甚至不需要算出整个 $A \ominus B$，只需每种形状提供一个三行代码的**支撑点函数（Support Function：“返回你在方向 $\mathbf{d}$ 上最远的点”）**，就能在 $A \ominus B$ 里迭代 3～5 步围出逼近原点的单纯形（三角形/四面体）。一旦判定已穿透（原点在 $A \ominus B$ 内部），再接力运行 **EPA（扩展多胞体算法）** 把内部单纯形往外撑大，找到离原点最近的外壁作为推出法线。
 
 因此在真实工业引擎中，**混合窄相分发（Hybrid Dispatch）** 是绝对主流：占游戏碰撞总量 $80\%$ 以上的 `球`、`胶囊体` 与 `箱—箱（Box-Box）` 走解析公式与特化 **SAT**，其余高阶凸包与扫掠查询交给 **GJK + EPA**。
 
@@ -661,4 +663,4 @@ pub fn solve_positions(
 3. **故意注释掉法线校准，目击“一帧吞噬”**：
    在自己的手敲代码（或 `src/collision.rs` 的 `collide_box_box`）里，试着临时注释掉 `if d.dot(normal) < 0.0 { normal = -normal; }`，让一只木箱从**左侧**撞向另一只木箱，观察反向法线如何在单帧 12 个子步内把两只木箱吸进彼此体内并弹飞出屏幕（测完记得恢复！）。
 
-现在，我们的 `ContactManifold` 已经能精准算出每一次碰撞的世界接触点 `point`。下一章，我们正式放开二维刚体的第三个自由度——手敲**单位圆旋子 `Rot { cos, sin }`、转动惯量、广义逆质量与现代 Bevy `0.20` 刚体构造器**，让那只悬在货架边缘的木箱真正翻滚起来！
+现在，我们的 `ContactManifold` 已经能精准算出每一次碰撞的世界接触点 `point`。下一章，我们正式放开二维刚体的第三个自由度——手敲**单位圆旋子 `Rot { cos, sin }`、转动惯量、广义逆质量与现代 [Bevy `0.20`](https://bevyengine.org/) 刚体构造器**，让那只悬在货架边缘的木箱真正翻滚起来！

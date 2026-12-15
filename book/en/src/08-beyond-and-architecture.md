@@ -22,11 +22,11 @@ In this final chapter, we will first complete the last coding milestone of our e
 
 ### 1. Why Classic PBD Could Never Author Frame-Rate-Invariant Springs
 
-In classic 2007 PBD, turning a rigid distance constraint $C(\mathbf{p}_a, \mathbf{p}_b) = \|\mathbf{p}_b - \mathbf{p}_a\| - L_0 = 0$ into a soft spring meant multiplying each positional pullback by a dimensionless factor $s \in (0, 1]$ (say $s = 0.2$, removing $20\%$ of stretch per pass):
+In [classic 2007 PBD](https://matthias-research.github.io/pages/publications/posBasedDyn.pdf), turning a rigid distance constraint $C(\mathbf{p}_a, \mathbf{p}_b) = \|\mathbf{p}_b - \mathbf{p}_a\| - L_0 = 0$ into a soft spring meant multiplying each positional pullback by a dimensionless factor $s \in (0, 1]$ (say $s = 0.2$, removing $20\%$ of stretch per pass):
 - At **1 substep per frame**, residual stretch stays at $(1 - 0.2)^1 = 80\%$—a soft elastic cord.
 - Raise `SubstepCount` to `12` to stabilize a nearby box tower, and that multiplier compounds twelve times per frame: $(1 - 0.2)^{12} \approx 6.87\%$! Your soft rope bridge abruptly stiffens into a steel beam! Switching from 60 Hz to 120 Hz breaks every spring in the game all over again.
 
-In 2016, Macklin and Müller solved this starting from Hooke's elastic potential energy $U(\mathbf{x}) = \frac{1}{2} k C(\mathbf{x})^2$. Because storing infinite stiffness $k \to \infty$ for a rigid rod overflows IEEE-754 floats into `f32::INFINITY` and `NaN`, XPBD stores inverse stiffness—**compliance** $\alpha = \frac{1}{k}$ (in $\text{m/N}$): a rigid iron link is simply $\alpha = 0.0$, while a $k = 500\,\text{N/m}$ spring is $\alpha = 0.002\,\text{m/N}$.
+In 2016, [Macklin and Müller](https://mmacklin.com/xpbd.pdf) solved this starting from Hooke's elastic potential energy $U(\mathbf{x}) = \frac{1}{2} k C(\mathbf{x})^2$. Because storing infinite stiffness $k \to \infty$ for a rigid rod overflows IEEE-754 floats into `f32::INFINITY` and `NaN`, XPBD stores inverse stiffness—**compliance** $\alpha = \frac{1}{k}$ (in $\text{m/N}$): a rigid iron link is simply $\alpha = 0.0$, while a $k = 500\,\text{N/m}$ spring is $\alpha = 0.002\,\text{m/N}$.
 
 Equating physical restoring force $\mathbf{F}_c = -\nabla U^T = -\frac{1}{\alpha} C(\mathbf{x}) \nabla C^T$ with implicit position-integration force $\mathbf{F}_c = \frac{\lambda}{h^2} \nabla C^T$ (over substep $h = \Delta t_{\text{sub}}$) gives $C(\mathbf{x}) + \tilde{\alpha} \lambda = 0$, where **timestep-scaled compliance** is:
 $$\tilde{\alpha} = \frac{\alpha}{\Delta t_{\text{sub}}^2} \qquad (\text{units: }\text{kg}^{-1}\text{, identical to inverse mass } w\text{!})$$
@@ -118,7 +118,7 @@ impl DistanceJoint {
 }
 ```
 
-Thanks to Bevy 0.20's `#[require(Compliance)]`, spawning `DistanceJoint::new(a, b, 1.45)` alone defaults to `Compliance(0.0)` (an unyielding chain link); adding `Compliance::from_stiffness(450.0)` turns it into a calibrated $450\,\text{N/m}$ spring!
+Thanks to [Bevy 0.20](https://bevyengine.org/)'s `#[require(Compliance)]`, spawning `DistanceJoint::new(a, b, 1.45)` alone defaults to `Compliance(0.0)` (an unyielding chain link); adding `Compliance::from_stiffness(450.0)` turns it into a calibrated $450\,\text{N/m}$ spring!
 
 This is also where our **Chapter 6 Step 3 forward clue** pays off! Look at `entity_a: Entity` and `entity_b: Entity` inside `DistanceJoint`: because pressing `L` to restore a snapshot despawns old entities and spawns fresh ones with incremented `(index, generation)` counters, open `src/debug.rs`, add `pub compliance: f32` as the 16th field of `BodySnapshot`, and add `JointSnapshot`—remapping raw `Entity` handles into `0..bodies.len()` indices (alongside `show_joints` in `draw_physics_gizmos` to draw gold joint lines):
 
@@ -410,7 +410,7 @@ Now that every gear of our 1,500-line engine works in your own hands, let's see 
 
 ### 1. Soft Constraints Across Engines: XPBD $\alpha$ vs. Harmonic Oscillators `(Hz, ζ)`
 
-Raw stiffness $k = 500\,\text{N/m}$ has one level-design catch: a $500\,\text{N/m}$ suspension tuned for a $10\,\text{kg}$ kart bottoms out $39.2\,\text{m}$ underground ($\Delta y = mg/k$) when pasted onto a $2{,}000\,\text{kg}$ truck! Erin Catto's **Box2D v2/v3 (`TGS Soft`)**, **Rapier (`SpringParameters`)**, and **Avian** expose two **mass-independent** harmonic-oscillator knobs instead: **Natural Frequency $f_{\text{Hz}}$** (`2 Hz` plush sedan, `10 Hz` taut sports car) and **Damping Ratio $\zeta$** ($\zeta = 1.0$ critical damping settles fastest with zero overshoot). With effective mass $m_{\text{eff}} = (w_a + w_b)^{-1}$ and $\omega_n = 2\pi f_{\text{Hz}}$, converting `(f_Hz, ζ)` into XPBD compliance $\alpha$ takes one line:
+Raw stiffness $k = 500\,\text{N/m}$ has one level-design catch: a $500\,\text{N/m}$ suspension tuned for a $10\,\text{kg}$ kart bottoms out $39.2\,\text{m}$ underground ($\Delta y = mg/k$) when pasted onto a $2{,}000\,\text{kg}$ truck! [Erin Catto](https://box2d.org/publications/)'s [**Box2D v2/v3**](https://box2d.org/) (`TGS Soft`), [**Rapier**](https://rapier.rs/) (`SpringParameters`), and [**Avian**](https://github.com/Jondolf/avian) expose two **mass-independent** harmonic-oscillator knobs instead: **Natural Frequency $f_{\text{Hz}}$** (`2 Hz` plush sedan, `10 Hz` taut sports car) and **Damping Ratio $\zeta$** ($\zeta = 1.0$ critical damping settles fastest with zero overshoot). With effective mass $m_{\text{eff}} = (w_a + w_b)^{-1}$ and $\omega_n = 2\pi f_{\text{Hz}}$, converting `(f_Hz, ζ)` into XPBD compliance $\alpha$ takes one line:
 $$k = m_{\text{eff}} \omega_n^2 = \frac{(2\pi f_{\text{Hz}})^2}{w_a + w_b} \quad \Longrightarrow \quad \alpha = \frac{1}{k} = \frac{w_a + w_b}{(2\pi f_{\text{Hz}})^2}, \qquad c_{\text{damp}} = 2 \zeta m_{\text{eff}} \omega_n$$
 For our $2\,\text{kg}, 500\,\text{N/m}$ worked example, $f_{\text{Hz}} = \frac{\sqrt{250}}{2\pi} \approx 2.516\,\text{Hz}$!
 
@@ -424,7 +424,7 @@ Every joint class in a commercial engine simply removes **Degrees of Freedom (Do
 - **Prismatic / Slider Joint (pistons, elevators)**: locks relative angle and sideways drift, leaving 1 linear rail DoF;
 - **Fixed / Weld Joint (breakable armor)**: locks all 3 DoF until $|\lambda| / h^2$ exceeds a break threshold.
 
-Standard game solvers (`bevy_newton`, `Box2D`, `Jolt`, `Avian`) use **Maximal Coordinates**—storing full $(x, y, \theta)$ per link and pulling drifted hinges together iteratively—which handles closed loops (like our two-pier bridge!) naturally, though a $0.5\,\text{kg}$ robot wrist lifting a $500\,\text{kg}$ boulder can visibly stretch apart. Robotics and articulation solvers—**MuJoCo**, **PhysX (`PxArticulationReducedCoordinate`)**, **Bullet (`btMultiBody`)**, and **Rapier (`MultibodyJoint`)**—use **Roy Featherstone's Articulated-Body Algorithm (ABA) in Reduced Coordinates**, storing *only* the **7 hinge angles $(q_1, \dots, q_7)$** of a 7-DOF arm in $O(N_{\text{links}})$ time so joint separation is mathematically zero at any mass ratio!
+Standard game solvers ([`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton), `Box2D`, `Jolt`, `Avian`) use **Maximal Coordinates**—storing full $(x, y, \theta)$ per link and pulling drifted hinges together iteratively—which handles closed loops (like our two-pier bridge!) naturally, though a $0.5\,\text{kg}$ robot wrist lifting a $500\,\text{kg}$ boulder can visibly stretch apart. Robotics and articulation solvers—[**MuJoCo**](https://mujoco.org/), [**PhysX**](https://github.com/NVIDIA-Omniverse/PhysX) (`PxArticulationReducedCoordinate`), [**Bullet**](https://github.com/bulletphysics/bullet3) (`btMultiBody`), and [**Rapier**](https://rapier.rs/) (`MultibodyJoint`)—use [**Roy Featherstone's Articulated-Body Algorithm (ABA)**](https://link.springer.com/book/10.1007/978-1-4899-7560-7) in **Reduced Coordinates**, storing *only* the **7 hinge angles $(q_1, \dots, q_7)$** of a 7-DOF arm in $O(N_{\text{links}})$ time so joint separation is mathematically zero at any mass ratio!
 
 ### 3. Scaling from 100 Bodies to 10,000 Bodies: Three Production Pillars
 
@@ -453,24 +453,24 @@ flowchart TB
 
 ### 4. From Johan Helsing to Avian & Choosing a Physics Engine in Practice
 
-In early 2022, **Johan Helsing** published his `johanhelsing/bevy_xpbd` blog prototype; **Joona Aalto (`Jondolf`)** grew that spark into a full 2D/3D Bevy ECS physics engine, blended in Box2D v3's **TGS Soft** (*Temporal Gauss-Seidel* substepped soft impulses), and rebranded the project into **[Avian](https://github.com/Jondolf/avian)** (`avian2d` / `avian3d`).
+In early 2022, [**Johan Helsing**](https://johanhelsing.studio/) published his [`johanhelsing/bevy_xpbd`](https://johanhelsing.studio/posts/bevy-xpbd/) blog prototype; [**Joona Aalto**](https://joonaa.dev/) (`Jondolf`) grew that spark into a full 2D/3D Bevy ECS physics engine, blended in Box2D v3's **TGS Soft** (*Temporal Gauss-Seidel* substepped soft impulses), and rebranded the project into [**Avian**](https://github.com/Jondolf/avian) (`avian2d` / `avian3d`).
 
 When picking an engine for your next project, use this field guide:
 
 | Physics Engine | Language & Ecosystem | Core Solver Architecture | Standout Strengths | Best Project Fit |
 | :--- | :--- | :--- | :--- | :--- |
-| **`Avian` (`avian2d` / `avian3d`)** | Pure Rust (Native Bevy ECS) | Substepped TGS Soft / XPBD + `Parry` geometry | Native Bevy components & schedules, spatial queries, sleeping islands & `Gizmos` | **Default top pick for 2D & 3D games built in Bevy** |
-| **`Rapier` (`rapier2d` / `rapier3d`)** | Pure Rust (Bevy, Rust & WASM) | Sequential Impulse / TGS + Featherstone `MultibodyJoint` | `enhanced-determinism` delivers **bit-exact cross-platform (`x86`/ARM/WASM) determinism** | Cross-platform rollback multiplayer, browser physics games, reduced-coordinate Rust robotics |
-| **`Box2D v3`** | C17 (bindings everywhere) | Multi-core graph-colored SIMD + `TGS Soft` | 20-year 2D gold standard; handles thousands of stacked 2D bodies at blistering speed | Custom C/C++ 2D engines & commercial 2D games needing peak pile density |
-| **`Jolt Physics`** | C++17 (Godot 4 default 3D) | Lock-free multi-core job graph + deterministic mode | Built for *Horizon Forbidden West*; scales across 16+ cores + `JoltViewer` `.jor` telemetry | Large 3D open worlds, cross-play multiplayer action games, Godot 4 3D |
-| **`NVIDIA PhysX 5`** | C++ / CUDA (Unity & Unreal) | `TGS` rigid + Featherstone + **GPU XPBD** cloth/fluids | AAA feature breadth; GPU-accelerated cloth, soft bodies & million-particle fluids | Unreal / Unity 3D productions, heavy destruction & rigid-soft-fluid coupling |
-| **`MuJoCo`** | C / Python (DeepMind) | Generalized Coordinates + convex 5D/6D friction cones | Zero joint stretch at any mass ratio, smooth differentiable contacts + rolling friction | **Robotics control, reinforcement learning (RL), biomechanics & manipulation** |
-| **Custom XPBD (`bevy_newton`)** | Any language (~1,500 LOC) | Position projection + $\tilde{\alpha} = \alpha / h^2$ + substeps | Zero black boxes; trivial to hack custom gravity, portals, ropes & bespoke game rules | Mechanics-driven indie games, soft-body puzzlers, education & solver R&D |
+| [**`Avian`**](https://github.com/Jondolf/avian) (`avian2d` / `avian3d`) | Pure Rust (Native [Bevy](https://bevyengine.org/) ECS) | Substepped TGS Soft / XPBD + [`Parry`](https://parry.rs/) geometry | Native Bevy components & schedules, spatial queries, sleeping islands & `Gizmos` | **Default top pick for 2D & 3D games built in Bevy** |
+| [**`Rapier`**](https://rapier.rs/) (`rapier2d` / `rapier3d`) | Pure Rust (Bevy, Rust & WASM) | Sequential Impulse / TGS + Featherstone `MultibodyJoint` | `enhanced-determinism` delivers **bit-exact cross-platform** (`x86`/ARM/WASM) determinism | Cross-platform rollback multiplayer, browser physics games, reduced-coordinate Rust robotics |
+| [**`Box2D v3`**](https://box2d.org/) | C17 (bindings everywhere) | Multi-core graph-colored SIMD + `TGS Soft` | 20-year 2D gold standard; handles thousands of stacked 2D bodies at blistering speed | Custom C/C++ 2D engines & commercial 2D games needing peak pile density |
+| [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics) | C++17 ([Godot 4](https://godotengine.org/) default 3D) | Lock-free multi-core job graph + deterministic mode | Built for *Horizon Forbidden West*; scales across 16+ cores + [`JoltViewer`](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md) `.jor` telemetry | Large 3D open worlds, cross-play multiplayer action games, Godot 4 3D |
+| [**`NVIDIA PhysX 5`**](https://github.com/NVIDIA-Omniverse/PhysX) | C++ / CUDA ([Unity](https://unity.com/) & [Unreal](https://www.unrealengine.com/)) | `TGS` rigid + Featherstone + **GPU XPBD** cloth/fluids | AAA feature breadth; GPU-accelerated cloth, soft bodies & million-particle fluids | Unreal / Unity 3D productions, heavy destruction & rigid-soft-fluid coupling |
+| [**`MuJoCo`**](https://mujoco.org/) | C / Python (DeepMind) | Generalized Coordinates + convex 5D/6D friction cones | Zero joint stretch at any mass ratio, smooth differentiable contacts + rolling friction | **Robotics control, reinforcement learning (RL), biomechanics & manipulation** |
+| **Custom XPBD** ([`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)) | Any language (~1,500 LOC) | Position projection + $\tilde{\alpha} = \alpha / h^2$ + substeps | Zero black boxes; trivial to hack custom gravity, portals, ropes & bespoke game rules | Mechanics-driven indie games, soft-body puzzlers, education & solver R&D |
 
 ```admonish info title="Where to Go Next"
-1. **The Three Essential XPBD Papers**: Macklin et al. (2016) *XPBD* ($\tilde{\alpha}$ derivation), Macklin et al. (2019) *Small Steps in Physics Simulation* (why substepping beats single-step iterations), and Müller et al. (2020) *Detailed Rigid Body Simulation with XPBD* (rigid-body friction & joints).
-2. **Erin Catto's *Solver2D* (Box2D v3 Notes)**: How modern substepped impulse solvers (`TGS Soft`) and XPBD converge on harmonic-oscillator soft constraints.
-3. **Read `avian2d` Source Code**: `Position`, `Rotation(cos, sin)`, `PreviousPosition`, and `SubstepSchedule` are the direct production descendants of what you typed with your own hands!
+1. **The Essential XPBD Papers & Tutorials**: [Macklin et al. (2016) *XPBD*](https://mmacklin.com/xpbd.pdf) ($\tilde{\alpha}$ derivation), [Macklin et al. (2019) *Small Steps in Physics Simulation*](https://mmacklin.com/smallsteps.pdf) (why substepping beats single-step iterations), [Müller et al. (2020) *Detailed Rigid Body Simulation with XPBD*](https://matthias-research.github.io/pages/publications/PBDBodies.pdf) (rigid-body friction & joints), and [Matthias Müller's *Ten Minute Physics*](https://matthias-research.github.io/pages/tenMinutePhysics/).
+2. **[Erin Catto's *Solver2D*](https://box2d.org/posts/2024/02/solver2d/) (Box2D v3 Notes)**: How modern substepped impulse solvers (`TGS Soft`) and XPBD converge on harmonic-oscillator soft constraints.
+3. **Read [`avian2d`](https://github.com/Jondolf/avian) Source Code**: `Position`, `Rotation(cos, sin)`, `PreviousPosition`, and `SubstepSchedule` are the direct production descendants of what you typed with your own hands!
 ```
 
 ---

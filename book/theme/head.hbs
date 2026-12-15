@@ -2,8 +2,9 @@
 <script>
 (function () {
   try {
-    var saved = parseInt(window.localStorage.getItem("bevy_newton_font_size"), 10);
-    if (saved >= 14 && saved <= 26) {
+    window.localStorage.removeItem("bevy_newton_font_size");
+    var saved = parseInt(window.localStorage.getItem("bevy_newton_font_size_v2"), 10);
+    if (saved >= 12 && saved <= 24) {
       document.documentElement.style.setProperty("--reader-font-size", saved + "px");
     }
   } catch (_e) {}

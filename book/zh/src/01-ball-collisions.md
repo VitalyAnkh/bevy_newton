@@ -225,7 +225,7 @@ impl Plugin for NewtonPlugin {
 ### 逐行拆解 `solve_pos` 里的三个关键技巧
 
 1. **`query.iter_combinations_mut()` 是怎么做到零 `unsafe` 同时修改两个实体的？**
-   在普通 Rust 循环里，你没法对同一个 `Query` 同时发起两次可变遍历（借用检查器会报错，因为万一外层循环和内层循环指向同一个实体，就会产生两个指向同一块 `Pos` 内存的 `&mut Pos` 别名引用！）。Bevy 提供的 `iter_combinations_mut::<2>()`（此处由数组模式 `[a, b]` 自动推导长度 `K = 2`）在底层帮我们做了两件事：
+   在普通 Rust 循环里，你没法对同一个 `Query` 同时发起两次可变遍历（借用检查器会报错，因为万一外层循环和内层循环指向同一个实体，就会产生两个指向同一块 `Pos` 内存的 `&mut Pos` 别名引用！）。[Bevy](https://bevyengine.org/) 提供的 `iter_combinations_mut::<2>()`（此处由数组模式 `[a, b]` 自动推导长度 `K = 2`）在底层帮我们做了两件事：
    - **绝不自身配对，绝不重复配对**：假如有 $A, B, C$ 三个球，它只产出 `[A, B]`、`[A, C]`、`[B, C]` 三对——既不会产出自己撞自己的 `[A, A]`，也不会在算完 `[A, B]` 后又反过来算一遍 `[B, A]`！
    - **安全返回 `while let Some([...]) = iter.fetch_next()`**：因为流式迭代器每次返回的引用直接借用自迭代器自身（Lending Iterator 模式），Rust 标准 `for` 循环语法不支持这种生命周期，所以必须用 `while let Some(...) = iter.fetch_next()` 来写。全程 100% 安全 Rust，零 `unsafe`！
 2. **为什么要先算 `dist_sq = ab.length_squared()`，过了判断才调 `.sqrt()`？**
@@ -241,7 +241,7 @@ impl Plugin for NewtonPlugin {
 
 怎样让两颗球像真正的台球一样清脆地弹开，还能自由调节它们是高弹橡胶球（恢复系数 $e = 1.0$）还是湿泥团（$e = 0.0$）？
 
-这就引出了 Müller 等人 2020 年 XPBD 刚体论文的标志性设计：**把单步循环拆成“位置阶段”与“速度阶段”两步走**。
+这就引出了 [Müller 等人 2020 年 XPBD 刚体论文](https://matthias-research.github.io/pages/publications/PBDBodies.pdf)的标志性设计：**把单步循环拆成“位置阶段”与“速度阶段”两步走**。
 
 ![Verlet 位置预测与隐式速度反推几何](images/svg/verlet-position-update.svg)
 
@@ -255,7 +255,7 @@ impl Plugin for NewtonPlugin {
    牛顿碰撞恢复定律说：**碰撞后的分离速度大小 = 恢复系数 $e \times$ 碰撞发生前的接近速度大小**。可等到阶段 ④ `solve_vel` 运行时，阶段 ③ `update_vel` 刚刚才把 `Vel` 覆盖成了推开后的残余速度（就像刚才湿泥团一样接近于零）！真正的入射速度已经被冲掉了。因此，必须在阶段 ① `integrate` 末尾、**`solve_pos` 还没动位置之前**，把预测速度拍一张快照存进 `PreSolveVel(pub Vec2)`！
 3. **为什么还得加一个 `Contacts` 资源？（陷阱二与跨章伏笔）**
    你可能会想：在 `solve_vel` 里再调一次 `iter_combinations_mut()` 检查哪些球重叠不就行了？**绝对不行！** 因为阶段 ② `solve_pos` 刚刚才把所有撞上的球推到了 `dist == r_a + r_b` 的相切位置，在 `solve_vel` 里重新测距离，`dist_sq >= combined_radius * combined_radius` 会判定“大家都没有重叠”，漏掉百分之百的碰撞！因此 `solve_pos` 推开两球的同时，必须顺手把 `(entity_a, entity_b, n)` 塞进 `Contacts` 列表递给 `solve_vel`。
-   留意我们在本章故意做的**信息屏蔽**：`solve_pos` 推开重叠时其实已经算出了标量法向推力乘子 $\Delta \lambda_n = \frac{d}{w_a + w_b}$（两球位移分别是 $-w_a \Delta \lambda_n \mathbf{n}$ 与 $+w_b \Delta \lambda_n \mathbf{n}$），但眼下 `Contacts` 只存最精简的三元组 `(entity_a, entity_b, n)`，用完即把 $\Delta \lambda_n$ 扔掉——先把额外字段彻底屏蔽在视野之外！记住这个被扔掉的 $\Delta \lambda_n$：到了**第 05 章（旋转力臂）**、**第 07 章（库仑静摩擦锥需要正压力上限 $\mu_s \lambda_n$）**与**第 08 章（柔度弹簧）**，我们只需回头把它存进接触记录，就能直接解锁摩擦与弹簧！
+   留意我们在本章故意做的**信息屏蔽**：`solve_pos` 推开重叠时其实已经算出了标量法向推力乘子 $\Delta \lambda_n = \frac{d}{w_a + w_b}$（两球位移分别是 $-w_a \Delta \lambda_n \mathbf{n}$ 与 $+w_b \Delta \lambda_n \mathbf{n}$），但眼下 `Contacts` 只存最精简的三元组 `(entity_a, entity_b, n)`，用完即把 $\Delta \lambda_n$ 扔掉——先把额外字段彻底屏蔽在视野之外！记住这个被扔掉的 $\Delta \lambda_n$：到了**第 05 章**（旋转力臂）、**第 07 章**（库仑静摩擦锥需要正压力上限 $\mu_s \lambda_n$）与**第 08 章**（柔度弹簧），我们只需回头把它存进接触记录，就能直接解锁摩擦与弹簧！
 
 ![为什么弹性反弹必须在位置投影前保存 PreSolveVel 快照](images/svg/restitution-presolve-vel.svg)
 
@@ -554,7 +554,7 @@ impl Plugin for NewtonPlugin {
 ### 逐行拆解 `solve_vel` 中的两个精妙细节
 
 1. **为什么这里换成了 `query.get_many_mut([entity_a, entity_b])`？**
-   在 `solve_pos` 里我们要遍历所有可能的配对，所以用 `iter_combinations_mut()`；而在 `solve_vel` 里，手里已经拿到了确切的碰撞名单 `&contacts.0`（存着两个 `Entity` ID）。Bevy `0.20` 的 `query.get_many_mut([entity_a, entity_b])` 会在运行期先校验 `entity_a != entity_b`，校验通过后安全地同时返回两份互不重叠的可变组件元组。在 2022 年的旧版 Bevy `0.6` 教程里，这一步必须手写 `unsafe { query.get_unchecked(...) }`，如今一行 `let Ok([a, b]) = ...` 就彻底消灭了 `unsafe`。
+   在 `solve_pos` 里我们要遍历所有可能的配对，所以用 `iter_combinations_mut()`；而在 `solve_vel` 里，手里已经拿到了确切的碰撞名单 `&contacts.0`（存着两个 `Entity` ID）。Bevy `0.20` 的 `query.get_many_mut([entity_a, entity_b])` 会在运行期先校验 `entity_a != entity_b`，校验通过后安全地同时返回两份互不重叠的可变组件元组。在 [Johan Helsing 2022 年的第 1 篇原版教程](https://johanhelsing.studio/posts/physics-01-balls)（基于旧版 Bevy `0.6`）里，这一步必须手写 `unsafe { query.get_unchecked(...) }`，如今一行 `let Ok([a, b]) = ...` 就彻底消灭了 `unsafe`。
 2. **`bounce_threshold = 2.0 * gravity.0.length() * DELTA_TIME` 有什么用？**
    下一章装上地板并打开重力后，一颗停在地面上的球每步开头都会被 `integrate` 往下拉出一段微小的重力速度 $|\mathbf{g}|\Delta t$。如果不把低于 `2 |g| dt` 的微弱蠕动强制设成 `e = 0.0`，地面上的球就会永远不停地高频哆嗦。而在当前无重力的台球桌场景下，`gravity.0.length() == 0.0`，门槛自动归零，哪怕慢如蜗牛的台球擦碰也能保持 100% 弹性！
 
@@ -705,7 +705,7 @@ $$
 ![2 kg 重球与 1 kg 轻球对撞三阶段速度演化对比（e = 1.0 与 e = 0.0）](images/svg/ch01-restitution-velocity-pass.svg)
 
 ```admonish note title="对照配套仓库 bevy_newton 完整源码"
-在配套仓库 `bevy_newton` 中，本章手敲的四阶段代码按职责拆分在以下模块中，你可以直接运行 `cargo run --example part1_ball_collisions` 查看完全一致的三轨道效果：
+在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，本章手敲的四阶段代码按职责拆分在以下模块中，你可以直接运行 `cargo run --example part1_ball_collisions` 查看完全一致的三轨道效果：
 - `src/components.rs`：`Pos`、`PrevPos`、`Vel`、`PreSolveVel`、`Mass`、`Restitution`、`CircleCollider`、`Gravity`；
 - `src/integrator.rs`：`integrate`、`update_velocities`、`sync_transforms`；
 - `src/collision.rs`：`collide_circle_circle`（计算双圆重叠深度与单位法线）；
@@ -720,9 +720,9 @@ $$
 
 ### 1. 自由度（DoF）与 Glenn Fiedler 的固定时间步累加器（*Fix Your Timestep!*）
 
-本章的小球只跟踪 $(x, y)$ 两个数字——物理上叫 **2 自由度（2 Degrees of Freedom, 2 DoF）质点**。等到第 04～05 章引入有棱角的木箱和旋转角 $\theta$，就升级成了 **3 自由度（3 DoF）二维刚体** $(x, y, \theta)$；而在 `Jolt`、`PhysX`、`Rapier3D` 等三维引擎里，刚体拥有 3 个平移轴加 3 个旋转轴，共 **6 自由度（6 DoF）**。
+本章的小球只跟踪 $(x, y)$ 两个数字——物理上叫 **2 自由度（2 Degrees of Freedom, 2 DoF）质点**。等到第 04～05 章引入有棱角的木箱和旋转角 $\theta$，就升级成了 **3 自由度（3 DoF）二维刚体** $(x, y, \theta)$；而在 [`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX)、[`Rapier3D`](https://rapier.rs/)、[`Avian3D`](https://github.com/Jondolf/avian) 等三维引擎里，刚体拥有 3 个平移轴加 3 个旋转轴，共 **6 自由度（6 DoF）**。
 
-不管几个自由度，所有物理引擎都有一条不可逾越的铁律：**绝不能用渲染帧的变步长 `time.delta_secs()` 直接驱动物理！** 网络物理先驱 Glenn Fiedler 在名篇 *Fix Your Timestep!* 中总结过变步长物理的三大罪状：
+不管几个自由度，所有物理引擎都有一条不可逾越的铁律：**绝不能用渲染帧的变步长 `time.delta_secs()` 直接驱动物理！** 网络物理先驱 Glenn Fiedler 在名篇 [*Fix Your Timestep!*](https://gafferongames.com/post/fix_your_timestep/) 中总结过变步长物理的三大罪状：
 
 - **帧率不同跳得不一样高**：144 Hz 电竞屏（步长 $6.94\,\text{ms}$）和掉帧到 25 FPS 的老机器（步长 $40\,\text{ms}$）跑同一套欧拉积分，阶梯近似误差不同，玩家按同一个跳跃键跳上的平台高度竟然不一样！
 - **拖窗口瞬间的单帧穿墙爆炸**：鼠标按住窗口标题栏停顿半秒，`delta_secs()` 突然变成 `0.5 秒`，高速小球一步瞬移五米直接穿墙而过。
@@ -730,21 +730,21 @@ $$
 
 因此全行业统一采用**时间蓄水桶累加器（Fixed-Timestep Accumulator）**：渲染器每帧把流逝的真实时间 `frame_dt` 倒进蓄水桶 `accumulator += frame_dt`（并设一个 $250\,\text{ms}$ 封顶上限，防止严重卡顿时物理连跑几十步越追越卡，即**死亡螺旋 Spiral of Death**）；只要桶里的水够一杯固定刻度 `FIXED_DT`，就舀出一杯跑一步确定性的物理更新；桶底剩下的零头比例 $\alpha \in [0, 1)$ 可用于渲染层线性插值 $\operatorname{lerp}(\mathbf{x}_{\text{prev}}, \mathbf{x}_{\text{curr}}, \alpha)$。
 
-- **Unity**：渲染走 `Update()`，物理走 **`FixedUpdate()`**（`Time.fixedDeltaTime`，默认 `0.02 s` / 50 Hz）；
-- **Godot**：渲染走 `_process(delta)`，物理走 **`_physics_process(delta)`**（默认 60 Hz）；
-- **Unreal Engine（Chaos）**：支持开启 **Physics Sub-stepping** 或独立的 **Async Physics Tick** 固定步长线程；
-- **Bevy `0.20`**：正是我们刚刚手敲的 **`FixedUpdate`** + **`Time<Fixed>`**（内置累加器、死亡螺旋封顶与 `overstep_fraction()`）。
+- [**Unity**](https://unity.com/)：渲染走 `Update()`，物理走 **`FixedUpdate()`**（`Time.fixedDeltaTime`，默认 `0.02 s` / 50 Hz）；
+- [**Godot**](https://godotengine.org/)：渲染走 `_process(delta)`，物理走 **`_physics_process(delta)`**（默认 60 Hz）；
+- [**Unreal Engine（Chaos）**](https://www.unrealengine.com/)：支持开启 **Physics Sub-stepping** 或独立的 **Async Physics Tick** 固定步长线程；
+- [**Bevy `0.20`**](https://bevyengine.org/)：正是我们刚刚手敲的 **`FixedUpdate`** + **`Time<Fixed>`**（内置累加器、死亡螺旋封顶与 `overstep_fraction()`）。
 
 ![可变帧率跳跃失真与全行业通用的固定时间步累加器时间线](images/svg/ch01-fixed-vs-variable-timestep.svg)
 
 ### 2. 显式速度（`Box2D` / `Rapier`）对比隐式差分速度（`Verlet` / `XPBD`）
 
-- **`Box2D`、`Rapier`、`Jolt`（速度主导）**：`Vel` 是唯一权威，求解器改完 `Vel` 后在帧末执行 `pos += vel * dt`。游戏脚本改速度只需写 `vel.y = 8.0`；代价是残余速度误差会让箱子缓慢陷进地面，需要额外位置补偿。
-- **`Avian` 与我们刚敲的 XPBD（位置主导）**：先推开 `Pos` 彻底消灭下陷，再用 `(Pos - PrevPos) / dt` 覆盖 `Vel`。代价是必须用 `PreSolveVel` 备份撞前速度；同时因为我们的 `integrate` 每步开头都从 `Vel` 出发重置 `prev_pos = pos`，游戏逻辑在两帧之间照样可以直接修改 `Vel` 组件给角色加冲刺！
+- **[`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)（速度主导）**：`Vel` 是唯一权威，求解器改完 `Vel` 后在帧末执行 `pos += vel * dt`。游戏脚本改速度只需写 `vel.y = 8.0`；代价是残余速度误差会让箱子缓慢陷进地面，需要额外位置补偿。
+- **[`Avian`](https://github.com/Jondolf/avian) 与我们刚敲的 XPBD（位置主导）**：先推开 `Pos` 彻底消灭下陷，再用 `(Pos - PrevPos) / dt` 覆盖 `Vel`。代价是必须用 `PreSolveVel` 备份撞前速度；同时因为我们的 `integrate` 每步开头都从 `Vel` 出发重置 `prev_pos = pos`，游戏逻辑在两帧之间照样可以直接修改 `Vel` 组件给角色加冲刺！
 
 ### 3. 各大引擎的静止微弹跳门槛（Resting Bounce Threshold）
 
-- **固定速度死线（`Box2D` / `Rapier` / `PhysX`）**：`Box2D`（`b2_velocityThreshold`）与 `Rapier` 默认把低于 **`1.0 m/s`** 的撞击一律当成 $e = 0$ 处理，`PhysX` 默认甚至设在 **`2.0 m/s`**。这能在 60 Hz 大步长下强力压住堆叠颤动，但做台球游戏时必须手动调小，否则慢速台球碰到库边会像吸铁石一样粘住不弹。
+- **固定速度死线（[`Box2D`](https://box2d.org/) / [`Rapier`](https://rapier.rs/) / [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX)）**：`Box2D`（`b2_velocityThreshold`）与 `Rapier` 默认把低于 **`1.0 m/s`** 的撞击一律当成 $e = 0$ 处理，`PhysX` 默认甚至设在 **`2.0 m/s`**。这能在 60 Hz 大步长下强力压住堆叠颤动，但做台球游戏时必须手动调小，否则慢速台球碰到库边会像吸铁石一样粘住不弹。
 - **自适应重力步长门槛（XPBD）**：我们敲的 `2.0 * |g| * dt` 在无重力台球下自动变为 `0.0`，到了第 03 章开启 12 子步（$h = \frac{1}{720}\,\text{s}$）后地球重力下门槛也只有 $\approx 0.027\,\text{m/s}$，细腻小弹跳与彻底静止兼得。
 
 ---

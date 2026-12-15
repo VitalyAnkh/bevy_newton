@@ -13,7 +13,7 @@ Building directly on Chapter 03's 12-substep loop, we dedicate this chapter's en
 1. **Step 1: Unified Collider Dispatch & `DynamicBoxBundle`** — Fold every shape combination into one `collide_shapes` entry point via `Collider::resolve`, unpacking the #1 physics-engine sign bug (`(Box, Circle)` normal negation) line by line.
 2. **Step 2: Hand-Code `collide_box_box` v1 (4-Axis Separating Axis Theorem)** — Build intuition from parallel flashlight shadows, derive the oriented-box projection radius formula, write the 35-line 4-axis SAT test, and watch dynamic crates collide and stack on the floor.
 3. **Step 3: Iterate to `ContactManifold` (Sutherland-Hodgman Edge Clipping)** — Spot what v1 is missing (*where* on the perimeter the boxes touched!), hand-code and trace the 22-line `clip_segment_to_line` helper first, then append Reference/Incident edge clipping to emit 1- or 2-point manifolds—and witness overhanging "ice-hockey bricks" refuse to tip off a shelf ledge.
-4. **Step 4: Hand-Calculated `3:4:5` Trace & How Production Engines Do It** — Trace two overlapping rotated boxes through every dot product and clip ratio on paper, then see how production engines handle concave meshes (Compound Shapes, `V-HACD`, `TriMesh`) and divide duties between **SAT** and **GJK + EPA (Minkowski Difference)**.
+4. **Step 4: Hand-Calculated `3:4:5` Trace & How Production Engines Do It** — Trace two overlapping rotated boxes through every dot product and clip ratio on paper, then see how production engines handle concave meshes (Compound Shapes, [`V-HACD`](https://github.com/kmammou/v-hacd), `TriMesh`) and divide duties between **SAT** and **GJK + EPA (Minkowski Difference)**.
 
 ---
 
@@ -558,12 +558,14 @@ Run `cargo run` and watch the comedy unfold: **the crate hits the shelf corner a
 Why? Because our bodies still have only two translational degrees of freedom $(x, y)$—they cannot rotate yet! And those exact world-space `ContactPoint` coordinates we just clipped in Step 3b are the exact lever-arm anchors that will make overhanging crates tip and tumble in Chapter 05.
 
 ```admonish note title="Mapping to Companion Repo Files (bevy_newton)"
-In the complete `bevy_newton` crate, the code we just built maps directly to:
+In the complete [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) crate, the code we just built maps directly to:
 - **`src/components.rs`**: `Collider` and `Collider::resolve`;
 - **`src/collision.rs`**: `ContactPoint`, `ContactManifold`, `clip_segment_to_line`, `collide_box_box`, and `collide_shapes` (where Chapter 05 adds `Rot` orientation arguments and `r_a, r_b` lever arms).
 
 Run the mixed crate-and-marble funnel demo (to reproduce our translation-only "frozen ice-hockey bricks" inside the finished repo, temporarily pass `inertia: MomentOfInertia::LOCKED` on `DynamicBoxBundle` in `examples/part4_dynamic_boxes.rs`):
 `cargo run --example part4_dynamic_boxes`
+
+This chapter corresponds to Part 4 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 4: Dynamic boxes](https://johanhelsing.studio/posts/physics-04-dynamic-boxes). The original leaned on an external geometry crate for contact points; this book hand-codes 4-axis SAT and edge clipping instead.
 ```
 
 ---
@@ -624,23 +626,23 @@ Let's trace two concrete overlapping boxes through every dot product and clip ra
 
 ## How Production Engines Do It: Concave Meshes, SAT vs. GJK + EPA & 3D Manifolds
 
-Now that our 4-axis SAT clipper is up and running, let's see how commercial engines (`Box2D`, `Rapier`, `PhysX`, `Jolt`, `Bullet`) scale narrowphase geometry to arbitrary game worlds.
+Now that our 4-axis SAT clipper is up and running, let's see how commercial engines ([`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), [`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX), [`Jolt`](https://github.com/jrouwe/JoltPhysics), [`Bullet`](https://github.com/bulletphysics/bullet3)) scale narrowphase geometry to arbitrary game worlds.
 
 ### 1. Colliding Concave Shapes (Chairs, Rings & Canyon Terrain)
 
 Core narrowphase solvers reject concave polygons because a `U`-shaped bowl dropped across a beam pierces the beam in two disconnected places at once, shattering single-interval assumptions. Production games handle concave art through three standard pipelines:
-1. **Compound Shapes (preferred for dynamic props)**: Assemble a concave chair out of 6 simple convex primitives ("1 seat box + 1 backrest box + 4 capsule legs") attached to one rigid body. Designers in Unity, Unreal, Godot, `Jolt`, and `Rapier` prefer compound shapes because analytic primitives run fastest and produce jitter-free contact normals.
+1. **Compound Shapes (preferred for dynamic props)**: Assemble a concave chair out of 6 simple convex primitives ("1 seat box + 1 backrest box + 4 capsule legs") attached to one rigid body. Designers in [Unity](https://unity.com/), [Unreal](https://www.unrealengine.com/), [Godot](https://godotengine.org/), `Jolt`, and `Rapier` prefer compound shapes because analytic primitives run fastest and produce jitter-free contact normals.
 2. **Offline Convex Decomposition (`V-HACD`)**: For intricate dynamic meshes (fractured rock chunks or ornate weapons), asset pipelines run **V-HACD (Volumetric Hierarchical Approximate Convex Decomposition)** at import time, slicing concave meshes into fitted clusters of convex hulls.
 3. **Static Triangle Meshes & Heightfields (`TriMesh` / `Heightfield`)**: Immovable world terrain keeps thousands of raw triangles indexed in a `BVH` tree—even though the canyon as a whole is concave, **each individual triangle is convex**, so moving bodies simply test the 2–3 nearby convex triangles!
 
 ### 2. The Two Narrowphase Pillars: SAT vs. GJK + EPA (Minkowski Difference)
 
-Inside convex narrowphase, open `Bullet`, `PhysX`, `Jolt`, or `Rapier`'s `Parry` library and you will find SAT working side-by-side with **GJK + EPA**:
+Inside convex narrowphase, open `Bullet`, `PhysX`, `Jolt`, or `Rapier`'s [`Parry`](https://parry.rs/) library and you will find SAT working side-by-side with **GJK + EPA**:
 
 ![The two pillars of narrowphase collision: SAT flashlight axis projections vs GJK Minkowski Difference origin test](images/svg/ch04-sat-vs-gjk-minkowski.svg)
 
 - **Separating Axis Theorem (SAT)**: For low-face-count primitives like 2D boxes (**4 axes**) or 3D boxes ($3 + 3 + 3\times 3 = \mathbf{15}$ axes), specialized SAT is branch-light straight-line dot products—zero iteration loops, immune to deep-penetration convergence failures, and directly paired with face clipping for clean multi-point manifolds.
-- **Minkowski Difference & GJK + EPA (the general convex workhorse)**: When a 3D engine pairs cones, cylinders, capsules, and 64-vertex convex hulls, writing pairwise axis tables explodes. The 1988 **GJK (Gilbert-Johnson-Keerthi)** algorithm reframes overlap around one equivalence: *"Shapes $A$ and $B$ share a point $\mathbf{p}$ if and only if the origin $(0,0) = \mathbf{p} - \mathbf{p}$ lies inside their **Minkowski Difference** $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$!"* Asking each shape only for a 3-line **Support Function** (*"furthest point along direction $\mathbf{d}$"*), GJK walks a tiny triangle/tetrahedron toward $(0,0)$ in 3–5 steps; if $(0,0)$ lies strictly inside $A \ominus B$, **EPA (Expanding Polytope Algorithm)** inflates that simplex outward to find the closest exit wall.
+- **Minkowski Difference & GJK + EPA (the general convex workhorse)**: When a 3D engine pairs cones, cylinders, capsules, and 64-vertex convex hulls, writing pairwise axis tables explodes. The 1988 [**GJK (Gilbert-Johnson-Keerthi)**](https://doi.org/10.1109/56.2083) algorithm reframes overlap around one equivalence: *"Shapes $A$ and $B$ share a point $\mathbf{p}$ if and only if the origin $(0,0) = \mathbf{p} - \mathbf{p}$ lies inside their **Minkowski Difference** $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$!"* Asking each shape only for a 3-line **Support Function** (*"furthest point along direction $\mathbf{d}$"*), GJK walks a tiny triangle/tetrahedron toward $(0,0)$ in 3–5 steps; if $(0,0)$ lies strictly inside $A \ominus B$, **EPA (Expanding Polytope Algorithm)** inflates that simplex outward to find the closest exit wall.
 
 Virtually every production engine therefore uses **hybrid dispatch**: analytic formulas and specialized **SAT** handle `Sphere`, `Capsule`, and `Box-Box` contacts (over $80\%$ of gameplay collisions), while **GJK + EPA** covers arbitrary convex hulls and swept shape casts.
 
@@ -659,4 +661,4 @@ In 2D, **2 clipped endpoints** span an entire flat contact segment. In **3D engi
 3. **Break the SAT normal sign flip on purpose**:
    Temporarily comment out `if d.dot(normal) < 0.0 { normal = -normal; }` inside `collide_box_box` and send one crate into another from the **left**—watching the inverted normal pull both crates violently through each other within a single frame (then restore the line!).
 
-Our `ContactManifold` now pinpoints exact world-space contact coordinates `point` for every collision. Next, in Chapter 05, we add the third degree of freedom of 2D rigid-body physics—hand-coding **unit-circle rotors `Rot { cos, sin }`, moment of inertia, generalized inverse mass, and Bevy `0.20` body builders** so overhanging crates tip, spin, and tumble!
+Our `ContactManifold` now pinpoints exact world-space contact coordinates `point` for every collision. Next, in Chapter 05, we add the third degree of freedom of 2D rigid-body physics—hand-coding **unit-circle rotors `Rot { cos, sin }`, moment of inertia, generalized inverse mass, and [Bevy `0.20`](https://bevyengine.org/) body builders** so overhanging crates tip, spin, and tumble!

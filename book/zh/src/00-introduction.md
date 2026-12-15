@@ -6,9 +6,9 @@
 
 往 2D 屏幕上扔二十个刚体小球，让它们按每秒 60 帧的节奏砸向地板、互相弹开、最后稳稳叠成一摞——单看中学物理课本，这件事似乎只靠牛顿第二定律 $\mathbf{F} = m\mathbf{a}$ 就能搞定。可一旦真正动手写代码，怪事往往在第三帧就冒出来了：小球要么直接穿进地板，要么像踩中地雷一样以十倍初速度炸飞到屏幕外；好不容易调稳了单个球，往上叠五个箱子，底下的箱子又开始疯狂抽搐、互相挤压，整座塔在几秒钟内轰然坍塌。
 
-你可以直接引入 `rapier2d` 或 `avian2d`，挂两个组件跑起场景；但只要把物理引擎当成黑盒，调大质量比为什么会拉裂关节、改小时间步为什么比加迭代次数管用得多，永远像在黑暗里拧没有刻度的旋钮。
+你可以直接引入 [`rapier2d`](https://rapier.rs/) 或 [`avian2d`](https://github.com/Jondolf/avian)，挂两个组件跑起场景；但只要把物理引擎当成黑盒，调大质量比为什么会拉裂关节、改小时间步为什么比加迭代次数管用得多，永远像在黑暗里拧没有刻度的旋钮。
 
-本书只有一条主线：**打开编辑器，从 `cargo new` 的空白目录开始，基于 Bevy `0.20` 一步步亲手敲出一个完整、零 `unsafe` 代码的 2D 扩展位置动力学（XPBD）刚体物理引擎；并在每敲通一个模块之后，拆开 `Box2D`、`Rapier`、`Jolt Physics`、`PhysX 5` 与 `Avian` 的黑盒，看懂整个现代物理引擎工业界的底层门道。**
+本书只有一条主线：**打开编辑器，从 `cargo new` 的空白目录开始，基于 [Bevy](https://bevyengine.org/) `0.20` 一步步亲手敲出一个完整、零 `unsafe` 代码的 2D 扩展位置动力学（XPBD）刚体物理引擎；并在每敲通一个模块之后，拆开 [`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/)、[`Jolt Physics`](https://github.com/jrouwe/JoltPhysics)、[`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX) 与 [`Avian`](https://github.com/Jondolf/avian) 的黑盒，看懂整个现代物理引擎工业界的底层门道。**
 
 ### 本章手敲路线图
 
@@ -21,14 +21,14 @@
 
 ## 第 1 步：从 `cargo new` 手敲第一颗抛物线小球
 
-千言万语不如先在屏幕上跑出第一帧物理运动。打开终端，新建一个干净的 Rust 库工程 `my_xpbd`（如果你想直接运行本书写好的完整配套仓库 `bevy_newton`，文末也附有对照说明）：
+千言万语不如先在屏幕上跑出第一帧物理运动。打开终端，新建一个干净的 Rust 库工程 `my_xpbd`（如果你想直接运行本书写好的完整配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)，文末也附有对照说明）：
 
 ```bash
 cargo new --lib my_xpbd
 cd my_xpbd
 ```
 
-打开 `Cargo.toml`，把 Rust 版本设为 `2024`，引入最新的 `bevy = "0.20"`，并顺手加上一段开发期依赖优化配置（让 Bevy 渲染器在 Debug 模式下也能满帧流畅运行，而你自己的代码依然保持秒级增量编译）：
+打开 `Cargo.toml`，把 Rust 版本设为 `2024`，引入最新的 [`bevy = "0.20"`](https://crates.io/crates/bevy)，并顺手加上一段开发期依赖优化配置（让 Bevy 渲染器在 Debug 模式下也能满帧流畅运行，而你自己的代码依然保持秒级增量编译）：
 
 ```toml
 [package]
@@ -192,14 +192,14 @@ cargo run --example ball
 
 ## 第 2 步：拆开黑盒——所有物理引擎通用的四步流水线与数值积分
 
-如果你以前只从外部调过 Unity、Unreal、Godot 或 `Rapier` 的接口，物理引擎看上去神秘莫测。其实不管是撑起《愤怒的小鸟》和《空洞骑士》的 **`Box2D`**、撑起《地平线：西之绝境》的 **`Jolt Physics`**、打磨二十年的 **NVIDIA `PhysX`**，还是 **`Rapier`**、**`Avian`** 与我们正在手敲的引擎，拆开外壳看主循环，它们在每 $16.67\,\text{ms}$ 的一次心跳里跑的都是**同一条四步流水线**：
+如果你以前只从外部调过 [Unity](https://unity.com/)、[Unreal Engine](https://www.unrealengine.com/) 或 [Godot](https://godotengine.org/) 的接口，物理引擎看上去神秘莫测。其实不管是撑起《愤怒的小鸟》和《空洞骑士》的 [**`Box2D`**](https://box2d.org/)、撑起《地平线：西之绝境》的 [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics)、打磨二十年的 [**NVIDIA `PhysX`**](https://github.com/NVIDIA-Omniverse/PhysX)，还是 [**`Bullet`**](https://github.com/bulletphysics/bullet3)、[**`Rapier`**](https://rapier.rs/)、[**`Avian`**](https://github.com/Jondolf/avian) 与我们正在手敲的引擎，拆开外壳看主循环，它们在每 $16.67\,\text{ms}$ 的一次心跳里跑的都是**同一条四步流水线**：
 
 1. **世界状态与数值积分（World State & Numerical Integrator）**
    用朴素的数字记住每个物体的位置 $\mathbf{x}$、旋转角 $\theta$、速度 $\mathbf{v}$、角速度 $\omega$、质量 $m$ 与转动惯量 $I$。每步开头，积分器先叠加上重力、推力等外力，假定前方没有障碍物，往前迈出试探性的一步——**刚才我们手敲的 `integrate` 就是这一格！**
 2. **碰撞检测：宽相粗筛 + 窄相精测（Broadphase & Narrowphase）**
    盲目迈步后，撞上的物体发生了几何重叠。假如有 $1{,}000$ 个物体，两两配对有 $\frac{1000 \times 999}{2} = 499{,}500$ 对，挨个做精细多边形求交会把 CPU 算趴下。因此所有引擎都分两级过滤：
    - **宽相（Broadphase）**：给每个物体套一个宽松的轴对齐外接矩形框（**AABB**, Axis-Aligned Bounding Box，边平行于 $X/Y$ 轴的包络盒），瞬间筛掉 $99\%$ 根本挨不着的远邻（我们将在第 03 章亲手实现）。
-   - **窄相（Narrowphase）**：只对挨得近的候选对做精确几何求交，算出**接触点**、**推开方向（接触法线 $\mathbf{n}$）**和**嵌进去了多深（穿透深度 $d$）**（第 01、02、04 章的核心任务）。
+   - **窄相（Narrowphase）**：只对挨得近的候选对做精确几何求交，算出**接触点**、**推开方向**（接触法线 $\mathbf{n}$）和**嵌进去了多深**（穿透深度 $d$）（第 01、02、04 章的核心任务）。
 3. **约束与接触求解器（Constraint & Contact Solver）**
    整台引擎的心脏。拿到所有重叠接触点和关节（铰链、绳索、弹簧）后，算出冲量或位置修正，让硬物不穿模、弹性球反弹、斜坡木箱受摩擦锁死、高塔稳立不倒。
 4. **场景查询与渲染同步（Scene Queries & Render Sync）**
@@ -259,19 +259,19 @@ $16.67\,\text{ms}$ 的帧间隔超出了稳定上限近两倍，数学上必定�
 
 ### 2. 基于冲量的速度求解器（Sequential Impulses：`Box2D`、`Rapier`、`Bullet`、`Jolt`）
 
-2005 年前后，**Erin Catto** 在 **`Box2D`** 中推广了**顺序冲量法（Sequential Impulses, SI）**，成为 **`Bullet`**、**`Rapier`** 与 **`Jolt Physics`** 的底座：跳过弹簧力积分，直接在**速度层面**施加瞬时冲量 $\Delta \mathbf{v} = \frac{j}{m}\mathbf{n}$，在一帧内循环十来遍（投影高斯-赛德尔迭代，**PGS**）把接触法向速度修到不再往里挤（$v_n \ge 0$），最后再更新位置。
+2005 年前后，[**Erin Catto**](https://box2d.org/publications/) 在 [**`Box2D`**](https://box2d.org/) 中推广了**顺序冲量法**（Sequential Impulses, SI），成为 [**`Bullet`**](https://github.com/bulletphysics/bullet3)、[**`Rapier`**](https://rapier.rs/) 与 [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics) 的底座：跳过弹簧力积分，直接在**速度层面**施加瞬时冲量 $\Delta \mathbf{v} = \frac{j}{m}\mathbf{n}$，在一帧内循环十来遍（投影高斯-赛德尔迭代，**PGS**）把接触法向速度修到不再往里挤（$v_n \ge 0$），最后再更新位置。
 
-冲量法根治了弹簧爆炸，却留下了**位置漂移（Positional Drift）**的软肋：就像汽车保险杠已经撞进车库墙里 $2\,\text{cm}$，交警只勒令车速清零（$v_n = 0$），车不往里走了，**可嵌在墙里的 $2\,\text{cm}$ 保险杠并没有退出来**！为了把重叠顶出去，冲量引擎不得不引入**鲍姆加特稳定项（Baumgarte Stabilization，在目标速度里掺入 $\frac{\beta}{\Delta t} d$ 回推偏置，容易引发残余弹跳）**或**分裂冲量（Split Impulse，额外跑一套不计入动量的伪速度循环，状态与代码复杂度翻倍）**。
+冲量法根治了弹簧爆炸，却留下了**位置漂移**（Positional Drift）的软肋：就像汽车保险杠已经撞进车库墙里 $2\,\text{cm}$，交警只勒令车速清零（$v_n = 0$），车不往里走了，**可嵌在墙里的 $2\,\text{cm}$ 保险杠并没有退出来**！为了把重叠顶出去，冲量引擎不得不引入 [**鲍姆加特稳定项**](https://doi.org/10.1016/0045-7825%2872%2990018-7)（Baumgarte Stabilization，在目标速度里掺入 $\frac{\beta}{\Delta t} d$ 回推偏置，容易引发残余弹跳）或**分裂冲量**（Split Impulse，额外跑一套不计入动量的伪速度循环，状态与代码复杂度翻倍）。
 
 ### 3. 扩展位置动力学（XPBD）与现代引擎的子步化合流（`TGS`）
 
-Matthias Müller 与 Miles Macklin 发展的 **PBD / XPBD** 直接在**位置空间**快刀斩乱麻：
+[Matthias Müller](https://matthias-research.github.io/pages/tenMinutePhysics/) 与 Miles Macklin 发展的 [**PBD**](https://matthias-research.github.io/pages/publications/posBasedDyn.pdf) / **XPBD** 直接在**位置空间**快刀斩乱麻：
 
 - **位置直接投影**：发现重叠 $2\,\text{cm}$，当场按质量反比把位置推开归零，然后由 $\mathbf{v} = (\mathbf{x}_{\text{solved}} - \mathbf{x}_{\text{prev}}) / h$ 反推隐式速度——从根源上消灭位置漂移，绝不过冲爆炸。
-- **物理柔度 $\alpha = 1 / k$ 与双阶段求解**：通过 $\tilde{\alpha} = \alpha / h^2$ 让硬碰撞（$\alpha = 0$）与国际单位制软弹簧（$\alpha > 0$）统一在同一公式下且与帧率无关；位置阶段（`solve_positions`）消穿透、锁静摩擦，速度阶段（`solve_velocities`）对照碰撞前快照 `PreSolveVel` 做精确弹性反弹与动摩擦耗散。Bevy 社区旗舰 **`Avian`** 与本书手敲的引擎都采用这套架构。
-- **2020 年代的殊途同归**：NVIDIA **`PhysX 5`** 与 Erin Catto 2024 年重写的 **`Box2D v3`** 也纷纷从传统大步长 PGS 转向了 **TGS（Temporal Gauss-Seidel，时域高斯-赛德尔子步求解）**——把一帧切碎成多个微小子步，在每个子步里边推进位置边松弛约束。吃透我们手敲的这套 XPBD 子步循环，`Avian`、`Box2D v3` 与 `PhysX 5` 的核心思想就全通了。
+- **物理柔度 $\alpha = 1 / k$ 与双阶段求解**：通过 $\tilde{\alpha} = \alpha / h^2$ 让硬碰撞（$\alpha = 0$）与国际单位制软弹簧（$\alpha > 0$）统一在同一公式下且与帧率无关；位置阶段（`solve_positions`）消穿透、锁静摩擦，速度阶段（`solve_velocities`）对照碰撞前快照 `PreSolveVel` 做精确弹性反弹与动摩擦耗散。Bevy 社区旗舰 [**`Avian`**](https://github.com/Jondolf/avian)（原 [`bevy_xpbd`](https://github.com/Jondolf/avian)）与本书手敲的引擎都采用这套架构。
+- **2020 年代的殊途同归**：[**NVIDIA `PhysX 5`**](https://github.com/NVIDIA-Omniverse/PhysX) 与 Erin Catto 2024 年重写的 [**`Box2D v3`**](https://box2d.org/posts/2024/02/solver2d/) 也纷纷从传统大步长 PGS 转向了 **TGS**（Temporal Gauss-Seidel，时域高斯-赛德尔子步求解）——把一帧切碎成多个微小子步，在每个子步里边推进位置边松弛约束。吃透我们手敲的这套 XPBD 子步循环，`Avian`、`Box2D v3` 与 `PhysX 5` 的核心思想就全通了。
 
-| 维度 | 罚函数弹簧法（Penalty） | 经典顺序冲量（`Box2D v2` / `Rapier` / `Jolt`） | 现代子步 XPBD（`Avian` / 本书手敲引擎） |
+| 维度 | 罚函数弹簧法（Penalty） | 经典顺序冲量（[`Box2D v2`](https://box2d.org/) / [`Rapier`](https://rapier.rs/) / [`Jolt`](https://github.com/jrouwe/JoltPhysics)） | 现代子步 XPBD（[`Avian`](https://github.com/Jondolf/avian) / 本书手敲引擎） |
 | :--- | :--- | :--- | :--- |
 | **核心状态量** | 力 $\mathbf{F} \to$ 加速度 $\mathbf{a}$ | 速度 $\mathbf{v}$ 与累积冲量 $j$ | 位置 $\mathbf{x}$、姿态 $\theta$ 与拉格朗日乘子 $\lambda$ |
 | **穿透消除方式** | 靠下一帧大弹簧力往回顶 | 靠 Baumgarte 速度偏置或 Split Impulse 伪速度 | 当步直接在位置空间按逆质量投影推开 |
@@ -281,8 +281,8 @@ Matthias Müller 与 Miles Macklin 发展的 **PBD / XPBD** 直接在**位置空
 
 ```admonish note title="XPBD 的两篇奠基文献"
 如果你想对照学术原著阅读代码，最核心的参考资料只有两篇，数学符号非常平易近人：
-1. Miles Macklin, Matthias Müller, Nuttapong Chentanez (2016), *XPBD: Position-Based Simulation of Compliant Constrained Dynamics*（提出柔度 $\tilde{\alpha} = \alpha / \Delta t^2$）。
-2. Matthias Müller et al. (2020), *Detailed Rigid Body Simulation with Extended Position Based Dynamics*（确立子步循环、`solve_positions` 与 `solve_velocities` 双阶段刚体碰撞框架）。
+1. Miles Macklin, Matthias Müller, Nuttapong Chentanez (2016), [*XPBD: Position-Based Simulation of Compliant Constrained Dynamics*](https://mmacklin.com/xpbd.pdf)（提出柔度 $\tilde{\alpha} = \alpha / \Delta t^2$）。
+2. Matthias Müller et al. (2020), [*Detailed Rigid Body Simulation with Extended Position Based Dynamics*](https://matthias-research.github.io/pages/publications/PBDBodies.pdf)（确立子步循环、`solve_positions` 与 `solve_velocities` 双阶段刚体碰撞框架）。
 ```
 
 ---
@@ -308,7 +308,7 @@ flowchart TD
     Frame -. "每帧循环执行 N 个子步" .-> Substep
 ```
 
-如果你曾读过 Johan Helsing 2022 年基于 Bevy `0.6 / 0.7` 的原版博客，下面这张迁移对照表能帮你一眼看清我们在 Bevy `0.20` 里用到的现代特性（后续章节会手把手逐一敲出来）：
+如果你曾读过 [Johan Helsing](https://johanhelsing.studio/) 2022 年基于 Bevy `0.6 / 0.7` 的系列博客 [*Making a physics engine with Bevy*](https://johanhelsing.studio/posts/bevy-xpbd/)，下面这张迁移对照表能帮你一眼看清我们在 [**Bevy `0.20`**](https://bevyengine.org/) 里用到的现代特性（后续章节会手把手逐一敲出来）：
 
 | 模块功能 | 2022 原版教程（Bevy 0.6 / 0.7） | 本书手敲架构（Bevy 0.20） | 演进带来的实际收益 |
 | :--- | :--- | :--- | :--- |
@@ -316,7 +316,7 @@ flowchart TD
 | **实体生成与组件依赖** | `.spawn_bundle(PbrBundle { .. }).insert_bundle(..)` | 元组直接 `commands.spawn((..))` + **Required Components** `#[require(..)]` | 挂一个 `DynamicBody` 自动补齐底层状态组件，不怕漏挂 |
 | **成对实体可变查询** | `unsafe { query.get_unchecked(a) }` 手写裸断言 | `iter_combinations_mut()` 与 `query.get_many_mut([a, b])` | 编译期与运行期双重保证无别名借用，**全库零 `unsafe` 代码** |
 | **2D 图形渲染** | 借用 3D `PbrBundle` + `Icosphere` 凑合画圆 | 原生 2D 管线：`Camera2d` + `Mesh2d(Circle / Rectangle)` + `MeshMaterial2d` | 真正的正交 2D 渲染，无需生成 3D 法线切线，轻量直观 |
-| **调试器与状态检视** | 依赖第三方 `bevy_editor_pls`（常因版本滞后无法编译） | 原生 `Gizmos` 矢量线框/法线箭头 + `serde_json` 确定性快照存取 | 零外部 UI 依赖，空格暂停、`S` 单步推进、`K`/`L` 存档回放 |
+| **调试器与状态检视** | 依赖第三方 [`bevy_editor_pls`](https://github.com/jakobhellermann/bevy_editor_pls)（常因版本滞后无法编译） | 原生 `Gizmos` 矢量线框/法线箭头 + [`serde_json`](https://docs.rs/serde_json) 确定性快照存取 | 零外部 UI 依赖，空格暂停、`S` 单步推进、`K`/`L` 存档回放 |
 
 ![Bevy 0.20 扁平 ECS 组件表内存布局与 Required Components 自动展开示意](images/svg/ecs-component-storage.svg)
 
@@ -334,7 +334,7 @@ flowchart TD
 8. **第 08 章：柔度约束（Compliance）与引擎架构演进** —— 手敲 $\tilde{\alpha} = \alpha / h^2$ 柔度距离关节 `DistanceJoint` 搭出钟摆与七节悬索桥（`part8_joints_compliance`），最后梳理空间哈希/BVH、休眠岛、连续碰撞检测以及工业界七大引擎选型指南。
 
 ````admonish note title="对照配套仓库 bevy_newton 完整源码"
-在你从零手敲自己的 `my_xpbd` 工程的同时，本书配套仓库 `bevy_newton` 已经把第 00～08 章的最终成型代码按职责整理成了清晰的模块化结构（`src/components.rs`、`integrator.rs`、`collision.rs`、`solver.rs`、`rotation.rs`、`friction.rs`、`debug.rs`、`builders.rs`），并为每一章配有独立可运行的对照示例（`part1` 至 `part8`）。你随时可以在配套仓库根目录运行全量单元测试与极简示例验收最终效果：
+在你从零手敲自己的 `my_xpbd` 工程的同时，本书配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 已经把第 00～08 章的最终成型代码按职责整理成了清晰的模块化结构（`src/components.rs`、`integrator.rs`、`collision.rs`、`solver.rs`、`rotation.rs`、`friction.rs`、`debug.rs`、`builders.rs`），并为每一章配有独立可运行的对照示例（`part1` 至 `part8`）。你随时可以在配套仓库根目录运行全量单元测试与极简示例验收最终效果：
 
 ```bash
 cargo test

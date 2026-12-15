@@ -6,7 +6,7 @@
 
 原因很清楚：到第 6 章为止，我们的碰撞求解器只会沿接触法线 $\mathbf{n}$ 把重叠的刚体推开、反弹，却没有任何沿接触切线 $\mathbf{t}$ 抵抗滑移的力。没有切向摩擦力，斜坡就锁不住静止的木块，地面也无法拽住球体底部边缘施加力矩让它滚动。
 
-在 Johan Helsing 原版教程的第 7 篇未完草稿中，他只写了一个“把切向位移无条件清零”的无限摩擦雏形——那会让木块像粘了强力魔术贴一样死死贴在 $89^\circ$ 的悬崖上不掉下来。本章我们将参照 Matthias Müller 等人（2020）的刚体 XPBD 论文，一步步手敲出真实的**库仑静摩擦与动摩擦求解器**。
+在 [Johan Helsing](https://johanhelsing.studio/) [原版教程](https://johanhelsing.studio/posts/bevy-xpbd/)的[第 7 篇未完草稿](https://johanhelsing.studio/posts/physics-07-friction)中，他只写了一个“把切向位移无条件清零”的无限摩擦雏形——那会让木块像粘了强力魔术贴一样死死贴在 $89^\circ$ 的悬崖上不掉下来。本章我们将参照 [Matthias Müller 等人（2020）的刚体 XPBD 论文](https://matthias-research.github.io/pages/publications/PBDBodies.pdf)，一步步手敲出真实的**库仑静摩擦与动摩擦求解器**。
 
 ### 本章手敲路线图
 
@@ -312,7 +312,7 @@ pub fn solve_static_friction(
 
 算一笔账就会发现这会把摩擦力**翻倍重算**！因为位置层结束后的下一步就是 `update_velocities`：$\mathbf{v} = (\mathbf{p} - \mathbf{p}_{\text{prev}}) / h$。如果你在位置层已经往回拉了 $\mu_s \lambda_n$，导出的滑行速度就已经被扣掉了 $\mu_s \lambda_n / h$ 对应的冲量；紧接着 `solve_velocities` 再按动摩擦扣掉一次 $\mu_d \lambda_n / h$，木块实际承受的摩擦系数就变成了荒唐的 $\mu_s + \mu_d$！
 
-严格遵循 Müller 等人（2020）的“全或无”分工：**未破锥时在位置层 100% 钉死（零蠕变），一旦破锥进入滑动，位置层立刻放手返回 `0.0`，全权交给 Step 3 的速度层按 $\mu_d$ 施加精确动摩擦**。
+严格遵循 [Müller 等人（2020）](https://matthias-research.github.io/pages/publications/PBDBodies.pdf)的“全或无”分工：**未破锥时在位置层 100% 钉死（零蠕变），一旦破锥进入滑动，位置层立刻放手返回 `0.0`，全权交给 Step 3 的速度层按 $\mu_d$ 施加精确动摩擦**。
 ```
 
 不过，如果你现在只接上 `v2` 的 `solve_static_friction` 就直接运行场景，会立刻看到一个有趣的“半成品”现象：在 $85^\circ$ 峭壁上，木箱终于不再悬空粘死、干脆利落地脱钩下落了；但在中等摩擦的金属坡（比如坡角 $25^\circ$、$\mu_s = 0.25 < \tan 25^\circ \approx 0.466$）上，**木箱一旦冲破静摩擦锥走了 `else { 0.0 }` 分支，滑下山坡的速度竟然跟 $\mu = 0.0$ 的冰面一模一样快**！
@@ -524,7 +524,7 @@ cargo run --example part7_friction
 下一章（也是全书的收官之章），我们只需要在第 1、5 章的位置乘子公式里**加上唯一一项物理柔度 $\tilde{\alpha} = \alpha / h^2$**，就能把刚体连杆与胡克弹簧彻底统一进与帧率无关的真正 **XPBD** 方程！
 
 ```admonish note title="对照 bevy_newton 仓库完整源码"
-- 摩擦系数与合成组件：`src/components.rs`（`Friction`）
+- [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 摩擦系数与合成组件：`src/components.rs`（`Friction`）
 - 位置级静摩擦与速度级动摩擦：`src/friction.rs`（`solve_static_friction`、`solve_dynamic_friction`）及 `src/solver.rs` 调用处
 - 三坡道对比示例：`examples/part7_friction.rs`（运行 `cargo run --example part7_friction`）
 ```
@@ -533,21 +533,21 @@ cargo run --example part7_friction
 
 ## 延伸视野：主流物理引擎如何处理三维摩擦锥、材质合成、斜坡抗蠕变与滚动阻力？
 
-亲手跑通二维库仑摩擦后，我们来看看 **`Box2D`**、**`Rapier`**、**`Jolt Physics`**、**`PhysX`** 与 **`MuJoCo`** 在真实游戏与机器人场景中还会遇到哪些进阶摩擦难题。
+亲手跑通二维库仑摩擦后，我们来看看 [**`Box2D`**](https://box2d.org/)、[**`Rapier`**](https://rapier.rs/)、[**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics)、[**`PhysX`**](https://github.com/NVIDIA-Omniverse/PhysX) 与 [**`MuJoCo`**](https://mujoco.org/) 在真实游戏与机器人场景中还会遇到哪些进阶摩擦难题。
 
 ### 1. 三维圆锥截断 vs 老牌引擎的“四棱摩擦金字塔”
-在二维世界里，切线只有一条直线，摩擦锥退化为区间 $[-\mu F_n, +\mu F_n]$。但进入三维仓库地面后，木箱可以朝水平 $360^\circ$ 任意方向打滑，真实库仑定律要求两条正交切线上的合力满足圆锥方程 $\sqrt{F_{t,1}^2 + F_{t,2}^2} \le \mu F_n$。早年的三维引擎（**Bullet** 与早期 **PhysX**）采用**线性互补问题求解器（LCP，Linear Complementarity Problem——只接受平直线性不等式、算不了平方根圆周的代数求解器）**，被迫把圆锥近似削成**四棱摩擦金字塔**（在 $\mathbf{t}_1, \mathbf{t}_2$ 上各自独立截断 $|F_{t,1}| \le \mu F_n$ 和 $|F_{t,2}| \le \mu F_n$）。结果当赛车沿 $45^\circ$ 对角线漂移时，正方形顶角上限变成 $\sqrt{2}\,\mu F_n \approx 1.414\,\mu F_n$，**斜着滑居然比正北滑多出 $41\%$ 的抓地力（各向异性）**！现代迭代求解器（**Jolt**、**Rapier**、**Avian3D**）都改用和我们 `solve_dynamic_friction` 完全一致的径向向量模长截断（$\|\mathbf{j}_t\| \le \mu j_n$），彻底恢复了 $360^\circ$ 各向同性。
+在二维世界里，切线只有一条直线，摩擦锥退化为区间 $[-\mu F_n, +\mu F_n]$。但进入三维仓库地面后，木箱可以朝水平 $360^\circ$ 任意方向打滑，真实库仑定律要求两条正交切线上的合力满足圆锥方程 $\sqrt{F_{t,1}^2 + F_{t,2}^2} \le \mu F_n$。早年的三维引擎（[**Bullet**](https://github.com/bulletphysics/bullet3) 与早期 [**PhysX**](https://github.com/NVIDIA-Omniverse/PhysX)）采用**线性互补问题求解器**（LCP，Linear Complementarity Problem——只接受平直线性不等式、算不了平方根圆周的代数求解器），被迫把圆锥近似削成**四棱摩擦金字塔**（在 $\mathbf{t}_1, \mathbf{t}_2$ 上各自独立截断 $|F_{t,1}| \le \mu F_n$ 和 $|F_{t,2}| \le \mu F_n$）。结果当赛车沿 $45^\circ$ 对角线漂移时，正方形顶角上限变成 $\sqrt{2}\,\mu F_n \approx 1.414\,\mu F_n$，**斜着滑居然比正北滑多出 $41\%$ 的抓地力**（各向异性）！现代迭代求解器（[**Jolt**](https://github.com/jrouwe/JoltPhysics)、[**Rapier**](https://rapier.rs/)、[**Avian3D**](https://github.com/Jondolf/avian)）都改用和我们 `solve_dynamic_friction` 完全一致的径向向量模长截断（$\|\mathbf{j}_t\| \le \mu j_n$），彻底恢复了 $360^\circ$ 各向同性。
 
 ### 2. 湿冰块滑上橡胶轮胎：四种材质合成规则（Combine Rules）
 如果把湿冰块（$\mu = 0.02$）放到高抓地橡胶坡（$\mu = 0.98$）上，算术平均 `(0.02 + 0.98) / 2 = 0.50` 会让冰块粘在坡上不滑！因为现实中冰面薄水膜决定了接触上限，商业引擎提供了两类更聪明的规则：
-- **Box2D 的几何平均（$\mu = \sqrt{\mu_a \mu_b}$）**：相同材质保持原值（$\sqrt{0.6 \times 0.6} = 0.6$），而一旦任一方是零摩擦冰面（$\mu_a = 0$），$\sqrt{0 \times 0.98} = 0$ 自动变成绝对光滑！
-- **PhysX / Unity / Rapier / Jolt / Avian 的四档优先级规则**：允许每块碰撞体指定 `Average`、`Min`（冰面/油污专用，取最滑一方）、`Multiply` 或 `Max`（魔术贴/史莱姆陷阱专用，取最粘一方），冲突时按 `Max > Multiply > Min > Average` 裁决。
+- **[Box2D](https://box2d.org/) 的几何平均（$\mu = \sqrt{\mu_a \mu_b}$）**：相同材质保持原值（$\sqrt{0.6 \times 0.6} = 0.6$），而一旦任一方是零摩擦冰面（$\mu_a = 0$），$\sqrt{0 \times 0.98} = 0$ 自动变成绝对光滑！
+- **[PhysX](https://github.com/NVIDIA-Omniverse/PhysX) / [Unity](https://unity.com/) / [Rapier](https://rapier.rs/) / [Jolt](https://github.com/jrouwe/JoltPhysics) / [Avian](https://github.com/Jondolf/avian) 的四档优先级规则**：允许每块碰撞体指定 `Average`、`Min`（冰面/油污专用，取最滑一方）、`Multiply` 或 `Max`（魔术贴/史莱姆陷阱专用，取最粘一方），冲突时按 `Max > Multiply > Min > Average` 裁决。
 
 ### 3. Box2D / Rapier 等纯速度引擎是怎么防斜坡蠕变的？
-既然纯速度阻尼会蠕变，为什么 `Box2D`、`Rapier` 和 `Jolt` 这些不在位置空间解静摩擦的速度脉冲引擎也能在斜坡上停稳箱子？靠的是 Erin Catto 发明的**持久化接触锚点 + 跨帧热启动切向累积冲量（Warm-Started Persistent Tangent Impulses）**：引擎给接触点打上几何特征身份证（Contact Feature ID），跨帧记住初次接触锚点，把上一帧解出的切向冲量 $\lambda_t$ 直接带入下一帧开头累加并截断 $|\lambda_t + \Delta j_t| \le \mu j_n$——相当于在锚点挂了一根隐形切向硬弹簧顶住重力。代价是需要维护复杂的跨帧特征匹配缓存，而 XPBD 仅凭子步内的 `(Pos, PrevPos)` 就能无状态实现零蠕变锁死。
+既然纯速度阻尼会蠕变，为什么 `Box2D`、`Rapier` 和 `Jolt` 这些不在位置空间解静摩擦的速度脉冲引擎也能在斜坡上停稳箱子？靠的是 [Erin Catto](https://box2d.org/publications/) 发明的**持久化接触锚点 + 跨帧热启动切向累积冲量**（Warm-Started Persistent Tangent Impulses）：引擎给接触点打上几何特征身份证（Contact Feature ID），跨帧记住初次接触锚点，把上一帧解出的切向冲量 $\lambda_t$ 直接带入下一帧开头累加并截断 $|\lambda_t + \Delta j_t| \le \mu j_n$——相当于在锚点挂了一根隐形切向硬弹簧顶住重力。代价是需要维护复杂的跨帧特征匹配缓存，而 XPBD 仅凭子步内的 `(Pos, PrevPos)` 就能无状态实现零蠕变锁死。
 
 ### 4. 为什么理想刚体球在平地上永远滚不停？滚动摩擦与角阻尼
-试想把一颗保龄球水平推上**无限长水平橡胶地板**（$\mu_s = 1.0$）：前一瞬滑行减速并拧起自转，可一旦达到纯滚动 $v = \omega r$，**底部接触点相对地面的瞬时滑速就变成了严格的 $v_t = 0$**！水平面上又没有重力切向分力，库仑摩擦瞬间归零，所有纯刚体引擎（包括默认配置的 `Box2D`、`Rapier`、`PhysX` 和 `bevy_newton`）里的圆球都会匀速滚到世界尽头！现实中球会停，是因为接触斑前端受压大于后端回弹，使法向支持力 $F_n$ 向前偏移了微小距离 $e_{\text{roll}}$，产生对抗转动的**滚动摩阻力矩** $\tau_{\text{roll}} = -e_{\text{roll}} F_n$。工程上通常用两种方式模拟：一是极简的全局**角阻尼 `AngularDamping`**（每步衰减 $\omega \leftarrow \frac{\omega}{1 + c h}$，通过静摩擦顺带刹停平动）；二是 **MuJoCo / Bullet（`m_rollingFriction`）** 的接触滚动摩擦（仅在压紧地面 $\lambda_n > 0$ 时施加反向角冲量，不影响空中飞盘自转）。
+试想把一颗保龄球水平推上**无限长水平橡胶地板**（$\mu_s = 1.0$）：前一瞬滑行减速并拧起自转，可一旦达到纯滚动 $v = \omega r$，**底部接触点相对地面的瞬时滑速就变成了严格的 $v_t = 0$**！水平面上又没有重力切向分力，库仑摩擦瞬间归零，所有纯刚体引擎（包括默认配置的 `Box2D`、`Rapier`、`PhysX` 和 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)）里的圆球都会匀速滚到世界尽头！现实中球会停，是因为接触斑前端受压大于后端回弹，使法向支持力 $F_n$ 向前偏移了微小距离 $e_{\text{roll}}$，产生对抗转动的**滚动摩阻力矩** $\tau_{\text{roll}} = -e_{\text{roll}} F_n$。工程上通常用两种方式模拟：一是极简的全局**角阻尼 `AngularDamping`**（每步衰减 $\omega \leftarrow \frac{\omega}{1 + c h}$，通过静摩擦顺带刹停平动）；二是 [**MuJoCo**](https://mujoco.org/) / [**Bullet**](https://github.com/bulletphysics/bullet3)（`m_rollingFriction`）的接触滚动摩擦（仅在压紧地面 $\lambda_n > 0$ 时施加反向角冲量，不影响空中飞盘自转）。
 
 ---
 

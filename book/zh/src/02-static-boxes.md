@@ -235,7 +235,7 @@ pub fn collide_circle_aabb(
 1. **给动态系统的查询加上 `Without<StaticBody>` 过滤器**：确保 `integrate`、`update_vel` 和双球互撞的 `solve_pos_balls` 绝不会把静态盒子误当成动态球处理。
 2. **把 `contacts.0.clear()` 拆成独立的 `clear_contacts` 系统**：因为现在有两个位置求解系统——`solve_pos_balls`（球撞球）和 `solve_pos_static_boxes`（球撞静态盒）——都会往同一个 `Contacts` 资源里塞接触记录，在它们俩前面统一清空一次最稳妥。
 3. **让同一个 `solve_vel` 通吃“球撞球”与“球撞静态墙”！**
-   在 2022 年的原版教程里，作者曾为静态碰撞单独复制了一套 `StaticContacts` 和 `solve_vel_statics`。其实只要在 `solve_vel` 的查询里把速度和质量包进 `Option<...>` 并查一下 `Has<StaticBody>`（如果是 `StaticBody` 就令逆质量 `w = 0.0`、速度视为 `Vec2::ZERO`），**同一个 `solve_vel` 函数一字不改就能同时算出球与球的动量交换、以及球撞静态地板的弹性反弹**！
+   在 [Johan Helsing 2022 年的第 2 篇原版教程](https://johanhelsing.studio/posts/physics-02-static-boxes)里，作者曾为静态碰撞单独复制了一套 `StaticContacts` 和 `solve_vel_statics`。其实只要在 `solve_vel` 的查询里把速度和质量包进 `Option<...>` 并查一下 `Has<StaticBody>`（如果是 `StaticBody` 就令逆质量 `w = 0.0`、速度视为 `Vec2::ZERO`），**同一个 `solve_vel` 函数一字不改就能同时算出球与球的动量交换、以及球撞静态地板的弹性反弹**！
 
 把 `my_xpbd/src/lib.rs` 下半部分的系统与 `NewtonPlugin` 更新如下（注意 `<-- 新增` 标注的迭代升级点）：
 
@@ -428,7 +428,7 @@ impl Plugin for NewtonPlugin {
 }
 ```
 
-注意看 `solve_pos_static_boxes` 为什么不用 `iter_combinations_mut()` 而可以直接写两层 `for` 循环：因为外层查询带了 `Without<StaticBody>`，内层查询带了 `With<StaticBody>`，Bevy 在编译/初始化期就能证明这两个查询集合**绝对不相交**，绝无可能撞上同一个实体！
+注意看 `solve_pos_static_boxes` 为什么不用 `iter_combinations_mut()` 而可以直接写两层 `for` 循环：因为外层查询带了 `Without<StaticBody>`，内层查询带了 `With<StaticBody>`，[Bevy](https://bevyengine.org/) 在编译/初始化期就能证明这两个查询集合**绝对不相交**，绝无可能撞上同一个实体！
 
 ### 手敲经典“弹珠倾泻”场景（`examples/marble_pour.rs`）
 
@@ -587,7 +587,7 @@ flowchart LR
 ```
 
 ````admonish note title="对照配套仓库 bevy_newton 完整源码"
-在配套仓库 `bevy_newton` 中，可以直接运行 `cargo run --release --example part2_static_boxes` 查看本章对应的弹珠倾泻成品演示：
+在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，可以直接运行 `cargo run --release --example part2_static_boxes` 查看本章对应的弹珠倾泻成品演示：
 - `src/components.rs`：`StaticBody`、`BoxCollider`、`Mass::STATIC`；
 - `src/collision.rs`：圆对矩形窄相检测（除了我们刚敲的 `clamp` 与 `dx / dy` 内部浅轴逃逸外，成品库还提前支持了我们在**第 04 章**将要手敲的统一形状分发，以及**第 05 章**引入二维旋转后只需三行局部坐标旋转就能实现的倾斜滑梯挡板！）；
 - `src/solver.rs`：按逆质量 $w > 0$ 与 $w = 0$ 统一求解的位置与速度系统。
@@ -599,7 +599,7 @@ flowchart LR
 
 ### 1. 动态（Dynamic）、静态（Static）与运动学（Kinematic）刚体的底层统一表
 
-打开 Unity、Unreal、Godot、`Box2D` 或 `Rapier` 的刚体面板，永远是这三个单选钮。现在你已经看穿了它们在求解器内部的统一数学本质——全靠**逆质量 $w$** 与**速度来源**区分：
+打开 [Unity](https://unity.com/)、[Unreal Engine](https://www.unrealengine.com/)、[Godot](https://godotengine.org/)、[`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/) 或 [`Jolt Physics`](https://github.com/jrouwe/JoltPhysics) 的刚体面板，永远是这三个单选钮。现在你已经看穿了它们在求解器内部的统一数学本质——全靠**逆质量 $w$** 与**速度来源**区分：
 
 | 刚体类型 | 逆质量 $w = 1/m$ | 速度 $\mathbf{v}$ 来源 | 典型游戏对象 | 引擎底层特殊优化 |
 | :--- | :--- | :--- | :--- | :--- |
@@ -611,7 +611,7 @@ flowchart LR
 
 ### 2. 碰撞体形状动物园与著名的“拼接地板内边卡脚（Ghost Collision）”惨案
 
-商业物理引擎（`Box2D`、`Rapier`/`Parry`、`Jolt`、`PhysX`）按计算开销从轻到重提供六类标准形状：
+商业物理引擎（[`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/) / [`Parry`](https://parry.rs/)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX)）按计算开销从轻到重提供六类标准形状：
 
 1. **球体 / 圆形（Sphere / Circle）**：中心 + 半径，旋转不变，全宇宙最快。
 2. **胶囊体（Capsule）**：线段外扩半径 $r$（2D 矩形两端拼半圆，3D 圆柱两端拼半球），几乎跟圆一样快且全身无棱角。
@@ -627,7 +627,7 @@ flowchart LR
 工业界对付内边幽灵靠两招：
 
 - **角色控制器几乎清一色采用胶囊体（Capsule）或圆底**：圆弧底擦过接缝角点时，`clamp` 算出的径向法线依然笔直朝上（`+Y`），顺滑溜过绝不卡脚；
-- **引擎底层内边焊接消除**：`Box2D` 用带幽灵邻接顶点的 `b2ChainShape` 屏蔽内边侧向法线，`Jolt` 提供 `EnhancedInternalEdgeRemoval`，`PhysX` 与 `Rapier`（`TriMeshFlags::FIX_INTERNAL_EDGES`）在烘焙网格时预先标记屏蔽平坦内边。平时搭平坦长地面时，优先用一整块长条 `StaticBox` 代替碎砖拼接！
+- **引擎底层内边焊接消除**：[`Box2D`](https://box2d.org/) 用带幽灵邻接顶点的 `b2ChainShape` 屏蔽内边侧向法线，[`Jolt`](https://github.com/jrouwe/JoltPhysics) 提供 `EnhancedInternalEdgeRemoval`，[`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX) 与 [`Rapier`](https://rapier.rs/)（`TriMeshFlags::FIX_INTERNAL_EDGES`）在烘焙网格时预先标记屏蔽平坦内边。平时搭平坦长地面时，优先用一整块长条 `StaticBox` 代替碎砖拼接！
 
 ![三种通用刚体类型（动态、静态、运动学）与拼接地板内边幽灵碰撞对比](images/svg/ch02-body-types-and-capsule-seams.svg)
 
@@ -635,9 +635,9 @@ flowchart LR
 
 我们敲的内部浅轴逃逸能救回“步末圆心落在挡板里”的高速球；但如果一颗 $0.02\,\text{m}$ 的步枪子弹以 $300\,\text{m/s}$ 飞行，60 Hz 单帧步幅高达 $5.0\,\text{m}$——前一帧还在 $0.2\,\text{m}$ 木门前两米，下一帧直接瞬移到门后近三米，前后两帧快照连门边都没碰着！主流引擎用三道防线拦截这种**离散隧穿（Tunneling）**：
 
-1. **墙体厚度 + 高频子步切分（`bevy_newton`、`Avian`、`PhysX 5 TGS`）**：下一章把 60 Hz 切成 12 个子步（$h = \frac{1}{720}\,\text{s}$）后，单步位移缩小 12 倍，常规刚体穿模直接绝迹。
-2. **预测性接触（Speculative Contacts，`Box2D v3`、`PhysX`、Unity）**：移动前沿速度拉长包围盒，提前生成带正间隙（$C > 0$）的防撞刹车约束，不回滚时间轴、易于多线程并行。
-3. **扫掠碰撞时间连续检测（Swept TOI CCD，`Rapier`、`Jolt`、`Bullet`、`Box2D` Bullet 模式）**：把本步起点到终点的圆扫掠拉成一根时空胶囊，用保守推进法求出首次相切的精确碰撞时刻 $t^* \in [0, 1]$（Time of Impact），先推到 $t^*$ 反弹再走完剩余时间——滴水不漏但算力昂贵，通常只对勾选 `ccd_enabled` 的高速弹体开启。
+1. **墙体厚度 + 高频子步切分（[`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)、[`Avian`](https://github.com/Jondolf/avian)、[`PhysX 5 TGS`](https://github.com/NVIDIA-Omniverse/PhysX)）**：如 Macklin 等人在 [*Small Steps in Physics Simulation*](https://mmacklin.com/smallsteps.pdf) 中所论证，下一章把 60 Hz 切成 12 个子步（$h = \frac{1}{720}\,\text{s}$）后，单步位移缩小 12 倍，常规刚体穿模直接绝迹。
+2. **预测性接触（Speculative Contacts，[`Box2D v3`](https://box2d.org/posts/2024/02/solver2d/)、[`PhysX`](https://github.com/NVIDIA-Omniverse/PhysX)、[Unity](https://unity.com/)）**：移动前沿速度拉长包围盒，提前生成带正间隙（$C > 0$）的防撞刹车约束，不回滚时间轴、易于多线程并行。
+3. **扫掠碰撞时间连续检测（Swept TOI CCD，[`Rapier`](https://rapier.rs/)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`Bullet`](https://github.com/bulletphysics/bullet3)、[`Box2D`](https://box2d.org/) Bullet 模式）**：把本步起点到终点的圆扫掠拉成一根时空胶囊，用保守推进法求出首次相切的精确碰撞时刻 $t^* \in [0, 1]$（Time of Impact），先推到 $t^*$ 反弹再走完剩余时间——滴水不漏但算力昂贵，通常只对勾选 `ccd_enabled` 的高速弹体开启。
 
 ---
 

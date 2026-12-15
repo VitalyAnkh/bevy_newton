@@ -11,9 +11,9 @@
 为了把这座软塌塌的球塔锻造成纹丝不动的刚体柱，本章我们将分四步亲手改造刚刚写好的第 02 章引擎：
 
 1. **第 1 步：复现坍塌现场与病根定位**——写一个 10 层圆球堆叠测试场景，慢放拆解为什么 60 Hz 单步逐对松弛既传不上地板支撑力，又会在 `(pos - prev_pos) / dt` 里放大伪速度。
-2. **第 2 步：手敲 Bevy `0.20` 嵌套子步调度表（`PhysicsSubstepSchedule`）**——新增 `SubstepCount(12)` 与 `SubstepDt` 资源，逐行写下独占系统 `run_substep_schedule(world: &mut World)`，把每帧 $\frac{1}{60}\,\text{s}$ 切成 12 个 $\frac{1}{720}\,\text{s}$ 的高频物理子步。
+2. **第 2 步：手敲 [Bevy `0.20`](https://bevyengine.org/) 嵌套子步调度表（`PhysicsSubstepSchedule`）**——新增 `SubstepCount(12)` 与 `SubstepDt` 资源，逐行写下独占系统 `run_substep_schedule(world: &mut World)`，把每帧 $\frac{1}{60}\,\text{s}$ 切成 12 个 $\frac{1}{720}\,\text{s}$ 的高频物理子步。
 3. **第 3 步：手敲速度外扩宽相（`Aabb` + `CollisionPairs`）与零 `unsafe` 双体借用**——解决 300 颗球 $\times$ 12 子步引发的帧率暴跌，在子步循环外每帧收集一次带 `2.0 * dt * speed` 安全边距的候选对，并用 `bodies.get_many_mut([entity_a, entity_b])` 在子步内飞速求解。
-4. **第 4 步：手算 3 球堆叠真账与工业界视野**——对比 $N = 1$、$10$、$12$ 子步下的精确毫米级穿透衰减，跑通交互式高塔示例，再横向看看 `Box2D`、`Rapier`、`Jolt`、`PhysX 5` 与 `MuJoCo` 是如何解决堆叠与大质量比难题的。
+4. **第 4 步：手算 3 球堆叠真账与工业界视野**——对比 $N = 1$、$10$、$12$ 子步下的精确毫米级穿透衰减，跑通交互式高塔示例，再横向看看 [`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX) 与 [`MuJoCo`](https://mujoco.org/) 是如何解决堆叠与大质量比难题的。
 
 ---
 
@@ -66,7 +66,7 @@ $$
 
 ### 为什么“切小子步”远胜“原地多跑 12 遍位置迭代”？
 
-你可能会想：既然一遍传不到塔顶，在同一个 $\Delta t = \frac{1}{60}\,\text{s}$ 里给 `solve_positions` 套一层 `for _ in 0..12` 循环不就行了？早期经典 PBD（Müller et al. 2007）确实这么干。但 2019 年 Miles Macklin 等人在 XPBD 经典论文 *Small Steps in Physics Simulation* 中证明了一个关键结论：**同样每帧花 12 次扫描的算力，把时间步切成 $N = 12$ 个子步（$h = \Delta t / 12 = \frac{1}{720}\,\text{s}$）、每个子步只跑 1 遍求解，效果远远碾压“1 大步 $\times$ 12 遍迭代”！**
+你可能会想：既然一遍传不到塔顶，在同一个 $\Delta t = \frac{1}{60}\,\text{s}$ 里给 `solve_positions` 套一层 `for _ in 0..12` 循环不就行了？早期经典 PBD（[Müller et al. 2007](https://matthias-research.github.io/pages/publications/posBasedDyn.pdf)）确实这么干。但 2019 年 Miles Macklin 等人在 XPBD 经典论文 [*Small Steps in Physics Simulation*](https://mmacklin.com/smallsteps.pdf) 中证明了一个关键结论：**同样每帧花 12 次扫描的算力，把时间步切成 $N = 12$ 个子步（$h = \Delta t / 12 = \frac{1}{720}\,\text{s}$）、每个子步只跑 1 遍求解，效果远远碾压“1 大步 $\times$ 12 遍迭代”！**
 
 算两行式子就能看透本质：
 1. **单子步重力下坠按 $1 / N^2$ 平方级坍缩**：子步时长缩短为 $h = \frac{\Delta t}{N}$，单次重力自由下坠量变为：
@@ -137,7 +137,7 @@ impl Default for SubstepDt {
 
 ### 2. 定义独立子调度表与独占驱动系统 `run_substep_schedule`
 
-在早期 Bevy 0.6/0.7（Johan Helsing 原版教程的年代）中，调度器不支持嵌套子循环，只能用 `ShouldRun::YesAndCheckAgain` 状态机把整个 Stage 硬重跑 10 遍。而在现代 **Bevy `0.20`** 中，我们可以直接用 `#[derive(ScheduleLabel)]` 声明一张**完全独立的子调度表 `PhysicsSubstepSchedule`**，再用一个**独占系统（Exclusive System）**在 `for` 循环里驱动它！
+在早期 Bevy 0.6/0.7（[Johan Helsing](https://johanhelsing.studio/posts/physics-03-substepping) 原版教程的年代）中，调度器不支持嵌套子循环，只能用 `ShouldRun::YesAndCheckAgain` 状态机把整个 Stage 硬重跑 10 遍。而在现代 **Bevy `0.20`** 中，我们可以直接用 `#[derive(ScheduleLabel)]` 声明一张**完全独立的子调度表 `PhysicsSubstepSchedule`**，再用一个**独占系统**（Exclusive System）在 `for` 循环里驱动它！
 
 把下面这段调度核心代码敲进求解器模块：
 
@@ -338,7 +338,7 @@ pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
 
 算一笔简单的乘法就知道为什么卡了：300 颗球两两配对共有 $\frac{300 \times 299}{2} = 44{,}850$ 对。在 12 个子步里每步都全量枚举，单个 60 Hz 物理帧就要跑 **$44{,}850 \times 12 = 538{,}200$ 次**几何距离检查（每秒超过三千两百万次）！Johan Helsing 在原版博客第 3 篇里刚加上 10 子步，笔记本帧率当场掉到了 3 FPS。
 
-XPBD 原论文给出的优化方案直击要害：**既然一帧之内刚体移动的距离很有限，我们完全没必要在 12 个子步里重复大海捞针！**
+[2020 年 XPBD 刚体论文（Müller et al.）](https://matthias-research.github.io/pages/publications/PBDBodies.pdf)给出的优化方案直击要害：**既然一帧之内刚体移动的距离很有限，我们完全没必要在 12 个子步里重复大海捞针！**
 - **宽相（Broadphase，外层 `FixedUpdate` 每帧只跑 1 次）**：给每个物体套一个轴对齐包围盒 `Aabb { min, max }`，找出包围盒相交的邻居实体对存入 `Res<CollisionPairs>`；
 - **窄相与求解（内层 `PhysicsSubstepSchedule` 连跑 12 次）**：`solve_positions` 只遍历 `CollisionPairs` 里那寥寥几百对真正挨在一起的邻居！
 
@@ -638,13 +638,15 @@ impl Plugin for NewtonPlugin {
 再次运行 300 颗球的高塔测试：既没有 3 FPS 的卡顿，也没有手风琴式的软塌抽搐，整排高塔稳如磐石！
 
 ```admonish note title="对照 bevy_newton 仓库完整源码"
-在本书配套的完整仓库 `bevy_newton` 中，我们刚刚亲手敲出的架构对应以下文件：
+在本书配套的完整仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，我们刚刚亲手敲出的架构对应以下文件：
 - **`src/components.rs`**：定义 `SubstepCount`、`SubstepDt` 与 `Aabb`（附加了 `Reflect` 与 `Serialize/Deserialize` 以便第 06 章快照回放）；
 - **`src/collision.rs`**：`update_aabbs` 与 `collect_collision_pairs`；
 - **`src/solver.rs` & `src/lib.rs`**：`PhysicsSet`、`SubstepSet`、`PhysicsSubstepSchedule`、`run_substep_schedule` 与 `NewtonPlugin`（完整仓库还串联了第 06 章的暂停条件 `physics_should_run` 与第 08 章的关节求解 `solve_distance_joints`）。
 
 你可以直接运行配套交互示例体验高塔实时调参（左侧 3 列 10 层木箱塔 + 右侧导轨内 3 列 10 层圆球柱，按上下方向键实时修改 `SubstepCount`）：
 `cargo run --example part3_stacking`
+
+本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 3 篇 [Physics engine - Part 3: Stacking and substepping](https://johanhelsing.studio/posts/physics-03-substepping)。
 ```
 
 ---
@@ -709,8 +711,8 @@ impl Plugin for NewtonPlugin {
 
 - **全局矩阵直接求解（`MuJoCo`）**：机器人学引擎 **`MuJoCo`** 拒绝“一次只看一对”，直接把整条机械臂和接触网拼成耦合矩阵，用牛顿法 / Cholesky 分解一次性算出全局解，夹持重物刚度极高。但矩阵分解复杂度高达超线性乃至 $O(n^3)$，游戏里炸塌 3,000 个木箱在 $2\,\text{ms}$ 预算内根本算不完，因此实时游戏清一色转向迭代松弛。
 - **雅可比（Jacobi）并行快照 vs 高斯-赛德尔（Gauss-Seidel）串行接力 + 图着色**：
-  十个人排纵队调间距，如果所有人同时看一秒前的老照片各自迈步，就是**雅可比迭代**——天然无读写冲突，适合扔进 GPU 着色器（如 **`PhysX` GPU 布料/粒子**），但收敛慢一倍且需按接触数做质量分裂防过冲；如果从前到后一个接一个看前人新位置迈步，就是我们刚才写的**高斯-赛德尔迭代**——单核收敛快一倍。为了在多核 CPU + SIMD 上鱼与熊掌兼得，**`Jolt Physics`、`Rapier`、`Box2D v3` 与 `Avian`** 引入了**图着色并行（Graph Coloring）**：像国际象棋红黑格一样把互不共用刚体的接触对涂成同一种颜色，同色内部多线程并行猛算，不同颜色之间按序串行接力！
-- **Erin Catto 的热启动（Warm Starting，`Box2D v2` / `Rapier` / `Jolt` / `Bullet`）**：
+  十个人排纵队调间距，如果所有人同时看一秒前的老照片各自迈步，就是**雅可比迭代**——天然无读写冲突，适合扔进 GPU 着色器（如 **`PhysX` GPU 布料/粒子**），但收敛慢一倍且需按接触数做质量分裂防过冲；如果从前到后一个接一个看前人新位置迈步，就是我们刚才写的**高斯-赛德尔迭代**——单核收敛快一倍。为了在多核 CPU + SIMD 上鱼与熊掌兼得，**`Jolt Physics`、`Rapier`、[`Box2D v3`](https://box2d.org/posts/2024/02/solver2d/) 与 [`Avian`](https://github.com/Jondolf/avian)** 引入了**图着色并行（Graph Coloring）**：像国际象棋红黑格一样把互不共用刚体的接触对涂成同一种颜色，同色内部多线程并行猛算，不同颜色之间按序串行接力！
+- **[Erin Catto](https://box2d.org/publications/) 的热启动（Warm Starting，`Box2D v2` / `Rapier` / `Jolt` / [`Bullet`](https://github.com/bulletphysics/bullet3)）**：
   当年《愤怒的小鸟》背后的 **`Box2D v2`** 没开 12 子步，只在 $\frac{1}{60}\,\text{s}$ 下跑 8 次速度迭代，凭什么撑住十几层木塔？秘诀在于：**静置高塔第 101 帧所需的支撑力，和第 100 帧有 $99\%$ 一模一样！** `Box2D`、`Rapier` 与 `Jolt` 给每个接触点打上几何身份证（**Contact Feature ID**），把上一帧收敛好的冲量 $\lambda$ 缓存下来；新的一帧还没开始迭代，先把旧冲量原封不动预施加回去，让高塔每帧在 $95\%$ 平衡的起跑线上热身起步！
 - **现代殊途同归——TGS 与子步法（`PhysX 5` / `Box2D v3` / `Avian`）**：
   大步长热启动在剧烈爆炸或长链快速甩动时，旧冲量容易推歪方向引发抖动。因此最近五年业界全面合流：NVIDIA **`PhysX 5`** 转向了切分时间步的 **TGS（Temporal Gauss-Seidel，时间高斯-赛德尔）**，连热启动之父 Erin Catto 本人也在 2024 年重写的 **`Box2D v3`** 中改为**默认 4 子步 + 软约束 + 轻量热启动**，与 **XPBD 阵营（`Avian`、`bevy_newton`）** 殊途同归。
@@ -718,7 +720,7 @@ impl Plugin for NewtonPlugin {
 ```admonish warning title="所有迭代物理引擎的共同噩梦：大质量比坍塌（1000 kg 坦克压 1 kg 纸箱）"
 把 $1\,\text{kg}$ 轻纸箱放在 $1000\,\text{kg}$ 坦克**顶上**毫无压力；反过来把 **$1000\,\text{kg}$ 坦克压在地板上的 $1\,\text{kg}$ 纸箱顶上**，几乎所有逐对迭代游戏引擎都会把纸箱压扁甚至炸飞！
 看一眼逆质量权重：$w_{\text{box}} = 1.0,\; w_{\text{tank}} = 0.001$。求解（纸箱, 坦克）时，纸箱承担了 $\frac{1.0}{1.001} \approx \mathbf{99.9\%}$ 的退让被踹进地板，坦克只肯往上挪 **$\frac{0.001}{1.001} \approx 0.1\%$**——地板支撑力想穿过轻纸箱托住坦克，需要上千次迭代！
-**实战铁律**：(1) 游戏玩法刚体质量比尽量控制在 **$10:1$ 以内**；(2) 高负载链条调高 `SubstepCount`（`20 ~ 32`）；(3) 工业机械臂等刚性大质量比场景改用 `MuJoCo` 或第 08 章介绍的广义约化坐标（Featherstone Articulations）。
+**实战铁律**：(1) 游戏玩法刚体质量比尽量控制在 **$10:1$ 以内**；(2) 高负载链条调高 `SubstepCount`（`20 ~ 32`）；(3) 工业机械臂等刚性大质量比场景改用 `MuJoCo` 或第 08 章介绍的广义约化坐标（[Featherstone](https://link.springer.com/book/10.1007/978-1-4899-7560-7) Articulations）。
 ```
 
 ---

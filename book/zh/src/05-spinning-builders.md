@@ -15,7 +15,7 @@
 1. **第 1 步：手敲单位圆旋子 `Rot { cos, sin }`、`MomentOfInertia` 与 3 行旋转窄相回馈**——从推门把手与花样滑冰建立力矩和转动惯量直觉，实现零三角函数开销的 `Rot`（含无反三角函数的半角转 `Quat` 推导），并见证第 02 章的正放 `collide_circle_aabb` 如何仅凭 3 行 `Rot::inv()` 包装就升级为任意旋转箱体碰撞！
 2. **第 2 步：给积分器与速度导出接上旋转闭环**——在 `integrate`、`update_velocities` 和 `sync_transforms` 中演进 `Rot` 与 `PrevRot`，逐行看懂 `prev_rot.0.inv().mul(*rot).as_angle() / h` 如何彻底避开 $\pm\pi$ 角度跳变炸弹。
 3. **第 3 步：从单点旋转 XPBD 迭代到 $2\times 2$ Catto 联立块求解器**——推导力臂叉乘 $\mathbf{r} \times \mathbf{n}$、接触点速度 $\mathbf{v}_c = \mathbf{v} + \omega \mathbf{r}^\perp$ 与广义逆质量 $w_{\text{eff}}$；先写通单点旋转求解让偏心木梁转起来，再针对平叠双接触点的左右微晃局限，逐行手敲 `2×2` 联立块求解器。
-4. **第 4 步：重构 14 组件生成样板（Bevy `0.20` `#[require(...)]` 与 Builder）、手算验算与 3D 升维**——用 Bevy `0.20` 原生必需组件与链式构造器收拢实体生成代码，逐毫米手算 $1\,\text{kg}$ 小球撞击 $2\,\text{kg}$ 木梁右上角真账，最后看懂 2D 旋子如何一路通向 3D 引擎的四元数、$3\times 3$ 惯性张量与陀螺力矩。
+4. **第 4 步：重构 14 组件生成样板（[Bevy `0.20`](https://bevyengine.org/) `#[require(...)]` 与 Builder）、手算验算与 3D 升维**——用 Bevy `0.20` 原生必需组件与链式构造器收拢实体生成代码，逐毫米手算 $1\,\text{kg}$ 小球撞击 $2\,\text{kg}$ 木梁右上角真账，最后看懂 2D 旋子如何一路通向 3D 引擎的四元数、$3\times 3$ 惯性张量与陀螺力矩。
 
 ---
 
@@ -467,7 +467,7 @@ pub struct Contacts(pub Vec<SolvedContact>);
 - 解左角点 `0` 时，向上的推力作用在质心左侧，会把原本水平的木箱**人为往右推歪一个小角度**；
 - 紧接着解右角点 `1` 时，右角因为刚才那一下倾斜陷得更深，推回来的力与左角不再严格对称！
 
-怎么根除平底双接触点的先后顺序偏心？`Box2D` 作者 Erin Catto 给出了工业界标准解法——**$2\times 2$ 联立块求解器（Simultaneous Block Solver）**：既然一张平面最多只有 `0` 和 `1` 两个接触点，我们干脆列一个两元一次方程组，**同时算出左右两角的冲量 $(\Delta\lambda_0, \Delta\lambda_1)$**！
+怎么根除平底双接触点的先后顺序偏心？[`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/) 与 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 用的都是 `Box2D` 作者 [Erin Catto](https://box2d.org/publications/) 给出的工业界标准解法——**$2\times 2$ 联立块求解器（Simultaneous Block Solver）**：既然一张平面最多只有 `0` 和 `1` 两个接触点，我们干脆列一个两元一次方程组，**同时算出左右两角的冲量 $(\Delta\lambda_0, \Delta\lambda_1)$**！
 
 推导只需三行线性代数。同时在点 `0` 施加 $\Delta\lambda_0\mathbf{n}$、在点 `1` 施加 $\Delta\lambda_1\mathbf{n}$，点 `0` 不仅受自身广义逆质量 $k_{00}$ 影响，还会受点 `1` 推力带来的质心平移与刚体转动耦合 $k_{01}$ 影响：
 
@@ -816,6 +816,8 @@ impl DynamicBoxBuilder {
 
 立即运行配套示例，观看高速小球偏心轰击悬浮木梁右端与预旋木箱沿阶梯平台翻滚倾倒：
 `cargo run --example part5_spinning`
+
+本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 5 篇 [Physics engine - Part 5: Spinning and body builders](https://johanhelsing.studio/posts/physics-05-rotation)。
 ```
 
 ### 2. 手算验证：$1\,\text{kg}$ 小球偏心撞击悬浮 $2\,\text{kg}$ 木梁右上角
@@ -853,13 +855,13 @@ impl DynamicBoxBuilder {
 
 ### 1. 工业级 2D 引擎的不约而同：`b2Rot` 与 `UnitComplex`
 
-为什么不存 4 个浮点数的 $2\times 2$ 旋转矩阵？因为不仅多占一倍内存，几千次浮点矩阵连乘后正交性漂移还会把矩形拉歪成平行四边形。因此 **`Box2D`（v2 与 v3）** 的核心旋转结构正是 `typedef struct b2Rot { float c, s; } b2Rot;`，Rust 生态的 **`Rapier2D`**（`nalgebra::UnitComplex<f32>`）与 **`Avian2D`**（`Rotation { cos, sin }`）也清一色采用一模一样的双浮点数单位复数旋子。
+为什么不存 4 个浮点数的 $2\times 2$ 旋转矩阵？因为不仅多占一倍内存，几千次浮点矩阵连乘后正交性漂移还会把矩形拉歪成平行四边形。因此 **`Box2D`（v2 与 v3）** 的核心旋转结构正是 `typedef struct b2Rot { float c, s; } b2Rot;`，Rust 生态的 [**`Rapier2D`**](https://rapier.rs/)（[`nalgebra::UnitComplex<f32>`](https://docs.rs/nalgebra/latest/nalgebra/geometry/type.UnitComplex.html)）与 [**`Avian2D`**](https://github.com/Jondolf/avian)（`Rotation { cos, sin }`）也清一色采用一模一样的双浮点数单位复数旋子。
 
 ### 2. 从 2D 到 3D 引擎（`Jolt` / `PhysX 5` / `Rapier3D`）的一一升维表
 
 把二维“只能绕垂直屏幕的 $Z$ 轴转”放开成三维“可绕空间任意轴转”，本章每一个结构都在 3D 引擎里有精准的升维对应物：
 
-| 物理量 | 2D 引擎（`Box2D` / `Rapier2D` / `bevy_newton`） | 3D 引擎（`Jolt` / `PhysX 5` / `Rapier3D` / `Avian3D`） | 为什么 3D 要这样升维？ |
+| 物理量 | 2D 引擎（[`Box2D`](https://box2d.org/) / [`Rapier2D`](https://rapier.rs/) / [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)） | 3D 引擎（[`Jolt`](https://github.com/jrouwe/JoltPhysics) / [`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX) / [`Rapier3D`](https://rapier.rs/) / [`Avian3D`](https://github.com/Jondolf/avian)） | 为什么 3D 要这样升维？ |
 | :--- | :--- | :--- | :--- |
 | **刚体朝向** | 2D 单位旋子 `Rot { cos, sin }`（2 个 `f32`，单位圆 $S^1$） | **3D 单位四元数** `Quat(x, y, z, w)`（4 个 `f32`，四维超球面 $S^3$） | 3D 欧拉角在俯仰 $\pm 90^\circ$ 会遭遇**万向节死锁（Gimbal Lock）**；四元数仅 4 个数、无死锁、`.normalize()` 极快。 |
 | **角速度** | 标量 `AngVel(f32)`（绕 $Z$ 轴转速 $\omega$） | **三维向量** `AngVel(Vec3)`（$\boldsymbol{\omega} = (\omega_x, \omega_y, \omega_z)$） | 向量方向即瞬时三维转轴，模长 $\|\boldsymbol{\omega}\|$ 即每秒转角弧度。 |

@@ -11,9 +11,9 @@ At the end of Chapter 02, our hand-typed engine could bounce dynamic circles (`C
 To turn that wobbly column into a rock-solid tower, we will upgrade our Chapter 02 engine step by step in four stages:
 
 1. **Step 1: Reproduce & Diagnose the 60 Hz Collapse** — Trace why a single Gauss-Seidel pass at $\Delta t = \frac{1}{60}\,\text{s}$ attenuates floor support upward by half at every layer and amplifies residual sag into spurious downward velocity via `(pos - prev_pos) / dt`.
-2. **Step 2: Hand-Code Bevy `0.20`'s Nested `PhysicsSubstepSchedule`** — Add `SubstepCount(12)` and `SubstepDt`, write an exclusive driver system `run_substep_schedule(world: &mut World)` line by line, and subdivide every $\frac{1}{60}\,\text{s}$ tick into twelve $\frac{1}{720}\,\text{s}$ physics substeps.
+2. **Step 2: Hand-Code [Bevy `0.20`](https://bevyengine.org/)'s Nested `PhysicsSubstepSchedule`** — Add `SubstepCount(12)` and `SubstepDt`, write an exclusive driver system `run_substep_schedule(world: &mut World)` line by line, and subdivide every $\frac{1}{60}\,\text{s}$ tick into twelve $\frac{1}{720}\,\text{s}$ physics substeps.
 3. **Step 3: Hand-Code Velocity-Padded Broadphase (`Aabb` + `CollisionPairs`) & Safe `get_many_mut`** — Fix the 3 FPS performance cliff on 300-ball scenes by collecting candidate pairs once per frame with a `2.0 * dt * speed` safety margin and solving pairs inside the 720 Hz loop with zero `unsafe` code.
-4. **Step 4: Hand-Verify a 3-Ball Stack & Compare Production Engines** — Walk through exact millimeter numbers across $N = 1$, $10$, and $12$ substeps, test live substep controls in `part3_stacking`, and see how `Box2D`, `Rapier`, `Jolt`, `PhysX 5`, and `MuJoCo` solve stacking and extreme mass ratios.
+4. **Step 4: Hand-Verify a 3-Ball Stack & Compare Production Engines** — Walk through exact millimeter numbers across $N = 1$, $10$, and $12$ substeps, test live substep controls in `part3_stacking`, and see how [`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), [`Jolt`](https://github.com/jrouwe/JoltPhysics), [`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX), and [`MuJoCo`](https://mujoco.org/) solve stacking and extreme mass ratios.
 
 ---
 
@@ -66,7 +66,7 @@ At $\Delta t = \frac{1}{60}\,\text{s}$, freefall drops every body by $|g|\Delta 
 
 ### Why Substepping Crushes Running 12 Solver Iterations
 
-Why not simply wrap `solve_positions` in `for _ in 0..12` inside the same $\Delta t = \frac{1}{60}\,\text{s}$ step, as early PBD (Müller et al. 2007) did? In 2019, Miles Macklin and colleagues proved in *Small Steps in Physics Simulation* that **for the exact same compute budget (12 constraint sweeps per 60 Hz frame), splitting the frame into $N = 12$ substeps of $h = \Delta t / 12 = \frac{1}{720}\,\text{s}$ with 1 solver sweep each dramatically outperforms 1 big step with 12 solver iterations**:
+Why not simply wrap `solve_positions` in `for _ in 0..12` inside the same $\Delta t = \frac{1}{60}\,\text{s}$ step, as early PBD ([Müller et al. 2007](https://matthias-research.github.io/pages/publications/posBasedDyn.pdf)) did? In 2019, Miles Macklin and colleagues proved in [*Small Steps in Physics Simulation*](https://mmacklin.com/smallsteps.pdf) that **for the exact same compute budget (12 constraint sweeps per 60 Hz frame), splitting the frame into $N = 12$ substeps of $h = \Delta t / 12 = \frac{1}{720}\,\text{s}$ with 1 solver sweep each dramatically outperforms 1 big step with 12 solver iterations**:
 
 1. **Per-step gravity drop shrinks quadratically as $1 / N^2$**:
    $$
@@ -134,7 +134,7 @@ Notice `self.0.max(1)` inside `SubstepCount::count`: even if gameplay code accid
 
 ### 2. Create `PhysicsSubstepSchedule` & Exclusive Driver `run_substep_schedule`
 
-Back in Bevy 0.6/0.7, Johan Helsing had to bolt together `ShouldRun::YesAndCheckAgain` state machines to repeat a stage. In modern **Bevy `0.20`**, we declare an independent custom schedule label with `#[derive(ScheduleLabel)]` and drive it inside a plain `for _ in 0..n` loop from an **exclusive system**:
+Back in Bevy 0.6/0.7, [Johan Helsing](https://johanhelsing.studio/posts/physics-03-substepping) had to bolt together `ShouldRun::YesAndCheckAgain` state machines to repeat a stage. In modern **Bevy `0.20`**, we declare an independent custom schedule label with `#[derive(ScheduleLabel)]` and drive it inside a plain `for _ in 0..n` loop from an **exclusive system**:
 
 ```rust
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
@@ -341,7 +341,7 @@ Watch out for a subtle bug when moving pair collection outside the substep loop:
 
 ![Tight broadphase AABBs missing a mid-frame substep impact vs velocity-expanded AABBs capturing the full frame trajectory](images/svg/ch03-broadphase-safety-margin.svg)
 
-The fix recommended by the XPBD paper is to pad every dynamic body's `Aabb` by a **velocity-proportional safety margin**:
+The fix recommended by [the 2020 XPBD rigid-body paper (Müller et al.)](https://matthias-research.github.io/pages/publications/PBDBodies.pdf) is to pad every dynamic body's `Aabb` by a **velocity-proportional safety margin**:
 
 $$
 \text{margin} = 2.0 \cdot \Delta t \cdot \|\mathbf{v}\|
@@ -629,13 +629,15 @@ impl Plugin for NewtonPlugin {
 Re-run 300 stacked balls now: buttery-smooth frame rate, zero accordion bounce, rock-solid columns!
 
 ```admonish note title="Mapping to Companion Repo Files (bevy_newton)"
-In the complete `bevy_newton` repository, the progressive substep architecture we just typed maps directly to:
+In the complete [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) repository, the progressive substep architecture we just typed maps directly to:
 - **`src/components.rs`**: `SubstepCount`, `SubstepDt`, and `Aabb` (plus `Reflect` and `Serialize/Deserialize` for Chapter 06 snapshots);
 - **`src/collision.rs`**: `update_aabbs` and `collect_collision_pairs`;
 - **`src/solver.rs` & `src/lib.rs`**: `PhysicsSet`, `SubstepSet`, `PhysicsSubstepSchedule`, `run_substep_schedule`, and `NewtonPlugin` (where later chapters also hook in `physics_should_run` and `solve_distance_joints`).
 
 Launch the interactive companion demo (three 10-crate towers on the left + three 10-ball columns in guide rails on the right, with live **`[Up]`** / **`[Down]`** substep controls):
 `cargo run --example part3_stacking`
+
+This chapter corresponds to Part 3 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 3: Stacking and substepping](https://johanhelsing.studio/posts/physics-03-substepping).
 ```
 
 ---
@@ -698,8 +700,8 @@ That trio of rules is all the academic term **Mixed Linear Complementarity Probl
 
 - **Global Matrix Solvers (`MuJoCo`)**: Robotics simulators like **`MuJoCo`** assemble the coupled contact matrix across the mechanism and factorize it globally (via Newton / Cholesky methods), keeping robot grippers rock-solid even under heavy loads. Because dense factorization scales up to $O(n^3)$, an action game blasting 3,000 crates apart in a $2\,\text{ms}$ budget turns instead to iterative relaxation.
 - **Jacobi Parallel Snapshot vs. Gauss-Seidel Sequential Wave + Graph Coloring**:
-  Imagine ten people in a line spacing themselves out. In **Jacobi iteration**, everyone reads a **frozen snapshot from 1 second ago** and moves simultaneously—zero read/write conflicts for GPU compute shaders (**`PhysX` GPU** cloth/particles), though ~2× slower convergence and needing mass-splitting under-relaxation. In **Gauss-Seidel iteration** (what we just coded), each pair updates in place so the next pair sees fresh positions immediately (~2× faster on CPU). To parallelize Gauss-Seidel across CPU threads and SIMD lanes, **`Jolt Physics`, `Rapier`, `Box2D v3`, and `Avian`** use **Graph Coloring**: coloring non-touching contacts like red/black squares on a chessboard so all red contacts run Jacobi-parallel, then all black contacts read the fresh red updates!
-- **Erin Catto's Warm Starting (`Box2D v2` / `Rapier` / `Jolt` / `Bullet`)**:
+  Imagine ten people in a line spacing themselves out. In **Jacobi iteration**, everyone reads a **frozen snapshot from 1 second ago** and moves simultaneously—zero read/write conflicts for GPU compute shaders (**`PhysX` GPU** cloth/particles), though ~2× slower convergence and needing mass-splitting under-relaxation. In **Gauss-Seidel iteration** (what we just coded), each pair updates in place so the next pair sees fresh positions immediately (~2× faster on CPU). To parallelize Gauss-Seidel across CPU threads and SIMD lanes, **`Jolt Physics`, `Rapier`, [`Box2D v3`](https://box2d.org/posts/2024/02/solver2d/), and [`Avian`](https://github.com/Jondolf/avian)** use **Graph Coloring**: coloring non-touching contacts like red/black squares on a chessboard so all red contacts run Jacobi-parallel, then all black contacts read the fresh red updates!
+- **[Erin Catto](https://box2d.org/publications/)'s Warm Starting (`Box2D v2` / `Rapier` / `Jolt` / [`Bullet`](https://github.com/bulletphysics/bullet3))**:
   How did *Angry Birds* (**`Box2D v2`**) hold 15-story towers steady at 60 Hz with 8 velocity iterations and *no* substepping? **In a resting tower, Frame 101's support forces are $99\%$ identical to Frame 100's!** `Box2D`, `Rapier`, and `Jolt` label each contact point with a geometric **Contact Feature ID**, cache yesterday's converged impulse $\lambda$, and **re-apply it before Iteration 1 of the new frame**—starting every frame $95\%$ pre-solved!
 - **Modern Convergence on Substepping — TGS & XPBD (`PhysX 5` / `Box2D v3` / `Avian`)**:
   When explosions or fast-swinging chains break and reform contacts across a big $16.67\,\text{ms}$ step, stale warm-started impulses can push along outdated directions. Over the past five years the industry converged on small steps: NVIDIA rebuilt **`PhysX 5`** around **TGS (Temporal Gauss-Seidel)** substeps, and in 2024 Erin Catto redesigned **`Box2D v3`** around **substepping** (defaulting to 4 substeps with soft constraints and light warm starting), converging right alongside **XPBD (`Avian`, `bevy_newton`)**.
@@ -707,7 +709,7 @@ That trio of rules is all the academic term **Mixed Linear Complementarity Probl
 ```admonish warning title="The Universal Iterative Boss Fight: Mass-Ratio Collapse (1,000 kg Tank on a 1 kg Crate)"
 Resting a $1\,\text{kg}$ crate *atop* a $1000\,\text{kg}$ tank is easy; dropping a **$1000\,\text{kg}$ tank onto a $1\,\text{kg}$ cardboard crate** crushes iterative solvers in almost every game engine!
 Check the inverse-mass split: $w_{\text{crate}} = 1.0,\; w_{\text{tank}} = 0.001$. Resolving `(Crate, Tank)` shoves the crate $\frac{1.0}{1.001} \approx \mathbf{99.9\%}$ into the floor while lifting the tank only **$\frac{0.001}{1.001} \approx 0.1\%$**—requiring ~1,000 Gauss-Seidel sweeps to transmit floor support upward!
-**Production remedies**: (1) keep gameplay dynamic mass ratios within **$10:1$**; (2) raise `SubstepCount` (`20 – 32`) for heavy chains; or (3) use `MuJoCo` / Featherstone reduced-coordinate articulations (Chapter 08) when true $1000:1$ leverage is required.
+**Production remedies**: (1) keep gameplay dynamic mass ratios within **$10:1$**; (2) raise `SubstepCount` (`20 – 32`) for heavy chains; or (3) use `MuJoCo` / [Featherstone](https://link.springer.com/book/10.1007/978-1-4899-7560-7) reduced-coordinate articulations (Chapter 08) when true $1000:1$ leverage is required.
 ```
 
 ---

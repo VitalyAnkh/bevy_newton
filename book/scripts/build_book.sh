@@ -49,7 +49,7 @@ echo "==> Building English book (book/en -> book/dist/en)..."
 (cd "${BOOK_DIR}/en" && mdbook build)
 copy_theme_assets "${DIST_DIR}/en"
 
-echo "==> Syncing KaTeX-protected heading HTML into mdbook-toc links..."
+echo "==> Post-processing HTML (TOC math sync, external links in new tab)..."
 python3 - "${DIST_DIR}" <<'PY'
 import re
 import sys
@@ -64,10 +64,25 @@ link_re = re.compile(r'(<li[^>]*>\s*<a\s+href="#([^"]+)"[^>]*>)([\s\S]*?)(</a>)'
 
 for html_file in sorted(dist_dir.glob("*/*.html")):
     text = html_file.read_text(encoding="utf-8")
-    if "<main>" not in text or "katex-inline-wrap" not in text:
+    if "<main>" not in text:
         continue
     before_main, rest = text.split("<main>", 1)
     main_body, after_main = rest.split("</main>", 1)
+    original_main = main_body
+
+    # External links in chapter prose open in a new tab.
+    def add_target(m):
+        tag = m.group(0)
+        if "target=" in tag:
+            return tag
+        return tag[:-1] + ' target="_blank" rel="noopener noreferrer">'
+
+    main_body = re.sub(r'<a\s+href="https?://[^"]*"[^>]*>', add_target, main_body)
+
+    if "katex-inline-wrap" not in main_body:
+        if main_body != original_main:
+            html_file.write_text(f"{before_main}<main>{main_body}</main>{after_main}", encoding="utf-8")
+        continue
 
     rich_headings = {}
     for m in heading_re.finditer(main_body):
@@ -76,6 +91,8 @@ for html_file in sorted(dist_dir.glob("*/*.html")):
             rich_headings[hid] = inner
 
     if not rich_headings:
+        if main_body != original_main:
+            html_file.write_text(f"{before_main}<main>{main_body}</main>{after_main}", encoding="utf-8")
         continue
 
     def repl_toc_link(m):
@@ -87,7 +104,7 @@ for html_file in sorted(dist_dir.glob("*/*.html")):
         return m.group(0)
 
     new_main = link_re.sub(repl_toc_link, main_body)
-    if new_main != main_body:
+    if new_main != original_main:
         html_file.write_text(f"{before_main}<main>{new_main}</main>{after_main}", encoding="utf-8")
 PY
 

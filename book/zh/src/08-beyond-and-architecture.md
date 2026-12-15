@@ -22,11 +22,11 @@
 
 ### 1. 为什么早期 PBD 调不出跨帧率一致的弹簧？
 
-在 2007 年经典 PBD 中，如果想把刚性距离约束 $C(\mathbf{p}_a, \mathbf{p}_b) = \|\mathbf{p}_b - \mathbf{p}_a\| - L_0 = 0$ 变软做成弹簧，做法是给位置拉回量直接乘一个无量纲系数 $s \in (0, 1]$（比如 $s = 0.2$，每次消除 $20\%$ 伸长）：
+在 [2007 年经典 PBD](https://matthias-research.github.io/pages/publications/posBasedDyn.pdf) 中，如果想把刚性距离约束 $C(\mathbf{p}_a, \mathbf{p}_b) = \|\mathbf{p}_b - \mathbf{p}_a\| - L_0 = 0$ 变软做成弹簧，做法是给位置拉回量直接乘一个无量纲系数 $s \in (0, 1]$（比如 $s = 0.2$，每次消除 $20\%$ 伸长）：
 - 每帧跑 **1 个子步**时，残余伸长保留 $(1 - 0.2)^1 = 80\%$，手感软弹；
 - 可一旦为了稳住旁边的木箱塔把 `SubstepCount` 改成 `12`，同一帧内连乘 12 次后残余伸长暴跌到 $(1 - 0.2)^{12} \approx 6.87\%$——软悬索桥瞬间绷成了死硬的钢筋！换台 120 Hz 显示器或改个步长，全游戏的弹簧硬度又得推倒重调。
 
-2016 年，Macklin 与 Müller 从胡克弹性势能 $U(\mathbf{x}) = \frac{1}{2} k C(\mathbf{x})^2$ 出发给出了根治方案。为了避免刚性铁杆（$k \to \infty$）在浮点数里溢出成 `f32::INFINITY` 和 `NaN`，XPBD 改存刚度 $k$ 的倒数——**柔度（Compliance）** $\alpha = \frac{1}{k}$（单位 $\text{m/N}$）：刚性铁杆就是干干净净的 $\alpha = 0.0$，而 $k = 500\,\text{N/m}$ 的弹簧就是 $\alpha = 0.002\,\text{m/N}$。
+2016 年，[Macklin 与 Müller](https://mmacklin.com/xpbd.pdf) 从胡克弹性势能 $U(\mathbf{x}) = \frac{1}{2} k C(\mathbf{x})^2$ 出发给出了根治方案。为了避免刚性铁杆（$k \to \infty$）在浮点数里溢出成 `f32::INFINITY` 和 `NaN`，XPBD 改存刚度 $k$ 的倒数——**柔度**（Compliance）$\alpha = \frac{1}{k}$（单位 $\text{m/N}$）：刚性铁杆就是干干净净的 $\alpha = 0.0$，而 $k = 500\,\text{N/m}$ 的弹簧就是 $\alpha = 0.002\,\text{m/N}$。
 
 由弹性恢复力 $\mathbf{F}_c = -\nabla U^T = -\frac{1}{\alpha} C(\mathbf{x}) \nabla C^T$ 与隐式位置积分约束力 $\mathbf{F}_c = \frac{\lambda}{h^2} \nabla C^T$（其中 $h = \Delta t_{\text{sub}}$）相等，立刻得到耦合方程 $C(\mathbf{x}) + \tilde{\alpha} \lambda = 0$，其中**时间步归一化柔度**为：
 $$\tilde{\alpha} = \frac{\alpha}{\Delta t_{\text{sub}}^2} \qquad (\text{单位: }\text{kg}^{-1}\text{，与逆质量 } w \text{ 量纲完全一致！})$$
@@ -118,7 +118,7 @@ impl DistanceJoint {
 }
 ```
 
-利用 Bevy 0.20 的 `#[require(Compliance)]`，只生成 `DistanceJoint::new(a, b, 1.45)` 时会自动挂载默认的 `Compliance(0.0)`（刚性铁链）；同时附上 `Compliance::from_stiffness(450.0)` 就立刻变成标定好的物理弹簧！
+利用 [Bevy 0.20](https://bevyengine.org/) 的 `#[require(Compliance)]`，只生成 `DistanceJoint::new(a, b, 1.45)` 时会自动挂载默认的 `Compliance(0.0)`（刚性铁链）；同时附上 `Compliance::from_stiffness(450.0)` 就立刻变成标定好的物理弹簧！
 
 顺手兑现我们在**第 6 章 Step 3** 埋下的那个快照伏笔：注意看 `DistanceJoint` 里存的是 `entity_a: Entity` 和 `entity_b: Entity`！因为按 `L` 读档时旧实体被销毁、新实体重生后 `(index, generation)` 里的代数已经加 1，打开 `src/debug.rs` 给 `BodySnapshot` 补上第 16 个字段 `pub compliance: f32` 的同时，我们定义一个**把裸 `Entity` 重映射为有序刚体数组下标 `usize`** 的 `JointSnapshot`（并在 `draw_physics_gizmos` 里补上金色关节连线开关 `show_joints`）：
 
@@ -278,7 +278,7 @@ pub fn solve_distance_joints(
      $$w_a = \frac{1}{m} + \frac{1}{I}\left(\frac{W}{2}\right)^2 = \frac{1}{m} + \frac{12}{m W^2}\cdot\frac{W^2}{4} = \frac{1}{m} + \frac{3}{m} = \mathbf{\frac{4}{m}}$$
      看到了吗？！**拽动细长木板的端头让它翘起来，比平移整块木板容易整整 4 倍（$w_a = 4 m^{-1}$）！** `v1` 的分母只除以平动逆质量 $1/m$，算出来的阻尼冲量比真正把端头刹停所需的冲量**足足大了 4 倍**！一旦 `factor > 0.25`，这一下“四倍重锤”不仅把端头速度刹过零点，还会以最高 **3 倍反向角速度**把木板猛抽回去——每个子步都在凭空往桥里泵入动能！
 
-看清这两颗地雷后，把 `v1` 重构为正式版**轴向旋转速度阻尼（`v2`）**只需精准修正两行：
+看清这两颗地雷后，把 `v1` 重构为正式版**轴向旋转速度阻尼**（`v2`）只需精准修正两行：
 
 ```rust
     // 位于 solve_velocities 末尾（v2 正式版）：对带有 damping > 0 的距离关节施加轴向旋转速度阻尼
@@ -410,7 +410,7 @@ cargo run --example part8_joints_compliance
 
 ### 1. 工业引擎软约束调参：XPBD 柔度 $\alpha$ vs 谐振子 `(Hz, ζ)`
 
-直接填刚度 $k = 500\,\text{N/m}$ 对策划有个痛点：$k$ 给 $10\,\text{kg}$ 卡丁车当悬挂正好，直接复制到 $2{,}000\,\text{kg}$ 重卡上车体就会下陷 $\Delta y = mg/k = 39.2\,\text{m}$ 瘫在地上！为此，Erin Catto 在 **Box2D v2/v3（`TGS Soft`）**、**Rapier（`SpringParameters`）** 与 **Avian** 中改用阻尼谐振子的两个**与质量无关**的旋钮：**固有频率 $f_{\text{Hz}}$（每秒振动次数，如 `2 Hz` 软轿车、`10 Hz` 硬跑车）**与**阻尼比 $\zeta$（$\zeta = 1.0$ 临界阻尼最快回稳且零过冲）**。给定等效质量 $m_{\text{eff}} = (w_a + w_b)^{-1}$ 和 $\omega_n = 2\pi f_{\text{Hz}}$，它与 XPBD 柔度 $\alpha$ 只差一行换算：
+直接填刚度 $k = 500\,\text{N/m}$ 对策划有个痛点：$k$ 给 $10\,\text{kg}$ 卡丁车当悬挂正好，直接复制到 $2{,}000\,\text{kg}$ 重卡上车体就会下陷 $\Delta y = mg/k = 39.2\,\text{m}$ 瘫在地上！为此，[Erin Catto](https://box2d.org/publications/) 在 [**Box2D v2/v3**](https://box2d.org/)（`TGS Soft`）、[**Rapier**](https://rapier.rs/)（`SpringParameters`）与 [**Avian**](https://github.com/Jondolf/avian) 中改用阻尼谐振子的两个**与质量无关**的旋钮：**固有频率 $f_{\text{Hz}}$**（每秒振动次数，如 `2 Hz` 软轿车、`10 Hz` 硬跑车）与**阻尼比 $\zeta$**（$\zeta = 1.0$ 临界阻尼最快回稳且零过冲）。给定等效质量 $m_{\text{eff}} = (w_a + w_b)^{-1}$ 和 $\omega_n = 2\pi f_{\text{Hz}}$，它与 XPBD 柔度 $\alpha$ 只差一行换算：
 $$k = m_{\text{eff}} \omega_n^2 = \frac{(2\pi f_{\text{Hz}})^2}{w_a + w_b} \quad \Longrightarrow \quad \alpha = \frac{1}{k} = \frac{w_a + w_b}{(2\pi f_{\text{Hz}})^2}, \qquad c_{\text{damp}} = 2 \zeta m_{\text{eff}} \omega_n$$
 代入刚才手算的 $m_{\text{eff}} = 2\,\text{kg}, k = 500\,\text{N/m}$，正好对应 $f_{\text{Hz}} \approx 2.516\,\text{Hz}$！
 
@@ -418,13 +418,13 @@ $$k = m_{\text{eff}} \omega_n^2 = \frac{(2\pi f_{\text{Hz}})^2}{w_a + w_b} \quad
 
 ### 2. 关节动物园与约化广义坐标（Featherstone 多体树）
 
-商业引擎里的十几种关节，本质上都是从二维自由刚体的 **3 个自由度（DoF：$x, y, \theta$；三维为 6 DoF）**中拿走若干自由度：
+商业引擎里的十几种关节，本质上都是从二维自由刚体的 **3 个自由度**（DoF：$x, y, \theta$；三维为 6 DoF）中拿走若干自由度：
 - **距离关节（`DistanceJoint`）**：锁 1 个自由度（定长 $L_0$）；
 - **旋转铰链（Revolute / Hinge，车轮、布娃娃膝盖）**：令两锚点完全重合 $\mathbf{c}_b - \mathbf{c}_a = \mathbf{0}$，二维锁 2 个自由度，只留 1 个相对旋转角（常配防反折的**角度限位 Angle Limits** 与驱动**马达 Motor**）；
 - **滑轨关节（Prismatic / Slider，液压杆、电梯）**：锁死相对转角与侧移，只留沿导轨轴向的 1 个平移自由度；
 - **焊接关节（Fixed / Weld，可破坏装甲板）**：锁死全部 3 个自由度，内力 $|\lambda| / h^2$ 超标即销毁关节实现受力断裂。
 
-但像 `bevy_newton`、`Box2D`、`Jolt` 这样每个零件独立存 $(x, y, \theta)$ 再靠迭代把脱臼铰链拉回来的**最大坐标法（Maximal Coordinates）**，在遇到“$0.5\,\text{kg}$ 机械手腕吊起 $500\,\text{kg}$ 巨石”时仍会出现关节被拉出缝隙。为此，**MuJoCo**、**PhysX（`PxArticulationReducedCoordinate`）**、**Bullet（`btMultiBody`）** 与 **Rapier（`MultibodyJoint`）** 引入了 **Roy Featherstone 铰接体算法（ABA，约化广义坐标 Reduced Coordinates）**：7 轴机械臂直接只存 **7 个关节转角 $(q_1, \dots, q_7)$**，在 $O(N_{\text{links}})$ 时间内精确递推整棵骨骼树——坐标系里压根不存在“关节脱臼”这个自由度，因此在任意悬殊质量比下都能做到数学级零拉伸！
+但像 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)、`Box2D`、`Jolt`、`Avian` 这样每个零件独立存 $(x, y, \theta)$ 再靠迭代把脱臼铰链拉回来的**最大坐标法**（Maximal Coordinates），在遇到“$0.5\,\text{kg}$ 机械手腕吊起 $500\,\text{kg}$ 巨石”时仍会出现关节被拉出缝隙。为此，[**MuJoCo**](https://mujoco.org/)、[**PhysX**](https://github.com/NVIDIA-Omniverse/PhysX)（`PxArticulationReducedCoordinate`）、[**Bullet**](https://github.com/bulletphysics/bullet3)（`btMultiBody`）与 [**Rapier**](https://rapier.rs/)（`MultibodyJoint`）引入了 [**Roy Featherstone 铰接体算法**](https://link.springer.com/book/10.1007/978-1-4899-7560-7)（ABA，约化广义坐标 Reduced Coordinates）：7 轴机械臂直接只存 **7 个关节转角 $(q_1, \dots, q_7)$**，在 $O(N_{\text{links}})$ 时间内精确递推整棵骨骼树——坐标系里压根不存在“关节脱臼”这个自由度，因此在任意悬殊质量比下都能做到数学级零拉伸！
 
 ### 3. 从 100 刚体扩到 10,000 刚体：三大性能基建
 
@@ -432,8 +432,8 @@ $$k = m_{\text{eff}} \omega_n^2 = \frac{(2\pi f_{\text{Hz}})^2}{w_a + w_b} \quad
 
 ![XPBD 柔度弹簧与空间哈希宽相加速网格](images/svg/xpbd-compliance-broadphase.svg)
 
-1. **空间加速宽相（Spatial Hash 与动态 BVH / SAP）**：要么把平面划成网格做**空间哈希**，只测同格邻居；要么构建**动态层次包围盒树（BVH，Bounding Volume Hierarchy——大盒套小盒的二叉树，父盒不交则整棵子树剪枝）**或**扫掠裁剪（SAP，Sweep and Prune——坐标轴有序区间插入排序）**，把 $O(N^2)$ 压到 $O(N \log N)$ 乃至 $O(N)$，同时顺带加速射线检测。
-2. **连通岛休眠（`Sleeping`）与图着色 SIMD 并行**：以活跃接触/关节为边切分连通**模拟岛屿（Islands）**；整座岛静止超 0.5 秒即标记 `Sleeping` 跳过积分与求解（CPU 开销归零），被外物碰触再唤醒。不同活跃岛可多线程并行；超大单岛则通过**图着色（Graph Coloring）**把互不共用刚体的接触分进同色批次，用 **SIMD（单指令多数据流硬件向量寄存器）**一次并行解算 4~8 个接触。
+1. **空间加速宽相（Spatial Hash 与动态 BVH / SAP）**：要么把平面划成网格做**空间哈希**，只测同格邻居；要么构建**动态层次包围盒树**（BVH，Bounding Volume Hierarchy——大盒套小盒的二叉树，父盒不交则整棵子树剪枝）或**扫掠裁剪**（SAP，Sweep and Prune——坐标轴有序区间插入排序），把 $O(N^2)$ 压到 $O(N \log N)$ 乃至 $O(N)$，同时顺带加速射线检测。
+2. **连通岛休眠（`Sleeping`）与图着色 SIMD 并行**：以活跃接触/关节为边切分连通**模拟岛屿（Islands）**；整座岛静止超 0.5 秒即标记 `Sleeping` 跳过积分与求解（CPU 开销归零），被外物碰触再唤醒。不同活跃岛可多线程并行；超大单岛则通过**图着色**（Graph Coloring）把互不共用刚体的接触分进同色批次，用 **SIMD**（单指令多数据流硬件向量寄存器）一次并行解算 4~8 个接触。
 3. **连续碰撞检测（Swept CCD 与 TOI）**：针对 $800\,\text{m/s}$ 的超高速细子弹，沿连续轨迹线段 $[\mathbf{p}_{\text{prev}}, \mathbf{p}]$ 做形状扫掠求最早**撞击时刻（TOI，Time of Impact $\in [0, 1]$）**，或提前注入推测性接触（Speculative Contacts）彻底封死穿墙。
 
 ![旋转刚体世界空间胖 AABB 包络与宽相-窄相两级裁剪管线](images/svg/aabb-broadphase-pruning.svg)
@@ -453,24 +453,24 @@ flowchart TB
 
 ### 4. 从 Johan Helsing 到 Avian，以及主流物理引擎实战选型表
 
-2022 年初，**Johan Helsing** 受 XPBD 论文启发写下了 `johanhelsing/bevy_xpbd` 博客连载；芬兰开发者 **Joona Aalto（`Jondolf`）** 接过火炬打造了生产级 2D/3D Bevy 物理引擎，并在融合了 Box2D v3 的 **TGS Soft**（时序高斯-赛德尔子步软脉冲）思想后正式更名为 **[Avian](https://github.com/Jondolf/avian)**（`avian2d` / `avian3d`）。
+2022 年初，[**Johan Helsing**](https://johanhelsing.studio/) 受 XPBD 论文启发写下了 [`johanhelsing/bevy_xpbd`](https://johanhelsing.studio/posts/bevy-xpbd/) 博客连载；芬兰开发者 [**Joona Aalto**](https://joonaa.dev/)（`Jondolf`）接过火炬打造了生产级 2D/3D Bevy 物理引擎，并在融合了 Box2D v3 的 **TGS Soft**（时序高斯-赛德尔子步软脉冲）思想后正式更名为 [**Avian**](https://github.com/Jondolf/avian)（`avian2d` / `avian3d`）。
 
 当你开启下一个真实项目时，可按下面这张全景选型表拍板：
 
 | 物理引擎 | 语言与生态 | 核心求解器架构 | 看家强项与杀手锏 | 最契合的项目场景 |
 | :--- | :--- | :--- | :--- | :--- |
-| **`Avian` (`avian2d` / `avian3d`)** | 纯 Rust（原生 Bevy ECS） | 子步化 TGS Soft / XPBD + `Parry` 几何库 | 纯正 Bevy 组件与调度体验，内置空间查询、岛休眠与 Gizmos 调试 | **所有使用 Bevy 开发 2D / 3D 游戏的默认首选** |
-| **`Rapier` (`rapier2d` / `rapier3d`)** | 纯 Rust（Bevy / 独立 / WASM） | 顺序脉冲 / TGS + 可选 Featherstone 多体关节 | `enhanced-determinism` 提供**严格跨平台（x86/ARM/WASM）比特确定性** | 跨平台联机回滚对战、Web 物理游戏、需约化坐标机械臂的 Rust 项目 |
-| **`Box2D v3`** | C17（全语言绑定） | 多核图着色 SIMD + `TGS Soft` 子步软约束 | 二十年 2D 刚体标杆，数千 2D 刚体高密度堆叠速度与稳定性极强 | C/C++ 自研 2D 引擎、高密度 2D 商业动作与解谜游戏 |
-| **`Jolt Physics`** | C++17（Godot 4 默认 3D） | 多核无锁作业图 + 顺序脉冲 + 跨平台确定性 | 《地平线：西之绝境》底座，16+ 核扩展性极佳，配 `JoltViewer` 录像器 | 大型 3D 开放世界、跨主机多核联机游戏、Godot 4 3D 项目 |
-| **`NVIDIA PhysX 5`** | C++ / CUDA（Unity & Unreal） | `TGS` 刚体 + Featherstone + **GPU XPBD** 布料/流体 | 成熟商业巨无霸，支持 GPU 直接加速百万粒子、布料与软体耦合 | Unreal / Unity 3D 商业大作、大规模破坏与刚柔流耦合 |
-| **`MuJoCo`** | C / Python（DeepMind 开源） | 广义约化坐标 + 凸优化五维/六维摩擦锥 | 关节永远零拉伸，接触可微、原生支持滚动/扭转摩擦，吞吐极高 | **机器人控制、强化学习（RL）训练、生物力学与灵巧手仿真** |
-| **自研定制 XPBD（`bevy_newton`）** | 任意语言（~1,500 行代码） | 位置直接投影 + $\tilde{\alpha} = \alpha / h^2$ + 高频子步 | 零黑盒、极易魔改引力场、传送门、绳索软体或特化玩法规则 | 物理玩法高度特化的创意独立游戏、教学与快速算法原型 |
+| [**`Avian`**](https://github.com/Jondolf/avian) (`avian2d` / `avian3d`) | 纯 Rust（原生 [Bevy](https://bevyengine.org/) ECS） | 子步化 TGS Soft / XPBD + [`Parry`](https://parry.rs/) 几何库 | 纯正 Bevy 组件与调度体验，内置空间查询、岛休眠与 Gizmos 调试 | **所有使用 Bevy 开发 2D / 3D 游戏的默认首选** |
+| [**`Rapier`**](https://rapier.rs/) (`rapier2d` / `rapier3d`) | 纯 Rust（Bevy / 独立 / WASM） | 顺序脉冲 / TGS + 可选 Featherstone 多体关节 | `enhanced-determinism` 提供**严格跨平台**（x86/ARM/WASM）比特确定性 | 跨平台联机回滚对战、Web 物理游戏、需约化坐标机械臂的 Rust 项目 |
+| [**`Box2D v3`**](https://box2d.org/) | C17（全语言绑定） | 多核图着色 SIMD + `TGS Soft` 子步软约束 | 二十年 2D 刚体标杆，数千 2D 刚体高密度堆叠速度与稳定性极强 | C/C++ 自研 2D 引擎、高密度 2D 商业动作与解谜游戏 |
+| [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics) | C++17（[Godot 4](https://godotengine.org/) 默认 3D） | 多核无锁作业图 + 顺序脉冲 + 跨平台确定性 | 《地平线：西之绝境》底座，16+ 核扩展性极佳，配 [`JoltViewer`](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md) 录像器 | 大型 3D 开放世界、跨主机多核联机游戏、Godot 4 3D 项目 |
+| [**`NVIDIA PhysX 5`**](https://github.com/NVIDIA-Omniverse/PhysX) | C++ / CUDA（[Unity](https://unity.com/) & [Unreal](https://www.unrealengine.com/)） | `TGS` 刚体 + Featherstone + **GPU XPBD** 布料/流体 | 成熟商业巨无霸，支持 GPU 直接加速百万粒子、布料与软体耦合 | Unreal / Unity 3D 商业大作、大规模破坏与刚柔流耦合 |
+| [**`MuJoCo`**](https://mujoco.org/) | C / Python（DeepMind 开源） | 广义约化坐标 + 凸优化五维/六维摩擦锥 | 关节永远零拉伸，接触可微、原生支持滚动/扭转摩擦，吞吐极高 | **机器人控制、强化学习（RL）训练、生物力学与灵巧手仿真** |
+| **自研定制 XPBD**（[`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)） | 任意语言（~1,500 行代码） | 位置直接投影 + $\tilde{\alpha} = \alpha / h^2$ + 高频子步 | 零黑盒、极易魔改引力场、传送门、绳索软体或特化玩法规则 | 物理玩法高度特化的创意独立游戏、教学与快速算法原型 |
 
 ```admonish info title="读完本书后，下一步去哪儿继续深造？"
-1. **XPBD 必读论文三部曲**：Macklin et al. (2016) *XPBD*（柔度 $\tilde{\alpha}$ 原始推导）、Macklin et al. (2019) *Small Steps in Physics Simulation*（子步收敛谱证明）、Müller et al. (2020) *Detailed Rigid Body Simulation with XPBD*（本书刚体摩擦与关节直接蓝本）。
-2. **Erin Catto 的 *Solver2D*（Box2D v3 设计笔记）**：精读现代子步脉冲求解器（TGS Soft）与 XPBD 的殊途同归。
-3. **直接阅读 `avian2d` 源码**：里面的 `Position`、`Rotation(cos, sin)`、`PreviousPosition` 与 `SubstepSchedule`，全是你已经亲手敲出来的老熟人！
+1. **XPBD 必读论文与教程**：[Macklin et al. (2016) *XPBD*](https://mmacklin.com/xpbd.pdf)（柔度 $\tilde{\alpha}$ 原始推导）、[Macklin et al. (2019) *Small Steps in Physics Simulation*](https://mmacklin.com/smallsteps.pdf)（子步收敛谱证明）、[Müller et al. (2020) *Detailed Rigid Body Simulation with XPBD*](https://matthias-research.github.io/pages/publications/PBDBodies.pdf)（本书刚体摩擦与关节直接蓝本）以及 [Matthias Müller 的 *Ten Minute Physics*](https://matthias-research.github.io/pages/tenMinutePhysics/)。
+2. **[Erin Catto 的 *Solver2D*](https://box2d.org/posts/2024/02/solver2d/)（Box2D v3 设计笔记）**：精读现代子步脉冲求解器（TGS Soft）与 XPBD 的殊途同归。
+3. **直接阅读 [`avian2d`](https://github.com/Jondolf/avian) 源码**：里面的 `Position`、`Rotation(cos, sin)`、`PreviousPosition` 与 `SubstepSchedule`，全是你已经亲手敲出来的老熟人！
 ```
 
 ---

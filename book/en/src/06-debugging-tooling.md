@@ -31,7 +31,7 @@ We will hand-code our zero-UI-dependency interactive debugger in four progressiv
 
 ## Step 1: Hand-Coding Pause & Frame-by-Frame Single-Stepping (`PhysicsPaused` & `PhysicsStepOnce`)
 
-In Part 6 of Johan Helsing's 2022 tutorial (written on Bevy 0.6), he pulled in two external Git crates—`bevy_editor_pls` and `bevy_snap`—and wrote a custom `ShouldRun::YesAndCheckAgain` loop accumulator. Heavy third-party UI editor crates frequently break for months across major Bevy upgrades; in modern **Bevy 0.20**, built-in `FixedUpdate` `.run_if(...)` gates, immediate-mode `Gizmos`, and `serde_json` let us write a cleaner, zero-external-UI debugger in two hundred lines of pure Bevy Rust.
+In [Part 6](https://johanhelsing.studio/posts/physics-06-debugging) of [Johan Helsing](https://johanhelsing.studio/)'s 2022 tutorial (written on Bevy 0.6), he pulled in two external Git crates—[`bevy_editor_pls`](https://github.com/jakobhellermann/bevy_editor_pls) and [`bevy_snap`](https://github.com/johanhelsing/bevy_snap)—and wrote a custom `ShouldRun::YesAndCheckAgain` loop accumulator. Heavy third-party UI editor crates frequently break for months across major Bevy upgrades; in modern [**Bevy 0.20**](https://bevyengine.org/), built-in `FixedUpdate` `.run_if(...)` gates, immediate-mode `Gizmos`, and [`serde_json`](https://docs.rs/serde_json) let us write a cleaner, zero-external-UI debugger in two hundred lines of pure Bevy Rust.
 
 There is one golden rule when pausing a physics engine: **freeze the `FixedUpdate` physics solver, never the `Update` render and input loop.**
 
@@ -375,7 +375,7 @@ Check out two handy details in that code:
 
 ## Step 3: Hand-Coding Deterministic JSON Snapshots (`PhysicsSnapshot`)
 
-Single-stepping walks forward cleanly, but what if you tap `S` one frame too far past Frame 142? Now is the right moment to bring in `serde` and `serde_json` and build `PhysicsSnapshot` inside `src/debug.rs` so `K` saves the entire physics world to readable JSON and `L` rewinds time instantaneously.
+Single-stepping walks forward cleanly, but what if you tap `S` one frame too far past Frame 142? Now is the right moment to bring in [`serde`](https://serde.rs/) and [`serde_json`](https://docs.rs/serde_json) and build `PhysicsSnapshot` inside `src/debug.rs` so `K` saves the entire physics world to readable JSON and `L` rewinds time instantaneously.
 
 ### 1. Add `serde` & Define the Body Snapshot Structs
 
@@ -573,7 +573,7 @@ Every type and system we hand-coded in this chapter lives in:
 - Gizmos, slingshot & JSON snapshots: `src/debug.rs` (`NewtonDebugPlugin`, `DebugGizmoConfig`, `PhysicsSnapshot`)
 - Interactive sandbox demo: `examples/part6_debugging.rs` (`cargo run --example part6_debugging`)
 
-Note: `src/debug.rs` in the companion repo is the final 8-chapter integrated version—it extends `BodySnapshot` with Chapter 7's `"friction": { "static_coeff": 0.65, "dynamic_coeff": 0.65 }` and Chapter 8's `"compliance": 0.0` (16 body fields total), and adds Chapter 8's `"joints": []` (`Vec<JointSnapshot>`) plus `DebugGizmoConfig::show_joints`. Include those three extra fields when calling `PhysicsSnapshot::from_json(...)` against the full 8-chapter crate.
+Note: `src/debug.rs` in the [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) companion repo is the final 8-chapter integrated version—it extends `BodySnapshot` with Chapter 7's `"friction": { "static_coeff": 0.65, "dynamic_coeff": 0.65 }` and Chapter 8's `"compliance": 0.0` (16 body fields total), and adds Chapter 8's `"joints": []` (`Vec<JointSnapshot>`) plus `DebugGizmoConfig::show_joints`. Include those three extra fields when calling `PhysicsSnapshot::from_json(...)` against the full 8-chapter crate.
 ```
 
 ---
@@ -584,16 +584,16 @@ With our own debugger up and running, let's see how commercial AAA engines and m
 
 ### 1. From `b2DebugDraw` to Out-of-Process Flight Recorders (PhysX PVD & JoltViewer)
 
-In production games, **rendered graphics lie constantly**: character meshes apply animation blending and procedural foot offsets that diverge from underlying collision capsules, while trigger volumes (`Sensor`s) have no mesh at all. And when a QA tester playing *Horizon Forbidden West* (powered by **Jolt Physics**) or an Unreal title (powered by **NVIDIA PhysX**) hits a 1-in-50,000-frame vehicle launch two hours into a playtest, no debugger is attached to their console. Studios rely on two tiers matching what we just built:
+In production games, **rendered graphics lie constantly**: character meshes apply animation blending and procedural foot offsets that diverge from underlying collision capsules, while trigger volumes (`Sensor`s) have no mesh at all. And when a QA tester playing *Horizon Forbidden West* (powered by [**Jolt Physics**](https://github.com/jrouwe/JoltPhysics)) or an [Unreal](https://www.unrealengine.com/) / [Unity](https://unity.com/) title (powered by [**NVIDIA PhysX**](https://github.com/NVIDIA-Omniverse/PhysX)) hits a 1-in-50,000-frame vehicle launch two hours into a playtest, no debugger is attached to their console. Studios rely on two tiers matching what we just built:
 
 - **Renderer-Agnostic Immediate-Mode Wireframes (`Box2D` `b2DebugDraw`, `RapierDebugRenderPlugin`, `Avian`)**:
-  Physics libraries stay free of Vulkan/DirectX code by exposing abstract line-drawing primitives (`Box2D`'s `b2Draw` callbacks) or—in Bevy ECS plugins like **Rapier**, **Avian**, and our `NewtonDebugPlugin`—querying collider components directly into `Gizmos`.
-- **Standalone Telemetry Recorders (NVIDIA `PhysX Visual Debugger / Omniverse PVD` & `JoltViewer`)**:
-  Instead of single-frame JSON files, AAA engines stream continuous binary frame recordings over TCP or to disk (PVD `.pxd2`, Jolt `.jor`)—logging every collider pose, broadphase tree node, sleeping-island color, and contact impulse in ~15 MB while stripping out gigabytes of textures and audio. When a bug happens, QA attaches the `.jor` file to the ticket; a physics engineer opens it in standalone **`JoltViewer`**, scrubs a timeline slider back to Frame `48,218`, inspects the bad 3D contact normal, and slices that frame directly into a unit test.
+  Physics libraries stay free of Vulkan/DirectX code by exposing abstract line-drawing primitives ([Erin Catto](https://box2d.org/publications/)'s [**Box2D**](https://box2d.org/) `b2Draw` callbacks) or—in Bevy ECS plugins like [**Rapier**](https://rapier.rs/), [**Avian**](https://github.com/Jondolf/avian), and our `NewtonDebugPlugin`—querying collider components directly into `Gizmos`.
+- **Standalone Telemetry Recorders (NVIDIA [`PhysX Visual Debugger / Omniverse PVD`](https://developer.nvidia.com/omniverse/physx-visual-debugger) & [`JoltViewer`](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md))**:
+  Instead of single-frame JSON files, AAA engines stream continuous binary frame recordings over TCP or to disk (PVD `.pxd2`, Jolt `.jor`)—logging every collider pose, broadphase tree node, sleeping-island color, and contact impulse in ~15 MB while stripping out gigabytes of textures and audio. When a bug happens, QA attaches the `.jor` file to the ticket; a physics engineer opens it in standalone [**`JoltViewer`**](https://github.com/jrouwe/JoltPhysics/blob/master/Docs/Architecture.md), scrubs a timeline slider back to Frame `48,218`, inspects the bad 3D contact normal, and slices that frame directly into a unit test.
 
 ### 2. Same-Machine vs. Cross-Platform Determinism in Rollback Netcode
 
-In Step 3, `FixedUpdate` + `Entity::to_bits()` sorting gave us **Same-Machine Determinism**. Multiplayer games built on **Rollback Netcode**—fighting games (GGPO / *Street Fighter*), physics sports games (*Rocket League*), and lockstep RTS titles with 2,000 units—demand even more. Clients transmit only tiny button-input packets and predict locally; whenever a packet from Tick 100 arrives late on Tick 104, the engine **restores its cached Tick 100 snapshot and re-simulates Ticks 100 → 104 in under a millisecond**! A single $10^{-6}\,\text{m}$ discrepancy snowballs across chaotic bounces within seconds into a match-breaking **Desync**.
+In Step 3, `FixedUpdate` + `Entity::to_bits()` sorting gave us **Same-Machine Determinism**. Multiplayer games built on **Rollback Netcode**—fighting games ([GGPO](https://www.ggpo.net/) / *Street Fighter*), physics sports games (*Rocket League*), and lockstep RTS titles with 2,000 units—demand even more. Clients transmit only tiny button-input packets and predict locally; whenever a packet from Tick 100 arrives late on Tick 104, the engine **restores its cached Tick 100 snapshot and re-simulates Ticks 100 → 104 in under a millisecond**! A single $10^{-6}\,\text{m}$ discrepancy snowballs across chaotic bounces within seconds into a match-breaking **Desync**.
 
 When an Intel/AMD PC (`x86_64`), an Apple Silicon Mac or Switch (`aarch64` ARM), and a browser tab (`wasm32`) play together, identical Rust source code can still diverge by `1 ULP` (Unit in the Last Place) in standard `f32` math for three hardware reasons:
 1. **Non-associative float addition**: `(a + b) + c != a + (b + c)` because each addition rounds the 24-bit mantissa; compiler instruction reordering alters rounding bits;
@@ -604,9 +604,9 @@ Here is how real-world engines solve determinism across platforms:
 
 | Engine / Approach | Determinism Tier | Key Engineering Techniques | Best Fit |
 | :--- | :--- | :--- | :--- |
-| **`bevy_newton`** | Same-machine deterministic | Fixed `FixedUpdate` + `Entity::to_bits()` sort + full XPBD-history JSON `PhysicsSnapshot` | Local bug replay, headless regression tests, single-platform rollback prototypes |
-| **`Rapier` (`enhanced-determinism` feature)** | Strict cross-platform (single-threaded) | Pure-Rust software IEEE-754 transcendentals (`libm`), zero hardware FMA contraction, deterministic island & contact sorting | Rust / Bevy / WebAssembly cross-platform multiplayer & rollback netcode |
-| **`Jolt Physics` (`CROSS_PLATFORM_DETERMINISTIC`)** | Strict cross-platform (even multi-core!) | Compiler `-ffp-contract=off` (no FMA), custom bit-exact `Sin`/`ATan2` polynomials, deterministic `BodyID` sorting after parallel batches | Large-scale 3D cross-play action & sports games across PC and consoles |
+| [**`bevy_newton`**](https://github.com/VitalyAnkh/bevy_newton) | Same-machine deterministic | Fixed `FixedUpdate` + `Entity::to_bits()` sort + full XPBD-history JSON `PhysicsSnapshot` | Local bug replay, headless regression tests, single-platform rollback prototypes |
+| [**`Rapier`**](https://rapier.rs/) (`enhanced-determinism` feature) | Strict cross-platform (single-threaded) | Pure-Rust software IEEE-754 transcendentals (`libm`), zero hardware FMA contraction, deterministic island & contact sorting | Rust / Bevy / WebAssembly cross-platform multiplayer & rollback netcode |
+| [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics) (`CROSS_PLATFORM_DETERMINISTIC`) | Strict cross-platform (even multi-core!) | Compiler `-ffp-contract=off` (no FMA), custom bit-exact `Sin`/`ATan2` polynomials, deterministic `BodyID` sorting after parallel batches | Large-scale 3D cross-play action & sports games across PC and consoles |
 | **Fixed-Point Physics (classic fighting/RTS)** | Naturally bit-exact everywhere | Replaces `f32` with `i32`/`i64` fixed-point integers (`65,536 units = 1 meter`); integer ops never vary across CPUs | Frame-strict 2D/2.5D fighting games & lockstep RTS engines |
 
 ---

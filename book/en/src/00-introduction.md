@@ -6,9 +6,9 @@
 
 Drop twenty rigid balls onto a flat floor at 60 frames per second and ask them to bounce, collide, and settle into a neat pile. On paper, high-school mechanics says $\mathbf{F} = m\mathbf{a}$ is all you need. In actual code, trouble shows up by frame three: either the balls tunnel straight through the floor, or they rocket off the screen at ten times their impact speed as if they stepped on a landmine. Even after you tame a single bouncing ball, stack five crates on top of one another and watch the bottom crate twitch, compress, and detonate the entire stack within seconds.
 
-You can always add `rapier2d` or `avian2d` to `Cargo.toml` and get moving fast—yet as long as a physics engine remains a black box, debugging why high mass ratios stretch joints or why smaller substeps beat extra solver iterations feels like turning unlabeled dials in the dark.
+You can always add [`rapier2d`](https://rapier.rs/) or [`avian2d`](https://github.com/Jondolf/avian) to `Cargo.toml` and get moving fast—yet as long as a physics engine remains a black box, debugging why high mass ratios stretch joints or why smaller substeps beat extra solver iterations feels like turning unlabeled dials in the dark.
 
-This book follows one unbroken thread: **starting from an empty `cargo new` directory, we will hand-type a complete, zero-`unsafe` 2D Extended Position-Based Dynamics (XPBD) rigid-body physics engine step by step on Bevy `0.20`—and right after getting each feature running on screen, we will open the hood on `Box2D`, `Rapier`, `Jolt Physics`, `PhysX 5`, and `Avian` so you understand how the entire game-physics industry works from first principles.**
+This book follows one unbroken thread: **starting from an empty `cargo new` directory, we will hand-type a complete, zero-`unsafe` 2D Extended Position-Based Dynamics (XPBD) rigid-body physics engine step by step on [Bevy](https://bevyengine.org/) `0.20`—and right after getting each feature running on screen, we will open the hood on [`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), [`Jolt Physics`](https://github.com/jrouwe/JoltPhysics), [`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX), and [`Avian`](https://github.com/Jondolf/avian) so you understand how the entire game-physics industry works from first principles.**
 
 ### Chapter Build Roadmap
 
@@ -21,14 +21,14 @@ This book follows one unbroken thread: **starting from an empty `cargo new` dire
 
 ## Step 1: Hand-Coding Our First Parabolic Ball from `cargo new`
 
-Before surveying theory, let's put real physical motion on screen. Open a terminal and create a brand-new Rust library crate called `my_xpbd` (if you also cloned the finished companion repository `bevy_newton`, a note at the end of the chapter maps every step directly onto its modules):
+Before surveying theory, let's put real physical motion on screen. Open a terminal and create a brand-new Rust library crate called `my_xpbd` (if you also cloned the finished companion repository [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton), a note at the end of the chapter maps every step directly onto its modules):
 
 ```bash
 cargo new --lib my_xpbd
 cd my_xpbd
 ```
 
-Open `Cargo.toml`, target Rust `2024` Edition, add `bevy = "0.20"`, and include a three-line dev profile override so Bevy's renderer runs at full speed even while your own physics code compiles incrementally in debug mode:
+Open `Cargo.toml`, target Rust `2024` Edition, add [`bevy = "0.20"`](https://crates.io/crates/bevy), and include a three-line dev profile override so Bevy's renderer runs at full speed even while your own physics code compiles incrementally in debug mode:
 
 ```toml
 [package]
@@ -192,7 +192,7 @@ Before we jump to Chapter 01 and give that ball a partner to collide against, le
 
 ## Step 2: Opening the Black Box — Universal Engine Anatomy & Numerical Integrators
 
-Strip away the API wrapper on *any* rigid-body physics engine—**`Box2D`** (*Angry Birds*, *Hollow Knight*), **`Jolt Physics`** (*Horizon Forbidden West*), **NVIDIA `PhysX`**, **`Bullet`**, **`Rapier`**, **`Avian`**, or the crate we just started—and every single one runs the **exact same four-stage assembly line** sixty times per second (every $16.67\,\text{ms}$):
+Even if you have only ever called physics through [Unity](https://unity.com/), [Unreal Engine](https://www.unrealengine.com/), or [Godot](https://godotengine.org/), strip away the API wrapper on *any* rigid-body engine—[**`Box2D`**](https://box2d.org/) (*Angry Birds*, *Hollow Knight*), [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics) (*Horizon Forbidden West*), [**NVIDIA `PhysX`**](https://github.com/NVIDIA-Omniverse/PhysX), [**`Bullet`**](https://github.com/bulletphysics/bullet3), [**`Rapier`**](https://rapier.rs/), [**`Avian`**](https://github.com/Jondolf/avian), or the crate we just started—and every single one runs the **exact same four-stage assembly line** sixty times per second (every $16.67\,\text{ms}$):
 
 1. **World State & Numerical Integrator**
    Store plain numbers describing every body (position $\mathbf{x}$, orientation $\theta$, linear velocity $\mathbf{v}$, angular velocity $\omega$, mass $m$, moment of inertia $I$). At the start of each tick, apply external forces like gravity and step forward tentatively as if no obstacles existed—**the `integrate` function we just typed!**
@@ -257,19 +257,19 @@ At $16.67\,\text{ms}$ per frame we are nearly twice past the stability ceiling; 
 
 ### 2. Impulse-Based Velocity Solvers (`Box2D`, `Rapier`, `Bullet`, `Jolt Physics`)
 
-Around 2005, **Erin Catto** popularized **Sequential Impulses (SI)** in **`Box2D`** (adopted across **`Bullet`**, **`Rapier`**, and **`Jolt Physics`**): skip spring forces and apply instantaneous velocity jumps (**impulses**, $\Delta \mathbf{v} = \frac{j}{m}\mathbf{n}$) across ~8–10 **Projected Gauss-Seidel (PGS)** passes until contact points stop approaching ($v_n \ge 0$), then advance positions at the end.
+Around 2005, [**Erin Catto**](https://box2d.org/publications/) popularized **Sequential Impulses (SI)** in [**`Box2D`**](https://box2d.org/) (adopted across [**`Bullet`**](https://github.com/bulletphysics/bullet3), [**`Rapier`**](https://rapier.rs/), and [**`Jolt Physics`**](https://github.com/jrouwe/JoltPhysics)): skip spring forces and apply instantaneous velocity jumps (**impulses**, $\Delta \mathbf{v} = \frac{j}{m}\mathbf{n}$) across ~8–10 **Projected Gauss-Seidel (PGS)** passes until contact points stop approaching ($v_n \ge 0$), then advance positions at the end.
 
-Velocity solvers cured spring explosions, leaving behind **positional drift**: if a car's bumper has already clipped $2\,\text{cm}$ into a garage wall and an officer merely enforces a speed rule ($v_n = 0$), the car stops going deeper **while the bumper stays stuck $2\,\text{cm}$ inside the wall!** Pushing overlaps back out requires **Baumgarte Stabilization** (injecting a velocity bias $\frac{\beta}{\Delta t} d$ that can add jittery bounce) or **Split Impulse** pseudo-velocities (`Bullet`, `PhysX`, `Rapier`, doubling solver bookkeeping).
+Velocity solvers cured spring explosions, leaving behind **positional drift**: if a car's bumper has already clipped $2\,\text{cm}$ into a garage wall and an officer merely enforces a speed rule ($v_n = 0$), the car stops going deeper **while the bumper stays stuck $2\,\text{cm}$ inside the wall!** Pushing overlaps back out requires [**Baumgarte Stabilization**](https://doi.org/10.1016/0045-7825%2872%2990018-7) (injecting a velocity bias $\frac{\beta}{\Delta t} d$ that can add jittery bounce) or **Split Impulse** pseudo-velocities (`Bullet`, `PhysX`, `Rapier`, doubling solver bookkeeping).
 
 ### 3. Extended Position-Based Dynamics (XPBD) & Modern `TGS` Convergence
 
-Matthias Müller and Miles Macklin's **PBD / XPBD** resolves geometry directly in **position space**:
+[Matthias Müller](https://matthias-research.github.io/pages/tenMinutePhysics/) and Miles Macklin's [**PBD**](https://matthias-research.github.io/pages/publications/posBasedDyn.pdf) / **XPBD** resolves geometry directly in **position space**:
 
 - **Direct position projection**: if two bodies overlap by $2\,\text{cm}$, shift their positions apart immediately in proportion to inverse mass so overlap vanishes on the spot, then derive implicit velocity via $\mathbf{v} = (\mathbf{x}_{\text{solved}} - \mathbf{x}_{\text{prev}}) / h$—zero positional drift, zero spring overshoot.
-- **Physical compliance $\alpha = 1 / k$ & two-pass solve**: $\tilde{\alpha} = \alpha / h^2$ unifies rigid contacts ($\alpha = 0$) and SI-calibrated springs ($\alpha > 0$) independent of framerate; `solve_positions` removes overlap and locks static friction, while `solve_velocities` uses pre-impact `PreSolveVel` snapshots for exact elastic restitution and dynamic friction (powering both Bevy's **`Avian`** and our engine).
-- **2020s industry convergence**: NVIDIA's **`PhysX 5`** and Erin Catto's 2024 rewrite **`Box2D v3`** transitioned from big-step PGS to **TGS (*Temporal Gauss-Seidel*)**—slicing frames into small substeps and relaxing soft constraints progressively per substep. Building our substepped XPBD engine gives you direct intuition for `Avian`, `Box2D v3`, and `PhysX 5` alike.
+- **Physical compliance $\alpha = 1 / k$ & two-pass solve**: $\tilde{\alpha} = \alpha / h^2$ unifies rigid contacts ($\alpha = 0$) and SI-calibrated springs ($\alpha > 0$) independent of framerate; `solve_positions` removes overlap and locks static friction, while `solve_velocities` uses pre-impact `PreSolveVel` snapshots for exact elastic restitution and dynamic friction (powering Bevy's [**`Avian`**](https://github.com/Jondolf/avian), formerly [`bevy_xpbd`](https://github.com/Jondolf/avian), and our engine).
+- **2020s industry convergence**: [**NVIDIA `PhysX 5`**](https://github.com/NVIDIA-Omniverse/PhysX) and Erin Catto's 2024 rewrite [**`Box2D v3`**](https://box2d.org/posts/2024/02/solver2d/) transitioned from big-step PGS to **TGS (*Temporal Gauss-Seidel*)**—slicing frames into small substeps and relaxing soft constraints progressively per substep. Building our substepped XPBD engine gives you direct intuition for `Avian`, `Box2D v3`, and `PhysX 5` alike.
 
-| Dimension | Penalty Springs | Sequential Impulses (`Box2D v2` / `Rapier` / `Jolt`) | Substepped XPBD (`Avian` / Our Engine) |
+| Dimension | Penalty Springs | Sequential Impulses ([`Box2D v2`](https://box2d.org/) / [`Rapier`](https://rapier.rs/) / [`Jolt`](https://github.com/jrouwe/JoltPhysics)) | Substepped XPBD ([`Avian`](https://github.com/Jondolf/avian) / Our Engine) |
 | :--- | :--- | :--- | :--- |
 | **Primary State** | Forces $\mathbf{F} \to$ accelerations $\mathbf{a}$ | Velocities $\mathbf{v}$ & accumulated impulses $j$ | Positions $\mathbf{x}$, orientations $\theta$ & multipliers $\lambda$ |
 | **Overlap Removal** | Pushed back next frame by spring force | Baumgarte velocity bias or Split Impulse pass | Projected directly out of overlap this step |
@@ -279,8 +279,8 @@ Matthias Müller and Miles Macklin's **PBD / XPBD** resolves geometry directly i
 
 ```admonish note title="The Two Foundational XPBD Papers"
 Two readable papers cover the academic foundation behind our entire codebase:
-1. Miles Macklin, Matthias Müller, Nuttapong Chentanez (2016), *XPBD: Position-Based Simulation of Compliant Constrained Dynamics* — introduces $\tilde{\alpha} = \alpha / \Delta t^2$ for timestep-independent compliance.
-2. Matthias Müller et al. (2020), *Detailed Rigid Body Simulation with Extended Position Based Dynamics* — lays out the substepped rigid-body loop pairing `solve_positions` and `solve_velocities`.
+1. Miles Macklin, Matthias Müller, Nuttapong Chentanez (2016), [*XPBD: Position-Based Simulation of Compliant Constrained Dynamics*](https://mmacklin.com/xpbd.pdf) — introduces $\tilde{\alpha} = \alpha / \Delta t^2$ for timestep-independent compliance.
+2. Matthias Müller et al. (2020), [*Detailed Rigid Body Simulation with Extended Position Based Dynamics*](https://matthias-research.github.io/pages/publications/PBDBodies.pdf) — lays out the substepped rigid-body loop pairing `solve_positions` and `solve_velocities`.
 ```
 
 ---
@@ -306,7 +306,7 @@ flowchart TD
     Frame -. "Executes N substeps per tick" .-> Substep
 ```
 
-If you ever came across Johan Helsing's 2022 Bevy `0.6 / 0.7` posts, here is how modern **Bevy `0.20`** cleans up every subsystem we will hand-type:
+If you ever came across [Johan Helsing](https://johanhelsing.studio/)'s 2022 Bevy `0.6 / 0.7` series [*Making a physics engine with Bevy*](https://johanhelsing.studio/posts/bevy-xpbd/), here is how modern [**Bevy `0.20`**](https://bevyengine.org/) cleans up every subsystem we will hand-type:
 
 | Subsystem | 2022 Tutorial (Bevy 0.6 / 0.7) | Our Build (Bevy 0.20) | Practical Win |
 | :--- | :--- | :--- | :--- |
@@ -314,7 +314,7 @@ If you ever came across Johan Helsing's 2022 Bevy `0.6 / 0.7` posts, here is how
 | **Spawning & Component Defaults** | `.spawn_bundle(PbrBundle { .. }).insert_bundle(..)` | Tuple spawning `commands.spawn((..))` + **Required Components** `#[require(..)]` | Spawning `DynamicBody` auto-attaches every required state component |
 | **Mutable Pair Access** | `unsafe { query.get_unchecked(a) }` | Safe `iter_combinations_mut()` & `query.get_many_mut([a, b])` | Checked disjoint borrows—**zero `unsafe` blocks anywhere** |
 | **2D Shape Rendering** | 3D `PbrBundle` + `Icosphere` workaround | Native 2D `Camera2d` + `Mesh2d(Circle / Rectangle)` + `MeshMaterial2d` | True 2D orthographic rendering without 3D mesh overhead |
-| **Debugging & Inspection** | External `bevy_editor_pls` (often broken on upgrades) | Native Bevy `Gizmos` + `serde_json` deterministic snapshots | Zero fragile UI dependencies; pause (`Space`), step (`S`), save/load (`K`/`L`) |
+| **Debugging & Inspection** | External [`bevy_editor_pls`](https://github.com/jakobhellermann/bevy_editor_pls) (often broken on upgrades) | Native Bevy `Gizmos` + [`serde_json`](https://docs.rs/serde_json) deterministic snapshots | Zero fragile UI dependencies; pause (`Space`), step (`S`), save/load (`K`/`L`) |
 
 ![Bevy 0.20 Flat ECS Archetype Storage and Required Components Expansion](images/svg/ecs-component-storage.svg)
 
@@ -332,7 +332,7 @@ Every chapter grows directly out of the code you typed in the chapter before—*
 8. **Chapter 08 — XPBD Compliance & Engine Architecture Evolution**: code compliant `DistanceJoint`s ($\tilde{\alpha} = \alpha / h^2$) for pendulums and a 7-plank suspension bridge (`part8_joints_compliance`), then map out spatial broadphases, sleeping islands, CCD, and how to pick among 7 industry engines.
 
 ````admonish note title="Mapping to the Companion bevy_newton Repository"
-Alongside hand-typing your own `my_xpbd` crate from scratch, the companion repository `bevy_newton` provides the complete finished multi-module engine (`src/components.rs`, `integrator.rs`, `collision.rs`, `solver.rs`, `rotation.rs`, `friction.rs`, `debug.rs`, `builders.rs`) plus standalone runnable showcase examples (`part1` through `part8`) for every chapter. You can run its full test suite or minimal demo anytime from the repository root:
+Alongside hand-typing your own `my_xpbd` crate from scratch, the companion repository [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) provides the complete finished multi-module engine (`src/components.rs`, `integrator.rs`, `collision.rs`, `solver.rs`, `rotation.rs`, `friction.rs`, `debug.rs`, `builders.rs`) plus standalone runnable showcase examples (`part1` through `part8`) for every chapter. You can run its full test suite or minimal demo anytime from the repository root:
 
 ```bash
 cargo test

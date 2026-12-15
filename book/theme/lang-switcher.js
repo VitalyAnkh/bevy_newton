@@ -2,10 +2,11 @@
   "use strict";
 
   var LANG_STORAGE_KEY = "bevy_newton_lang";
-  var FONT_STORAGE_KEY = "bevy_newton_font_size";
-  var FONT_DEFAULT = 18;
-  var FONT_MIN = 14;
-  var FONT_MAX = 26;
+  var FONT_STORAGE_KEY = "bevy_newton_font_size_v2";
+  var LEGACY_FONT_STORAGE_KEY = "bevy_newton_font_size";
+  var FONT_DEFAULT = 16;
+  var FONT_MIN = 12;
+  var FONT_MAX = 24;
   var FONT_STEP = 1;
 
   function detectCurrentLang() {
@@ -46,6 +47,7 @@
 
   function readSavedFontSize() {
     try {
+      window.localStorage.removeItem(LEGACY_FONT_STORAGE_KEY);
       var raw = window.localStorage.getItem(FONT_STORAGE_KEY);
       var parsed = parseInt(raw, 10);
       if (parsed >= FONT_MIN && parsed <= FONT_MAX) {
@@ -251,8 +253,19 @@
     window.elasticlunr.Index.prototype.__bnCjkPatched = true;
   }
 
+  function openExternalLinksInNewTab() {
+    var main = document.querySelector("#content main") || document.querySelector(".content main");
+    if (!main) return;
+    var links = main.querySelectorAll('a[href^="http://"], a[href^="https://"]');
+    for (var i = 0; i < links.length; i++) {
+      links[i].setAttribute("target", "_blank");
+      links[i].setAttribute("rel", "noopener noreferrer");
+    }
+  }
+
   function initAll() {
     mountLanguageSwitcher();
+    openExternalLinksInNewTab();
     patchCjkSearch();
   }
 

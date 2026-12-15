@@ -15,7 +15,7 @@ Iterating directly on Chapter 04's crate engine in four progressive steps, we tu
 1. **Step 1: Hand-Code `Rot { cos, sin }`, `MomentOfInertia` & the 3-Line Rotated `collide_circle_box` Payoff** — Build tactile intuition for torque and rotational inertia (pushing doors, spinning figure skaters, rolling pipes), write the trig-free unit-circle rotor `Rot` (including both branches of half-angle `From<Rot> for Quat`), and watch Chapter 02's upright `collide_circle_aabb` handle arbitrarily rotated boxes with just 3 lines of `Rot::inv()` wrapping!
 2. **Step 2: Add Rotation to `integrate`, `update_velocities` & `sync_transforms`** — Advance `Rot` by `AngVel * h`, recover wrap-around-proof angular velocity via `prev_rot.0.inv().mul(*rot).as_angle() / h`, and copy `Quat::from(*r)` onto Bevy's `Transform`.
 3. **Step 3: Evolve from Single-Point Rotational XPBD to the `2×2` Catto Block Solver** — Derive lever-arm cross products $\mathbf{r} \times \mathbf{n}$, contact velocity $\mathbf{v}_c = \mathbf{v} + \omega \mathbf{r}^\perp$, and generalized inverse mass $w_{\text{eff}}$. First code single-point rotational projection so off-center beam hits spin, then observe flat 2-point crate stacks wobble slightly under sequential corner solving and iterate to the **`2×2` Simultaneous Block Solver** unpacked line by line.
-4. **Step 4: Tame 14-Component Spawning (`#[require(...)]` & Builders), Hand-Calculate a Corner Hit & Bridge to 3D** — Refactor spawning boilerplate with Bevy `0.20` Required Components and shape-coupled builders, verify a `1 kg` ball hitting the `(1.0, 0.5)` corner of a `2 kg` beam down to the millimeter, and see how 2D rotors map directly to 3D unit quaternions, $3\times 3$ inertia tensors, and gyroscopic torque.
+4. **Step 4: Tame 14-Component Spawning (`#[require(...)]` & Builders), Hand-Calculate a Corner Hit & Bridge to 3D** — Refactor spawning boilerplate with [Bevy `0.20`](https://bevyengine.org/) Required Components and shape-coupled builders, verify a `1 kg` ball hitting the `(1.0, 0.5)` corner of a `2 kg` beam down to the millimeter, and see how 2D rotors map directly to 3D unit quaternions, $3\times 3$ inertia tensors, and gyroscopic torque.
 
 ---
 
@@ -464,7 +464,7 @@ Look at what sequential point solving does on a flat 2-point contact (`pt 0` = l
 - Pushing **left corner `0` first** applies an upward impulse to the left of the center of mass, **tilting a dead-level crate slightly clockwise**;
 - Solving **right corner `1` second** now sees a deeper right corner and pushes back harder than corner `0`, breaking exact left-right symmetry!
 
-How do `Box2D`, `Rapier`, and `bevy_newton` keep flat 2-point stacks dead level? With Erin Catto's **$2\times 2$ Simultaneous Block Solver**: since a 2D face contact has at most 2 points (`0` and `1`), solve a $2\times 2$ linear system for **both impulses $(\Delta\lambda_0, \Delta\lambda_1)$ simultaneously**!
+How do [`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), and [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) keep flat 2-point stacks dead level? With [Erin Catto](https://box2d.org/publications/)'s **$2\times 2$ Simultaneous Block Solver**: since a 2D face contact has at most 2 points (`0` and `1`), solve a $2\times 2$ linear system for **both impulses $(\Delta\lambda_0, \Delta\lambda_1)$ simultaneously**!
 
 Applying $\Delta\lambda_0\mathbf{n}$ at corner `0` and $\Delta\lambda_1\mathbf{n}$ at corner `1` together couples the two corners through shared translation and shared rotation ($k_{01}$):
 
@@ -813,6 +813,8 @@ In the finished `bevy_newton` crate, everything we built in this chapter lives i
 
 Launch the off-center beam impact and tumbling-crates demo right away:
 `cargo run --example part5_spinning`
+
+This chapter corresponds to Part 5 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 5: Spinning and body builders](https://johanhelsing.studio/posts/physics-05-rotation).
 ```
 
 ### 2. Worked Numerical Trace: `1 kg` Ball Hitting the `(1.0, 0.5)` Corner of a `2 kg` Box
@@ -850,13 +852,13 @@ Let's verify every millimeter of a concrete off-center impact on scratch paper t
 
 ### 1. The Universal 2D Standard: `b2Rot` & `UnitComplex`
 
-Why not store a 4-float $2\times 2$ rotation matrix? Beyond doubling memory, thousands of floating-point matrix multiplies drift out of orthogonality and shear rigid boxes into slanted parallelograms. Erin Catto's **`Box2D` (v2 and v3)** defines `typedef struct b2Rot { float c, s; } b2Rot;`, and Rust's **`Rapier2D`** (`nalgebra::UnitComplex<f32>`) and **`Avian2D`** (`Rotation { cos, sin }`) store the exact same two-float unit complex rotor.
+Why not store a 4-float $2\times 2$ rotation matrix? Beyond doubling memory, thousands of floating-point matrix multiplies drift out of orthogonality and shear rigid boxes into slanted parallelograms. Erin Catto's **`Box2D` (v2 and v3)** defines `typedef struct b2Rot { float c, s; } b2Rot;`, and Rust's [**`Rapier2D`**](https://rapier.rs/) ([`nalgebra::UnitComplex<f32>`](https://docs.rs/nalgebra/latest/nalgebra/geometry/type.UnitComplex.html)) and [**`Avian2D`**](https://github.com/Jondolf/avian) (`Rotation { cos, sin }`) store the exact same two-float unit complex rotor.
 
 ### 2. Stepping Up to 3D (`Jolt`, `PhysX 5`, `Rapier3D`, `Avian3D`)
 
 Relax the 2D constraint ("bodies only spin around the screen-perpendicular $Z$ axis") so bodies can spin around *any* axis in 3D space, and every type we just coded maps 1-to-1 into 3D:
 
-| Physical Quantity | 2D Engines (`Box2D` / `Rapier2D` / `bevy_newton`) | 3D Engines (`Jolt` / `PhysX 5` / `Rapier3D` / `Avian3D`) | Why 3D Upgrades It This Way |
+| Physical Quantity | 2D Engines ([`Box2D`](https://box2d.org/) / [`Rapier2D`](https://rapier.rs/) / [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton)) | 3D Engines ([`Jolt`](https://github.com/jrouwe/JoltPhysics) / [`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX) / [`Rapier3D`](https://rapier.rs/) / [`Avian3D`](https://github.com/Jondolf/avian)) | Why 3D Upgrades It This Way |
 | :--- | :--- | :--- | :--- |
 | **Orientation** | 2D unit rotor `Rot { cos, sin }` (2 floats on unit circle $S^1$) | **3D unit quaternion** `Quat(x, y, z, w)` (4 floats on 4D sphere $S^3$) | 3D Euler angles suffer **Gimbal Lock** at $\pm 90^\circ$ pitch; unit quaternions take 4 floats, never gimbal-lock, and renormalize cheaply. |
 | **Angular Velocity** | Scalar `AngVel(f32)` (spin rate $\omega$ around $Z$) | **3D vector** `AngVel(Vec3)` ($\boldsymbol{\omega} = (\omega_x, \omega_y, \omega_z)$) | Vector direction defines the instantaneous 3D spin axis; $\|\boldsymbol{\omega}\|$ gives spin speed in $\text{rad/s}$. |
