@@ -27,9 +27,22 @@ Most physical materials satisfy $\mu_s \ge \mu_d$: breaking a heavy crate loose 
 
 ![Coulomb friction cone and static vs. dynamic clamping geometry](images/svg/coulomb-friction-cone.svg)
 
-In force-based or pure velocity-damping engines, static friction is notoriously tricky: damping tangential velocity toward zero always leaves tiny floating-point residuals, so blocks parked on a slope slowly creep downhill over a few minutes. XPBD gives us two huge advantages right out of the box:
-- We solve constraints directly in **position space**, meaning we can pin a locked contact point back to its exact pre-substep coordinates with **zero numerical creep**.
-- Our normal penetration solver already computes the normal Lagrange multiplier $\lambda_n$ on every substep—handing us an exact measure of the normal contact force at zero extra cost.
+Put a magnifying glass up to the seam between two wooden planks and the switch from static to dynamic friction makes immediate physical sense. Even sanded wood is covered in microscopic jagged ridges. At rest, upper ridges settle deep into lower valleys and interlock—resisting sideways shoves through elastic micro-deformation. Push hard enough to snap or ride up over those ridge peaks and the upper plank starts "surfing" across the tips, never giving the peaks time to drop back into valleys; resistance drops from the static breakaway peak $\mu_s F_n$ down to the lower kinetic sliding plateau $\mu_d F_n$.
+
+In force-based or pure velocity-damping engines, static friction is notoriously tricky: pure velocity damping can only generate resistance *after* a body starts moving, leaving tiny downhill velocities so blocks parked on a slope slowly creep downward over several minutes. XPBD gives us two built-in superpowers here:
+- We solve constraints directly in **position space**, pinning a locked contact point back to its exact pre-substep coordinates with **zero numerical creep**.
+- Our normal penetration solver already computes the normal Lagrange multiplier $\lambda_n$ on every substep—handing us an exact ruler for normal contact pressure at zero extra cost.
+
+### From 2D Segments to 3D Cones: Circular Cones vs. 4-Sided Friction Pyramids
+
+In a 2D engine (`bevy_newton` or `Box2D`), a contact surface has only a single tangent line (sliding left versus right along a slope), so the cross-section of the friction cone reduces to a simple 1D interval: $F_t \in [-\mu F_n, +\mu F_n]$.
+
+Step into a 3D engine—picture a crate sliding across a flat warehouse floor—and the tangent plane spans two perpendicular axes $\mathbf{t}_1$ and $\mathbf{t}_2$. The crate can slide in any $360^\circ$ compass direction! True Coulomb friction bounds the combined 2D shear vector inside a circle:
+$$\sqrt{F_{t,1}^2 + F_{t,2}^2} \le \mu F_n$$
+
+Together with the vertical normal axis $F_n$, that circle sweeps out a true **circular cone**. Classic 3D engines such as **Bullet** and early **PhysX** formulated contact solving as a **Linear Complementarity Problem (LCP)**—plainly speaking, an algebraic solver that only accepts *flat linear inequalities* and cannot directly handle a curved square-root circle. Their classic workaround approximated the circular cone as a **4-Sided Friction Pyramid**, clamping $|F_{t,1}| \le \mu F_n$ and $|F_{t,2}| \le \mu F_n$ independently along the two tangent axes.
+
+That square approximation produces a famous gameplay quirk: when a crate or drifting race car slides at a $45^\circ$ diagonal to the tangent axes, the corner of the square reaches $\sqrt{(\mu F_n)^2 + (\mu F_n)^2} = \sqrt{2}\,\mu F_n \approx 1.414\,\mu F_n$—giving **$41\%$ extra diagonal grip** compared to sliding due north or east (**anisotropy**)! Modern iterative engines (**Jolt Physics**, **Rapier**, **Box2D v3**, and 3D XPBD / **Avian3D**) clamp the full tangent vector radially ($\|\mathbf{j}_t\| \le \mu j_n$) at the cost of one fast square root, preserving uniform $360^\circ$ isotropic sliding.
 
 ---
 
@@ -81,7 +94,24 @@ impl Friction {
 }
 ```
 
-Friction belongs to a *pair* of interacting surfaces rather than a single body in isolation. When an ice block (`a`) hits a rubber ramp (`b`), `Friction::combine(a, b)` takes their non-negative arithmetic mean. Through Bevy 0.20 Required Components (`#[require(..., Friction, ...)]`), every `DynamicBody` and `StaticBody` automatically carries `Friction::default()` ($\mu_s = 0.5, \mu_d = 0.4$) unless overridden.
+Friction belongs to a *pair* of interacting surfaces rather than a single body in isolation. When body `a` contacts floor `b`, `Friction::combine(a, b)` takes their non-negative arithmetic mean. Through Bevy 0.20 Required Components (`#[require(..., Friction, ...)]`), every `DynamicBody` and `StaticBody` automatically carries `Friction::default()` ($\mu_s = 0.5, \mu_d = 0.4$) unless overridden.
+
+### What Happens When Wet Ice Hits Racing Rubber? Material Combine Rules Across Engines
+
+Pause and test arithmetic averaging against an extreme physical pairing: drop a melting block of wet ice ($\mu_{\text{ice}} = 0.02$) onto high-grip racing tire rubber ($\mu_{\text{rubber}} = 0.98$). Arithmetic averaging yields `(0.02 + 0.98) / 2 = 0.50`—letting wet ice grip a $26^\circ$ rubber slope like dry lumber! Physically, the meltwater film on the ice lubricates the entire boundary; grip is bottlenecked by the *slipperiest* surface in the pair.
+
+Production physics engines solve material mixing in two standard ways:
+
+1. **Box2D's Geometric Mean ($\mu = \sqrt{\mu_a \mu_b}$)**:
+   Erin Catto's **Box2D** combines friction coefficients via square-root multiplication by default. Two identical surfaces preserve their coefficient ($\sqrt{0.6 \times 0.6} = 0.6$), yet the moment *either* surface is frictionless ice ($\mu_a = 0$), $\sqrt{0 \times 0.98} = 0$ automatically makes the contact frictionless without needing special flags!
+2. **Four-Mode Priority Rules in PhysX, Unity, Rapier, Jolt & Avian**:
+   **NVIDIA PhysX**, Unity (`PhysicsMaterialCombine`), **Rapier** (`CoefficientCombineRule`), and **Avian** let each collider choose a combine rule enum (resolving conflicts via priority order `Max > Multiply > Min > Average`):
+   - `Average` ($\frac{\mu_a + \mu_b}{2}$): sensible everyday default for wood, brick, stone, and metal props;
+   - `Min` ($\min(\mu_a, \mu_b)$): essential for ice rinks, oil slicks, and Teflon slides so rubber boots still slip on ice;
+   - `Multiply` ($\mu_a \cdot \mu_b$): useful when damp surfaces scale down partner traction proportionally;
+   - `Max` ($\max(\mu_a, \mu_b)$): handy for gameplay Velcro, sticky slime traps, or climbing gloves that grip anything they touch.
+
+If your own game features icy levels, swapping `0.5 * (a + b)` inside `Friction::combine` for `a.min(b)` or `(a * b).sqrt()` takes two tokens of Rust.
 
 ---
 
@@ -201,6 +231,17 @@ flowchart TB
     PosStage --> VelStage
 ```
 
+### How Velocity-Impulse Engines (`Box2D`, `Rapier`, `Jolt`) Fight Slope Creep
+
+A sharp question naturally comes up here: *"If pure velocity damping creeps downhill, how do velocity-impulse engines like `Box2D`, `Rapier`, and `Jolt Physics` keep stacked crates motionless on a $20^\circ$ ramp without solving static friction in position space?"*
+
+They rely on **Persistent Contact Anchors & Warm-Started Accumulated Tangential Impulses**:
+- Solving tangential velocity from zero on every frame would indeed allow tiny residual drift;
+- Instead, `Box2D` and `Rapier` tag each contact point with a geometric **Contact Feature ID** (for instance, *"Bottom-left vertex #2 of Crate A resting against Top edge #1 of Ramp B"*), remember the local anchor coordinates where static contact began, and **warm-start** Frame $k$ by re-applying Frame $k-1$'s cached tangential impulse $\lambda_t$ right at the start of the frame—clamping the **total accumulated impulse** $|\lambda_t + \Delta j_t| \le \mu j_n$ rather than each single-frame increment!
+- Physically, warm-started tangent accumulation acts like a stiff microscopic horizontal spring pinned to the initial touch point, pushing back against gravity before the crate even begins to accelerate; only when total accumulated shear exceeds $\mu j_n$ does the anchor break loose and slide.
+
+Comparing both architectures side by side clarifies the trade-off: `Box2D` and `Rapier` maintain cross-frame Contact Feature ID caches so resting stacks hold steady even at 1 step per frame, whereas XPBD achieves exact zero-creep static locking inside every substep directly from `(Pos, PrevPos)`—zero cross-frame feature-matching caches required.
+
 ---
 
 ## Worked Numerical Example: A $2\,\text{kg}$ Block & Ball on a $30^\circ$ Ramp
@@ -273,6 +314,26 @@ Now swap the $2\,\text{kg}$ block for a solid ball of mass $m = 2\,\text{kg}$ an
   $$\Delta \lambda_{t,\text{roll}} = \frac{\|\Delta \mathbf{p}_t\|}{w_t} = \frac{9.46181 \times 10^{-6}}{1.5} \approx 6.30787 \times 10^{-6}\,\text{kg}\cdot\text{m}$$
 - Its ratio against $\lambda_n$ is $\frac{1}{3} \tan 30^\circ \approx 0.19245 < \mu_s = 0.3$!
 - Even though a flat block slides on $\mu_s = 0.3$, the ball's contact point stays well inside the static cone! `solve_static_friction` holds back one-third of the center's downhill fall (producing textbook rolling acceleration $\frac{2}{3} g \sin 30^\circ = 3.2700\,\text{m/s}^2$) while applying an angular twist $\Delta \theta = I^{-1} r \Delta \lambda_{t,\text{roll}} \approx 1.26157 \times 10^{-5}\,\text{rad}$ ($\alpha = 6.5400\,\text{rad/s}^2$, satisfying $\alpha r = 3.2700\,\text{m/s}^2$) so the ball rolls cleanly down the slope!
+
+---
+
+## Why Does an Ideal Rigid Sphere Roll Forever on Flat Ground? Rolling Friction & Angular Damping
+
+Before jumping into the Rust code, try a classic brain-teaser that trips up almost everyone building their first physics engine:
+
+> Roll an unspun bowling ball horizontally at $5\,\text{m/s}$ onto an infinitely long, **perfectly horizontal** rubber floor with high friction ($\mu_s = 1.0, \mu_d = 0.8$). Will the ball eventually stop?
+
+In **every ideal rigid-body dry-Coulomb solver**—including `Box2D`, `Rapier`, `PhysX`, and `bevy_newton` out of the box—the answer is **no: it rolls forever!**
+
+Trace the math to see why: during the first fraction of a second, the unspun ball skids across the rubber ($v_t \neq 0$), so dynamic friction decelerates forward speed $v$ while spinning up $\omega$. The instant forward speed drops to match rim speed ($v = \omega r$, at $\frac{5}{7}$ of initial launch velocity), **the bottom contact point's relative slip velocity hits exact zero ($v_t = 0$)**! On a horizontal floor, gravity has zero tangential component to disturb that rolling state, so Coulomb friction drops immediately to $F_t = 0$—and the rigid sphere coasts at constant speed to infinity!
+
+Why do real bowling balls, billiard balls, and car tires roll to a stop? Because real materials **deform slightly** under weight: a heavy ball flattens a tiny contact patch into the floor. As the ball rolls forward, the leading half of the patch actively compresses (pushing upward harder) while the trailing half rebounds (pushing upward weaker). That shifts the ground's net normal force $F_n$ slightly ahead of the ball's center by an offset $e_{\text{roll}}$, creating an opposing **Rolling Resistance Torque** $\tau_{\text{roll}} = -e_{\text{roll}} F_n$.
+
+Game and robotics engines model rolling resistance at two levels of fidelity:
+1. **Global Angular Damping (`AngularDamping` in `Box2D`, `Rapier`, `Avian`)**:
+   Decay angular velocity slightly on every step: $\omega \leftarrow \frac{\omega}{1 + c_{\text{damp}} h}$. Because static friction locks a rolling ball's forward speed to its spin ($v = \omega r$), damping $\omega$ automatically brakes linear rolling speed $v$ along with it! One line of code and zero contact cost, with the minor trade-off that objects spinning in mid-air also gradually lose spin.
+2. **Contact Rolling Friction Torque (`MuJoCo` multi-dimensional cones & `Bullet` `m_rollingFriction`)**:
+   Robotics simulator **MuJoCo** (which models full 5D/6D frictional cones including torsional and rolling resistance) and **Bullet** (`m_rollingFriction`) apply an opposing angular impulse clamped by $\mu_{\text{roll}} \lambda_n / h$ inside `solve_velocities` **only while the body is actively pressed against a surface ($\lambda_n > 0$)**—letting mid-air frisbees spin freely while billiard balls brake naturally on felt or sand.
 
 ---
 

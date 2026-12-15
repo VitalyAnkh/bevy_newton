@@ -14,6 +14,47 @@ Answering those three questions gives us the complete four-stage XPBD substep pi
 
 ---
 
+## Particles, Degrees of Freedom & Fixing Your Timestep
+
+Before writing a single Rust struct, let's build clear intuition for two universal concepts shared by every physics engine ever written: **Degrees of Freedom** and the **Fixed-Timestep Accumulator**.
+
+### 1. Point Masses vs. Rigid Bodies: Counting Degrees of Freedom (DoF)
+
+Physics textbooks distinguish between a **point mass (particle)** and a **rigid body**. Under the hood, the difference comes down to **Degrees of Freedom (DoF)**—*how many independent numbers do you need to completely pin down an object's pose in space?*
+
+- **2D Point Mass / Particle (2 DoF)**: cares only about where its center sits on the plane—two numbers $(x, y)$. Even when we give our ball a nonzero radius $r = 0.5\,\text{m}$ so circles bump into one another, as long as surfaces are frictionless (like smooth billiard balls with no spin transfer), rotating a circle changes nothing about its silhouette or collisions. Dynamically, it behaves purely as a **2-DoF** translational particle!
+- **2D Rigid Body (3 DoF)**: once a body has flat edges and corners (crates in Chapter 04) or surface grip that spins it up (rolling balls in Chapter 07), tracking $(x, y)$ is no longer enough—we add orientation angle $\theta$, giving **3 DoF** $(x, y, \theta)$.
+- **3D Rigid Body (6 DoF)**: in 3D engines (`Jolt`, `PhysX`, `Rapier3D`, `Avian3D`), bodies move along three axes $(x, y, z)$ and rotate around three axes (roll, pitch, yaw), totaling **6 DoF**.
+
+Starting with 2-DoF circular particles is a classic engine-building trick: we get time integration, mass-weighted overlap pushout, and momentum reflection completely right first, and when Chapter 05 adds the 3rd rotational DoF ($\theta$), every formula extends cleanly rather than needing a rewrite.
+
+### 2. Why Physics Must Never Use Variable Render `delta_time` (*Fix Your Timestep!*)
+
+Almost every programmer writing their first game loop writes `vel.y -= 9.81 * dt; pos += vel * dt;` inside the per-frame render callback using variable frame duration `dt = time.delta_secs()`.
+
+It looks harmless—and quietly breaks games in three ways made famous by Glenn Fiedler's landmark article *Fix Your Timestep!*:
+
+1. **Framerate-dependent jump heights**: discrete Euler integration approximates continuous gravity curves with stair-steps. A player on a 144 Hz monitor ($\Delta t \approx 6.94\,\text{ms}$) takes fine steps; a player on a laptop dipping to 30 FPS ($\Delta t \approx 33.3\,\text{ms}$) takes coarse steps. Pressing the exact same jump button produces measurably different peak heights and landing spots—a ledge reachable at 144 FPS can become impossible at 30 FPS!
+2. **Window-drag & hitch explosions**: if the player drags the window title bar or an asset load stalls rendering for `0.5 seconds`, the next render frame hands physics `dt = 0.5`. A ball moving at $10\,\text{m/s}$ teleports $5\,\text{m}$ in a single step—straight through walls—while stiff springs and joints detonate instantly.
+3. **Broken determinism & replays**: render durations fluctuate every frame (`16.41 ms`, `16.89 ms`, `15.97 ms`). Feeding fluctuating floats into a contact solver guarantees that playing back the exact same inputs twice produces diverging outcomes.
+
+Every serious engine solves this with the **Fixed-Timestep Accumulator** pattern: treat the renderer as a *producer* of elapsed real time and the physics solver as a *consumer* that only drinks time in identical fixed-size cups (`FIXED_DT`, say $\frac{1}{60}\,\text{s} \approx 16.67\,\text{ms}$):
+
+- Each render frame pours real elapsed time into a bucket: `accumulator += frame_dt` (clamping `frame_dt` to a ceiling such as `250 ms` so a severe lag spike never triggers an endless catch-up loop—the dreaded **"Spiral of Death"**).
+- While `accumulator >= FIXED_DT`, drain one exact cup (`accumulator -= FIXED_DT`) and step the physics world forward by `FIXED_DT`. A slow `35 ms` frame runs 2 physics ticks; a fast `6.9 ms` frame on a 144 Hz display runs 0 physics ticks and renders immediately.
+- Whatever fractional remainder stays in the bucket ($\alpha = \text{accumulator} / \text{FIXED\_DT} \in [0, 1)$) can optionally blend $\operatorname{lerp}(\mathbf{x}_{\text{prev}}, \mathbf{x}_{\text{curr}}, \alpha)$ for silky visual motion at any monitor refresh rate.
+
+Look across commercial engines and you will find this exact accumulator everywhere:
+
+- **Unity**: variable `Update()` vs. fixed **`FixedUpdate()`** (`Time.fixedDeltaTime`, default `0.02 s` / 50 Hz);
+- **Godot**: variable `_process(delta)` vs. fixed **`_physics_process(delta)`** (default 60 Hz);
+- **Unreal Engine (Chaos)**: **Physics Sub-stepping** and dedicated **Async Physics Tick** fixed-rate simulation;
+- **Bevy `0.20`**: variable `Update` vs. built-in **`FixedUpdate`** backed by `Time<Fixed>`—Bevy's core manages the accumulator, spiral-of-death cap, and `overstep_fraction()` ($\alpha$) automatically, and `NewtonPlugin` configures it to 60 Hz with `.insert_resource(Time::<Fixed>::from_seconds(DELTA_TIME as f64))`.
+
+![Variable-Framerate Trajectory Drift vs. the Universal Fixed-Timestep Accumulator](images/svg/ch01-fixed-vs-variable-timestep.svg)
+
+---
+
 ## Representing a Particle with Flat ECS Components
 
 Before writing solver systems, we need clean components for a circular particle.
@@ -234,6 +275,15 @@ pub fn sync_transforms(mut query: Query<(&mut Transform, &Pos, Option<&Rot>)>) {
 }
 ```
 
+### Explicit Velocity (`Box2D` / `Rapier`) vs. Implicit Position-Difference Velocity (`Verlet` / `XPBD`)
+
+Pause on `vel.0 = (pos.0 - prev_pos.0) * inv_h;`—that single line captures the practical trade-off between impulse engines and position-based engines:
+
+- **Velocity-first engines (`Box2D`, `Rapier`, `Jolt`)**: `Vel` is the primary source of truth. Each tick integrates forces into `Vel`, runs ~8–10 impulse solver passes mutating `Vel`, and **only at the very end advances `pos += vel * dt`**. Gameplay code giving a character a dash jump simply writes `body.vel.y = 8.0`; the downside is that any leftover velocity error drifts positions into floors over time.
+- **Position-first engines (Verlet / XPBD in `Avian` & `bevy_newton`)**: constraints move `Pos` directly first, and `update_velocities` **overwrites** `Vel` with `(Pos - PrevPos) / h`. That wipes out positional drift by construction, while asking two things of the engine author:
+  1. **Snapshot `PreSolveVel` before projecting positions**: because position projection overwrites `Vel`, elastic bounce would lose the true incoming impact speed unless we cache `PreSolveVel` at the end of `integrate`.
+  2. **Keep `Vel` ergonomic for gameplay code**: pure textbook Verlet omits `Vel` altogether, forcing gameplay scripts to awkwardly edit `prev_pos = pos - new_vel * h` whenever they want to launch a projectile. Because `bevy_newton`'s `integrate` starts each substep from explicit `Vel` (`prev_pos = pos; vel += g * h; pos += vel * h`) and our builders/bundles (`DynamicCircleBuilder`, `ParticleBundle::new_with_pos_and_vel`) initialize `Vel`, `PreSolveVel`, and `PrevPos` together, gameplay systems running between frames can read and write `Vel` directly—just like in `Box2D` or `Rapier`!
+
 ---
 
 ## Deriving the Circle-Circle Non-Penetration Constraint
@@ -419,8 +469,21 @@ $$
 m_a (\mathbf{v}_a' - \mathbf{v}_a) + m_b (\mathbf{v}_b' - \mathbf{v}_b) = m_a w_a \mathbf{J}_v - m_b w_b \mathbf{J}_v = \mathbf{J}_v - \mathbf{J}_v = \mathbf{0}
 $$
 
-```admonish tip title="Resting Micro-Bounce Threshold Under Gravity (Müller et al. 2020 Eq. 30)"
-When an elastic ball rests on a floor under gravity, `integrate` adds a tiny downward speed $|\mathbf{g}| h$ at the start of every substep. Reflecting that micro-velocity with $e > 0$ would keep resting balls jittering forever. Following Müller et al. (2020), `src/solver.rs` sets `e = 0.0` whenever `|pre_normal_vel| <= 2.0 * |g| * h`. In zero-gravity scenes (`Gravity(Vec2::ZERO)`), that threshold vanishes (`0.0`), preserving exact elastic reflections even at tiny speeds.
+### How Real Engines Stop Forever-Vibrating Balls: Resting Bounce Thresholds
+
+Drop a bouncy rubber ball ($e = 0.8$) onto a floor in the real world: each bounce shrinks until the ball settles to a dead stop. Drop that same ball into a naive physics engine with no velocity cutoff, and **it never stops vibrating—jittering microscopically on the floor forever!**
+
+Look at why: even when a ball is already resting flush on the floor, `integrate` kicks off the very next step by adding one step's worth of downward gravity velocity $\Delta v = |\mathbf{g}| h$ ($\approx 0.1635\,\text{m/s}$ at a raw 60 Hz step). If `solve_velocities` treats that tiny gravity nudge as a real impact and reflects it upward at $0.8 \times 0.1635 \approx +0.13\,\text{m/s}$, the ball buzzes up and down forever and can never enter a sleeping state.
+
+Every production engine suppresses micro-jitter with a **Resting Bounce Threshold**: whenever pre-impact closing speed falls below a cutoff, the solver forces $e = 0$ so the contact settles cleanly. Compare the two ways real engines pick that cutoff:
+
+- **Fixed world-speed cutoff (`Box2D` / `Rapier` / `PhysX`)**: **`Box2D`** sets `b2_velocityThreshold = 1.0 m/s` by default (**`Rapier`** likewise defaults `restitution_velocity_threshold` to `1.0 m/s`, and **NVIDIA `PhysX`** sets `bounceThresholdVelocity = 2.0 m/s`). Those generous `1–2 m/s` cutoffs keep 60 Hz stacks calm, with one notable quirk: a billiard ball rolling gently into a cushion at `0.5 m/s` gets clamped to $e = 0$ and sticks dead unless you lower the engine threshold manually!
+- **Gravity- and substep-scaled cutoff (`Müller et al. 2020` / `bevy_newton`)**: with 12 substeps ($h = \frac{1}{720}\,\text{s}$), a single substep of Earth gravity adds only $9.81 / 720 \approx 0.0136\,\text{m/s}$. Following Müller et al. (2020, Eq. 30), `src/solver.rs` scales the threshold directly to twice one substep's gravity increment:
+
+```admonish tip title="Adaptive Resting Micro-Bounce Cutoff: bounce_threshold = 2.0 * |g| * h"
+In `src/solver.rs`, `let bounce_threshold = 2.0 * gravity.0.length() * h;` zeroes out `e` whenever `|pre_normal_vel| <= bounce_threshold`. This adaptive rule gives us two wins at once:
+1. Under Earth gravity at 12 substeps, the threshold is just $\approx 0.027\,\text{m/s}$—nearly 40× finer than a fixed `1.0 m/s` cutoff, so gentle `0.15 m/s` settling bounces still look crisp before locking dead still;
+2. In zero-gravity space or top-down billiards (`Gravity(Vec2::ZERO)`), `bounce_threshold` automatically drops to `0.0`, preserving exact elastic reflections even at tiny creeping speeds with zero manual tuning!
 ```
 
 ---

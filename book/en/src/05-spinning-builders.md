@@ -8,11 +8,27 @@ Particles have only two translational degrees of freedom $(x, y)$. True 2D rigid
 
 ![Off-center sphere impact striking the corner of a floating block and sending it spinning around its center of mass](images/ch05-spinning-bodies.png)
 
-In this chapter we add full 2D rigid-body rotation and clean up entity construction:
-1. Represent 2D orientation without trig calls or $2\pi$ wrap-around bugs using the unit-circle rotor **`Rot { cos, sin }`**;
-2. Transform circle-vs-box narrowphase and rotated broadphase AABBs cleanly via `Rot::inv()`;
-3. Derive **moment of inertia $I$**, **2D scalar cross products $\mathbf{r} \times \mathbf{n}$**, **generalized inverse mass $w_{\text{eff}}$**, and **contact-point velocity $\mathbf{v}_c = \mathbf{v} + \omega \mathbf{r}^\perp$** from first principles;
-4. Replace sprawling bundle constructors with Bevy `0.20` **Required Components (`#[require(...)]`)** and ergonomic builders (`DynamicBoxBuilder`, `DynamicCircleBuilder`).
+In this chapter we build rotational dynamics from everyday physical intuition up to production 2D and 3D engine architecture:
+1. Build zero-prerequisite intuition for **lever arms, torque, and moment of inertia** from pushing doors, spinning figure skaters, and rolling pipes;
+2. Represent 2D orientation without trig calls or $2\pi$ wrap-around bugs using the unit-circle rotor **`Rot { cos, sin }`**, and see how `Box2D` and `Rapier` generalize this directly to **3D unit quaternions and $3\times 3$ inertia tensors** in `Jolt` and `PhysX`;
+3. Transform circle-vs-box narrowphase and rotated broadphase AABBs cleanly via `Rot::inv()`;
+4. Derive **moment of inertia $I$**, **2D scalar cross products $\mathbf{r} \times \mathbf{n}$**, **generalized inverse mass $w_{\text{eff}}$**, and **contact-point velocity $\mathbf{v}_c = \mathbf{v} + \omega \mathbf{r}^\perp$** from first principles;
+5. Replace sprawling bundle constructors with Bevy `0.20` **Required Components (`#[require(...)]`)** and ergonomic builders (`DynamicBoxBuilder`, `DynamicCircleBuilder`).
+
+---
+
+## Everyday Intuition for Rotational Physics: Doors, Figure Skaters & Hollow Pipes
+
+Even if you haven't opened a mechanics textbook in years, your hands already know all three laws of rotational rigid-body physics from daily life:
+
+1. **Lever Arms & Torque (Pushing a Door Near the Hinges vs. the Handle)**:
+   Press a heavy wooden door with $20\,\text{N}$ of force just $2\,\text{cm}$ away from the hinges and it barely budges; press with the exact same $20\,\text{N}$ on the doorknob $80\,\text{cm}$ out and it swings open effortlessly—**40 times** the turning leverage! Direction matters just as much: shove hard inward along the edge of the door straight *toward* the hinge pin (so your line of force passes directly through the pivot) and the door never rotates at all. Physicists call this turning twist **torque**: it equals force multiplied strictly by the **perpendicular lever arm** from the pivot—which is the entire geometric meaning of the 2D cross product $\mathbf{r} \times \mathbf{F}$ we are about to write in Rust.
+2. **Moment of Inertia (The Spinning Figure Skater)**:
+   In linear motion, inertia depends solely on total mass $m$: a $2\,\text{kg}$ dumbbell and a $2\,\text{kg}$ broomstick resist linear acceleration identically. In rotation, watch a figure skater spinning slowly with arms outstretched: the instant she pulls her arms tight against her chest, her mass hasn't changed by a single gram, yet her spin speed triples! Resistance to spinning—**moment of inertia ($I = \sum m_i r_i^2$)**—weights every bit of mass by the **square of its distance $r$ from the rotation axis**. Spread mass outward and $r^2$ skyrockets, making the body sluggish to spin up and equally stubborn to stop.
+3. **The Ramp Race (Solid Bowling Ball vs. Thin Hollow Pipe)**:
+   Release a $2\,\text{kg}$ solid cylinder and a $2\,\text{kg}$ thin-walled hollow steel pipe of the exact same outer radius from the top of a ramp. The solid cylinder wins every single race! Why? All $2\,\text{kg}$ of the hollow pipe sits out at maximum radius $r$ ($I_{\text{pipe}} = m r^2$), whereas half the solid cylinder's mass sits closer to its core ($I_{\text{disk}} = \frac{1}{2} m r^2$)—giving the hollow pipe **twice** the rotational inertia of a solid disk of identical mass and size.
+
+Keep those three everyday examples in mind and every equation below reads like plain common sense.
 
 ---
 
@@ -130,6 +146,39 @@ impl From<Rot> for Quat {
 ```admonish note title="Why Orientation Is a Rotor (Rot), While Angular Velocity (AngVel) Must Stay an f32"
 Could we store angular velocity as a `Rot` too? **No!**
 A point on the unit circle wraps around every $2\pi$ radians, making it impossible to distinguish $\pi\,\text{rad/s}$ (half a turn per second) from $5\pi\,\text{rad/s}$ (two and a half turns per second). Orientation lives on the compact rotation group $SO(2)$ (`Rot`), whereas angular rate $\omega$ lives in its unbounded tangent space $\mathfrak{so}(2) \cong \mathbb{R}$ (`AngVel(pub f32)` in $\text{rad/s}$, positive counter-clockwise). As long as a body rotates by less than $\pi\,\text{rad}$ *within a single substep*—which at $h = \frac{1}{720}\,\text{s}$ allows up to **360 full revolutions per second**—`prev_rot.0.inv().mul(*rot).as_angle() / h` recovers $\omega$ without ambiguity.
+```
+
+---
+
+## How Real Engines Represent Rotation: From 2D Rotors (`Box2D` / `Rapier`) to 3D Quaternions & Inertia Tensors
+
+At first glance, `Rot { cos, sin }` might look like a clever shortcut we cooked up just for `bevy_newton`. Why not store a $2\times 2$ rotation matrix? Do commercial engines actually store two trig floats like this—and how does any of this carry over when you graduate to 3D physics?
+
+Every piece carries over directly:
+
+![Progression from 2D unit-circle rotor and scalar inertia to 3D unit quaternion and 3×3 inertia tensor](images/svg/ch05-2d-rotor-to-3d-quaternion.svg)
+
+### 1. The Universal 2D Standard: `b2Rot` & `UnitComplex`
+
+Storing a full $2\times 2$ rotation matrix $\begin{bmatrix} c & -s \\ s & c \end{bmatrix}$ burns 4 floats where two entries are redundant copies—and after thousands of floating-point matrix multiplies, rounding drift destroys orthogonality and shears rigid boxes into slanted parallelograms. That is why production 2D engines converged on the exact 2-float rotor we just built:
+- Erin Catto's **`Box2D` (both v2 and v3)** defines `typedef struct b2Rot { float c, s; } b2Rot;`—field-for-field identical to our `Rot { cos, sin }`;
+- Rust's **`Rapier2D`** (`nalgebra::UnitComplex<f32>`) and **`Avian2D`** (`Rotation { cos, sin }`) store the exact same unit complex number on every 2D rigid body.
+
+### 2. Stepping Up to 3D Engines (`PhysX`, `Jolt`, `Rapier3D`, `Avian3D`)
+
+Many programmers hit a wall the first time they open a 3D physics engine and meet unit quaternions, $3\times 3$ inertia tensors, and gyroscopic torque. Relax the 2D restriction ("everything spins only around the screen-perpendicular $Z$ axis") so bodies can spin around *any* axis in 3D space, and every 2D concept maps cleanly one-to-one into 3D:
+
+| Physical Quantity | 2D Engines (`Box2D` / `Rapier2D` / `bevy_newton`) | 3D Engines (`Jolt` / `PhysX 5` / `Rapier3D` / `Avian3D`) | Why 3D Upgrades It This Way |
+| :--- | :--- | :--- | :--- |
+| **Orientation** | 2D unit rotor `Rot { cos, sin }` (2 floats on unit circle $S^1$) | **3D unit quaternion** `Quat(x, y, z, w)` (4 floats on 4D unit sphere $S^3$) | 3D Euler angles (pitch/yaw/roll) suffer **Gimbal Lock** at $\pm 90^\circ$ pitch, losing a degree of freedom; $3\times 3$ matrices take 9 floats and drift; unit quaternions take 4 floats, never gimbal-lock, and renormalize cheaply. |
+| **Angular Velocity** | Scalar `AngVel(f32)` (spin rate $\omega$ around $Z$) | **3D vector** `AngVel(Vec3)` ($\boldsymbol{\omega} = (\omega_x, \omega_y, \omega_z)$) | Vector direction defines the instantaneous 3D spin axis; vector length $\|\boldsymbol{\omega}\|$ gives spin speed in $\text{rad/s}$. |
+| **Moment of Inertia** | Scalar `MomentOfInertia(f32)` (one constant $I$) | **$3\times 3$ symmetric matrix (Inertia Tensor $\mathbf{I}$)** rotated each step via $\mathbf{I}_w^{-1} = \mathbf{R}\mathbf{I}_{\text{local}}^{-1}\mathbf{R}^T$ | Spin a long pencil like a drill bit along its length (tiny resistance) vs. tumbling it end-over-end like a baton (huge resistance)! 3D inertia depends on *which* axis you spin around and rotates with the body in world space. |
+| **Generalized Inverse Mass** | $w_i + \dfrac{(\mathbf{r}_i \times \mathbf{n})^2}{I_i}$ | $w_i + (\mathbf{r}_i \times \mathbf{n})^T \mathbf{I}_{w,i}^{-1} (\mathbf{r}_i \times \mathbf{n})$ | Same physics: sandwich the 3D torque vector $\mathbf{r}_i \times \mathbf{n}$ around the world inverse inertia tensor $\mathbf{I}_{w,i}^{-1}$. |
+
+```admonish tip title="3D's Surprising Physics Bonus: Gyroscopic Torque & the Tennis-Racket Flip"
+In 2D, a torque-free rigid body spins at a constant rate $\omega$ forever. Toss a tennis racket (or your smartphone, carefully!) into the air spinning around its intermediate-length axis, however, and you will watch it **spontaneously flip $180^\circ$ mid-flight with zero external torque**—the famous **Dzhanibekov / Tennis-Racket Effect**!
+
+In 3D, Euler's rotational equations pick up a nonlinear **gyroscopic torque** term $\boldsymbol{\omega} \times (\mathbf{I}\boldsymbol{\omega})$. In 2D, both $\boldsymbol{\omega}$ and $\mathbf{I}\boldsymbol{\omega}$ point strictly along $Z$, so their cross product vanishes identically; in 3D, unequal principal inertias tilt angular momentum $\mathbf{I}\boldsymbol{\omega}$ away from $\boldsymbol{\omega}$. Older game engines dropped that term to save math, making thrown footballs and spinning wheels feel weirdly lifeless; modern engines (**`Jolt Physics`, `PhysX 5`, Erin Catto's implicit gyroscopic solver, and `Avian3D`**) solve the gyroscopic step implicitly so boomerangs, wheels, and spacecraft precess naturally without blowing up numerically.
 ```
 
 ---

@@ -8,15 +8,98 @@ Drop twenty rigid balls onto a flat floor at 60 frames per second and ask them t
 
 The Rust ecosystem already has capable 2D physics engines such as `rapier2d` and `avian2d`. For many games, adding a dependency and attaching two components is the right call. Yet the moment your gameplay leans heavily on custom physics—rock-solid block towers, calibrated spring joints, zero-creep static friction on ramps, or tight coupling between rigid bodies, ropes, and soft bodies—treating the solver as an opaque black box gets painful fast. Without knowing what happens inside a solver substep, tuning mass ratios, solver iterations, and stiffness feels like turning unlabeled dials in the dark.
 
-This book takes a direct route: **we will build `bevy_newton`, a complete, readable 2D Extended Position-Based Dynamics (XPBD) rigid-body physics engine in pure safe Rust on top of Bevy `0.20`.**
+This book has a dual mission: **first, assuming zero prior physics-engine background, we will demystify how real-world game physics engines—from `Box2D`, `Rapier`, and `Bullet` to `Jolt Physics`, `PhysX 5`, and `Avian`—actually work under the hood and why they make different engineering trade-offs; second, we will build `bevy_newton`, a complete ~1,500-line 2D Extended Position-Based Dynamics (XPBD) rigid-body engine in pure safe Rust on Bevy `0.20`, using it as our hands-on physics laboratory.**
 
-Our curriculum draws inspiration from Johan Helsing's classic 2022 blog series *Making a physics engine with Bevy*—the series that sparked `bevy_xpbd` and eventually evolved into the community flagship **Avian** physics engine. Four years is an eternity in Bevy's lifecycle: schedules, component requirements, safe multi-entity queries, and 2D mesh rendering have all changed from the ground up. We keep Johan's step-by-step physical intuition while rebuilding the entire architecture cleanly for **Bevy `0.20` (Rust 2024 Edition)**, expanding it with complete box-box SAT clipping, compliant distance joints, and a native Gizmo/snapshot debugger. The entire core crate fits in roughly 1,500 lines of code with zero `unsafe` blocks, small enough to hold every dot product and impulse projection in your head.
+Our practical build started from the spirit of Johan Helsing's classic 2022 blog series *Making a physics engine with Bevy*—the series that sparked `bevy_xpbd` and eventually grew into **Avian**. In the years since, both Bevy's ECS architecture and industry physics solvers (such as substepped solvers in `PhysX 5` and `Box2D v3`) have evolved substantially. While every line of Rust we write compiles and runs inside `bevy_newton` on **Bevy `0.20` (Rust 2024 Edition)**, we will never treat `bevy_newton` as an isolated island: at every stage, we will compare our choices directly against how mainstream commercial engines solve the exact same physical problem.
 
 ---
 
-## Three Generations of Real-Time Game Physics
+## Opening the Black Box: What Happens Inside Any Physics Engine Every 16.67 ms?
 
-Before writing a single component, we need to understand why position-based solvers work so well—and why the most obvious force-based approach blows up at standard game framerates.
+If you have only ever used a physics engine from the outside—attaching a `RigidBody` and `BoxCollider` in Unity, Unreal, Godot, or `Rapier` and clicking Play—a physics engine can feel like dark magic.
+
+Strip away the API wrapper on *any* rigid-body physics engine—whether it is **`Box2D`** (behind *Angry Birds* and *Hollow Knight*), **`Jolt Physics`** (behind *Horizon Forbidden West*), **NVIDIA `PhysX`**, **`Bullet`**, **`Rapier`**, **`Avian`**, or our own **`bevy_newton`**—and every single one executes the **exact same four-stage assembly line** sixty times per second (once every $16.67\,\text{ms}$):
+
+1. **World State & Numerical Integrator**
+   First, the engine stores plain numbers describing every object: where it sits (position $\mathbf{x}$), which way it faces (orientation $\theta$), how fast it moves and spins (linear velocity $\mathbf{v}$, angular velocity $\omega$), and how strongly it resists acceleration (mass $m$ and moment of inertia $I$). At the start of each tick, the **integrator** applies external forces like gravity or rocket thrust and steps time forward by $\Delta t$ as if the world were completely empty, producing a tentative new pose for every body.
+2. **Collision Detection: Broadphase + Narrowphase**
+   Stepping forward blindly causes colliding objects to overlap geometrically. With $1{,}000$ crates in a level, testing all $\frac{1000 \times 999}{2} = 499{,}500$ pairs with exact polygon math would bring any CPU to its knees. Every engine therefore splits collision detection into a two-stage funnel:
+   - **Broadphase**: wrap each object in a cheap, slightly padded **AABB** (*Axis-Aligned Bounding Box*—a rectangle whose edges stay parallel to the world $X$ and $Y$ axes). Fast interval checks or spatial trees discard $99\%$ of distant pairs instantly, emitting a short list of nearby candidate pairs.
+   - **Narrowphase**: run exact geometric math (circle-circle, circle-box, convex polygon tests) only on those surviving pairs to answer three questions: *where* did they touch (contact point), *which unit direction* separates them shortest (contact normal $\mathbf{n}$), and *how far* did they overlap (penetration depth $d$)?
+3. **Constraint & Contact Solver**
+   This is the engine's beating heart—and where major engines diverge in philosophy. Armed with hundreds of active contacts plus joints (hinges, ropes, vehicle suspensions), the **solver** computes impulses or positional shifts so solid bodies stop tunneling through floors, billiard balls bounce, crates stack into towers, and friction holds blocks still on ramps.
+4. **Scene Queries & Render Synchronization**
+   A physics engine never draws a single pixel itself. Once the tick settles, it copies updated positions and rotations out to the renderer's `Transform` components so meshes appear in the right place on screen, and answers gameplay queries such as raycasts (*"what did the sniper shot hit first?"*) or shape casts.
+
+Keep those four stages in mind: whether an engine is 1,500 lines of Rust or 300,000 lines of SIMD C++, every file in its repository lives inside one of those four boxes. Let's start at Box 1 with a question almost every newcomer asks.
+
+---
+
+## Foundation 1: Why Can't Computers Just Use High-School Calculus Formulas? (Numerical Integration)
+
+In high-school physics, a falling ball follows a neat closed-form equation: $y(t) = y_0 + v_0 t + \frac{1}{2} g t^2$. Programmers new to simulation naturally ask: **why don't games just plug the current clock time $t = 3.5\,\text{s}$ into that formula instead of summing tiny steps every frame?**
+
+Because closed-form formulas only exist when forces stay constant and nothing interrupts the flight. In a live game, forces change unpredictably every millisecond: at $t = 1.02\,\text{s}$ the player fires a jetpack, at $t = 1.15\,\text{s}$ wind gusts sideways, at $t = 1.18\,\text{s}$ a stretched bungee cord pulls back while the character grazes a wall. When acceleration $\mathbf{a}(t) = \mathbf{F}(t) / m$ depends dynamically on player input and collisions, no closed-form formula exists.
+
+A computer has only one way forward: slice continuous time into tiny discrete steps $\Delta t$ (such as $\frac{1}{60}\,\text{s}$), assume acceleration is roughly constant across that tiny slice, and march state forward step by step:
+
+$$
+\frac{d\mathbf{x}}{dt} = \mathbf{v}, \qquad \frac{d\mathbf{v}}{dt} = \mathbf{a}(\mathbf{x}, \mathbf{v}, t)
+$$
+
+That marching rule is a **Numerical Integrator**. Changing the order of two lines inside an integrator is the difference between a rock-steady orbit and a game that explodes inside three seconds. Picture a ball swinging on a spring or orbiting in a circle, and compare the five integrators you will meet across physics engine literature:
+
+### 1. Explicit (Forward) Euler — The Runaway Energy Printer
+
+The textbook calculus definition updates both position and velocity using **old start-of-step values**:
+
+$$
+\mathbf{x}_{n+1} = \mathbf{x}_n + \mathbf{v}_n \Delta t, \qquad \mathbf{v}_{n+1} = \mathbf{v}_n + \mathbf{a}(\mathbf{x}_n) \Delta t
+$$
+
+On a circular orbit, stepping straight along the old tangent $\mathbf{v}_n$ always lands slightly **outside** the circle! Next frame the radius is slightly larger, then larger again—tracing an outward spiral that pumps phantom energy into every spring and pendulum until the simulation detonates. **Production physics engines never use Explicit Euler.**
+
+### 2. Implicit (Backward) Euler — Unconditionally Stable, Heavy, and Damped
+
+What if we evaluate velocity and acceleration at the **unknown end-of-step state** $\mathbf{x}_{n+1}$ instead?
+
+$$
+\mathbf{v}_{n+1} = \mathbf{v}_n + \mathbf{a}(\mathbf{x}_{n+1}) \Delta t, \qquad \mathbf{x}_{n+1} = \mathbf{x}_n + \mathbf{v}_{n+1} \Delta t
+$$
+
+Implicit Euler never explodes, no matter how large $\Delta t$ or how stiff the spring! Its geometric bias points **inward**, spiraling slightly inside the orbit and bleeding off energy as artificial numerical damping. The catch is computational cost: because $\mathbf{x}_{n+1}$ sits on both sides of the equation, advancing coupled bodies requires assembling and solving large nonlinear matrix systems every tick—standard in offline film cloth and finite-element (FEM) solvers, far too expensive for 60 FPS rigid-body games.
+
+### 3. Symplectic (Semi-Implicit) Euler — The Rigid-Body Workhorse
+
+Look closely at the next two equations—they differ from catastrophic Explicit Euler by **swapping the order of two lines**:
+
+$$
+\mathbf{v}_{n+1} = \mathbf{v}_n + \mathbf{a}(\mathbf{x}_n) \Delta t, \qquad \mathbf{x}_{n+1} = \mathbf{x}_n + \mathbf{v}_{n+1} \Delta t
+$$
+
+Compute the **new velocity $\mathbf{v}_{n+1}$ first**, then immediately use that fresh velocity to advance position $\mathbf{x}_{n+1}$!
+
+That single one-line swap makes the integrator **symplectic** (area-preserving in phase space). Instead of spiraling outward to infinity or collapsing inward to zero, an orbiting ball stays bounded on a closed ellipse whose total energy oscillates gently around the exact analytical value forever—at the exact same two-multiply cost as Explicit Euler! **`Box2D`, `Rapier`, `Bullet`, and `Jolt Physics` all use Symplectic Euler as their core integrator.**
+
+### 4. Verlet & PBD / XPBD Position-Difference Integration
+
+A close cousin of Symplectic Euler tracks **current position $\mathbf{x}_n$** and **previous position $\mathbf{x}_{n-1}$** instead of treating velocity as an independent authority. Modern XPBD (used in `bevy_newton`) predicts a tentative $\tilde{\mathbf{x}}_{n+1}$ using Symplectic Euler, projects constraints directly in position space to obtain $\mathbf{x}_{n+1}$, and derives $\mathbf{v}_{n+1} = (\mathbf{x}_{n+1} - \mathbf{x}_n) / \Delta t$. In free flight it is identical to Symplectic Euler; during stiff impacts it inherits the blowup-proof stability of implicit projection.
+
+### 5. Why Don't Game Physics Engines Use 4th-Order Runge-Kutta (RK4)?
+
+Anyone who has taken a college numerical methods class asks this sooner or later: **"Textbooks praise RK4 for $O(\Delta t^4)$ fourth-order accuracy—why do commercial game engines stick to first-order Symplectic Euler instead of RK4?"**
+
+Because RK4's fourth-order magic relies on sampling forces at **four trial midpoints** per step and blending them under the assumption that the force field $\mathbf{F}(\mathbf{x})$ is **smooth and four-times continuously differentiable** (like planetary gravity or smooth aerodynamics).
+
+Rigid-body collisions are the exact opposite of smooth: $0.0001\,\text{m}$ above a concrete floor, contact force is zero; $0.0001\,\text{m}$ below, a solid wall pushes back instantaneously. Across a discontinuous collision cliff, RK4's four mid-step samples average across nonsensically mismatched regimes, dropping accuracy right back to first order while costing **4× as many collision detections per tick**! In game physics, spending that exact same CPU budget on **4 small Symplectic Euler or XPBD substeps** beats 1 RK4 step decisively in both stability and contact accuracy.
+
+![Phase-Space Energy Comparison: Explicit Euler vs. Implicit Euler vs. Symplectic Euler & XPBD](images/svg/ch00-euler-energy-drift.svg)
+
+---
+
+## Three Generations of Contact Solvers & the Industry Engine Landscape
+
+With free-flight integration clear, let's tackle Stage 3: **when narrowphase reports that two solid objects overlap by $d$ meters, how do real engines resolve the collision?** Across thirty years of game development, three major solver paradigms emerged.
 
 ### 1. Force-Based Penalty Springs
 
@@ -68,39 +151,46 @@ At $16.67\,\text{ms}$ per frame, we are nearly twice past the stability boundary
 
 ![60 Hz Penalty-Spring Overshoot Blowup vs. XPBD Direct Position Projection](images/svg/ch00-penalty-spring-overshoot.svg)
 
-### 2. Impulse-Based Velocity Solvers (Box2D, Bullet, Rapier)
+### 2. Impulse-Based Velocity Solvers (`Box2D`, `Rapier`, `Bullet`, `Jolt Physics`)
 
-Classical rigid-body engines bypass contact force integration altogether. Instead of integrating $F = kd$ over $\Delta t$, an impulse solver treats collisions as instantaneous velocity jumps $\Delta \mathbf{v} = \frac{j}{m}\mathbf{n}$. Non-penetration constraints are differentiated into velocity space ($v_n \ge 0$ at contact points), and an iterative Projected Gauss-Seidel (PGS) loop adjusts velocities across all contacts before advancing positions.
+Since integrating stiff spring forces over a $16.67\,\text{ms}$ frame blows up, classical rigid-body engines skip contact forces entirely. Around 2005, **Erin Catto** popularized **Sequential Impulses (SI)** at GDC with **`Box2D`**, showing that applying instantaneous velocity jumps (**impulses**, $\Delta \mathbf{v} = \frac{j}{m}\mathbf{n}$) one contact pair at a time in a loop is mathematically equivalent to **Projected Gauss-Seidel (PGS)** matrix relaxation—without ever assembling giant matrices. That breakthrough became the backbone of **`Box2D`**, **`Bullet`**, **`Rapier`**, and **`Jolt Physics`**.
 
-Impulse solvers conquered 2D and 3D games for good reason: they don't explode on stiff contacts. Their weak spot is **positional drift**. Because constraints are enforced on *velocities* rather than *positions*, small numerical errors accumulate frame after frame, causing stacked boxes to slowly sink into one another. Fixing drift requires Baumgarte stabilization (which feeds positional error back into velocity and can inject phantom bounce) or split pseudo-velocity passes. Extending a rigid impulse solver to interact tightly with soft bodies, cloth, or compliant joints also multiplies Jacobian and solver complexity rapidly.
+In a velocity solver, "solid bodies must not overlap" is differentiated into a **velocity rule**: *"at every contact point, relative normal velocity must stop approaching ($v_n \ge 0$)."* The solver loops over all contacts ~8–10 times to adjust velocities, and only at the end advances positions via $\mathbf{x} \mathrel{+}= \mathbf{v} \Delta t$.
 
-### 3. Position-Based Dynamics (PBD) and XPBD
+Velocity solvers eliminated penalty-spring explosions and powered decades of shipped games. Their inherent Achilles' heel is **positional drift**. Picture a car whose front bumper has already clipped $2\,\text{cm}$ into a garage wall. If a traffic officer only enforces a **speed** rule—setting the car's forward velocity to $0\,\text{m/s}$—the car stops going deeper, **yet the bumper remains embedded $2\,\text{cm}$ inside the wall!** Frame after frame, tiny floating-point and iteration residuals pile up until stacked crates visibly sink into each other.
 
-Introduced by Matthias Müller and colleagues in 2006, **Position-Based Dynamics (PBD)** turns the classical pipeline upside down:
+To push embedded bumpers back out, velocity engines had to invent positional band-aids:
 
-- **Positions come first**: integrate external forces (like gravity) to predict a tentative position $\tilde{\mathbf{x}}$. If two bodies overlap by $0.02\,\text{m}$, skip forces and velocity impulses—**project their positions apart immediately in proportion to their inverse masses so the overlap vanishes on the spot.**
-- **Velocities are derived from moved positions**: once every positional constraint is satisfied, compute the new velocity directly from where the body actually moved during the step:
+- **Baumgarte Stabilization**: sneak a velocity bias $v_{\text{bias}} = \frac{\beta}{\Delta t} d$ (typically $\beta \approx 0.1\text{–}0.2$) proportional to current overlap $d$ into the target separation velocity so the velocity solver nudges overlapping bodies apart. Simple and fast—except that bias becomes real kinetic momentum, so tuning $\beta$ walks a tightrope between spongy sinking stacks ($\beta$ too low) and phantom jittery bounce ($\beta$ too high).
+- **Split Impulse / Pseudo-Velocities (`Bullet`, `PhysX`, `Rapier`)**: maintain a second "shadow velocity" vector purely for position pushout so overlap recovery does not pollute real momentum—effective, at the cost of doubling solver state and Jacobian bookkeeping.
+
+### 3. Position-Based Dynamics (PBD / XPBD) & Modern Industry Convergence (`TGS`)
+
+Introduced by Matthias Müller and colleagues in 2006, **Position-Based Dynamics (PBD)** flips the impulse paradigm upside down:
+
+- **Positions come first**: integrate gravity to predict a tentative position $\tilde{\mathbf{x}}$. If a bumper clips $2\,\text{cm}$ into a wall, don't compute a spring force and don't bias velocity—**move the positions apart immediately in proportion to inverse mass so the overlap hits zero right now.**
+- **Velocities follow from moved positions**: once every overlap and joint is projected onto legal geometry, derive the implicit velocity directly from the net displacement traveled during the step:
 
 $$
 \mathbf{v} = \frac{\mathbf{x}_{\text{solved}} - \mathbf{x}_{\text{prev}}}{\Delta t}
 $$
 
-Operating directly on positions wipes out positional drift by construction and prevents the overshoot instability of explicit penalty springs, giving the simulation implicit-like stability even under violent impacts.
+Projecting positions directly kills positional drift by construction and gives simulations implicit-grade stability, which is why PBD conquered particles, cloth, and deformable solids in **NVIDIA `PhysX`** and SideFX **Houdini Vellum**.
 
-Classic PBD originally suffered from two drawbacks: constraint stiffness depended awkwardly on iteration count and framerate (cranking iterations or FPS made springs stiffer), and pure position projection offered no clean way to model exact coefficients of restitution or kinetic friction.
+First-generation PBD had two real limitations: spring stiffness varied awkwardly with framerate and iteration count (a rope tuned at 60 FPS turned rigid at 144 FPS), and pure position shifts couldn't express exact elastic restitution or kinetic friction. Between 2016 and 2020, Miles Macklin and Matthias Müller solved both with **XPBD** and **substepped rigid-body dynamics**:
 
-Between 2016 and 2020, Miles Macklin and Matthias Müller solved both issues with **XPBD (Extended Position-Based Dynamics)** and **substepped rigid-body simulation**:
+1. **Physical Compliance $\alpha = 1 / k$**: introducing the timestep-scaled inverse stiffness $\tilde{\alpha} = \alpha / \Delta t^2$ unifies infinitely rigid contacts ($\alpha = 0$) and calibrated Hookean springs ($\alpha > 0$, in inverse $\text{N/m}$) in one equation whose stiffness stays invariant across framerates and substep counts.
+2. **Two-Pass Position + Velocity Solve**: `solve_positions` removes overlap and locks static friction; right after `update_velocities`, `solve_velocities` compares post-projection velocities against pre-impact `PreSolveVel` snapshots to apply momentum-conserving elastic bounce and dynamic Coulomb friction. Both Bevy's community flagship **`Avian`** (`avian2d` / `avian3d`) and our **`bevy_newton`** run this modern substepped XPBD architecture.
 
-1. **Physical Compliance $\alpha = 1 / k$**: by scaling inverse stiffness with $\tilde{\alpha} = \alpha / \Delta t^2$ inside the Lagrange multiplier update, infinitely rigid contacts ($\alpha = 0$) and physically calibrated Hookean springs ($\alpha > 0$) share one unified formula whose effective stiffness stays invariant across framerates and substep counts.
-2. **Two-Pass Position + Velocity Solve**: `solve_positions` eliminates geometric overlap, locks static friction contacts, and projects joints; immediately after `update_velocities`, a dedicated `solve_velocities` pass compares post-projection velocities against cached pre-solve velocities (`PreSolveVel`) to apply exact elastic restitution and dynamic Coulomb friction.
+Even better, look at where mainstream engines landed in the 2020s and you see **impulse solvers and XPBD converging toward the middle**: NVIDIA's **`PhysX 5`** and Erin Catto's ground-up 2024 rewrite **`Box2D v3`** (documented in his *Solver2D* benchmarks) transitioned from classic big-step PGS to **TGS (*Temporal Gauss-Seidel*)**—slicing each frame into smaller substeps and relaxing soft constraints progressively across substeps rather than hammering one $\frac{1}{60}\,\text{s}$ step ten times. Master the substepped XPBD solver we build in this book, and the internals of `Avian`, `Box2D v3`, and `PhysX 5` will all feel immediately familiar.
 
-| Dimension | Penalty Springs | Impulse Solvers (Box2D / Rapier) | XPBD (`bevy_newton`) |
+| Dimension | Penalty Springs | Sequential Impulses (`Box2D v2` / `Rapier` / `Jolt`) | Substepped XPBD (`Avian` / `bevy_newton`) |
 | :--- | :--- | :--- | :--- |
-| **Primary State** | Forces $\mathbf{F} \to$ accelerations $\mathbf{a}$ | Velocities $\mathbf{v}$ & impulses $j$ | Positions $\mathbf{x}$, orientations $\theta$ & multipliers $\lambda$ |
-| **Overlap Removal** | Pushed back next frame by spring force | Baumgarte velocity bias or split impulse | Projected directly out of overlap this step |
+| **Primary State** | Forces $\mathbf{F} \to$ accelerations $\mathbf{a}$ | Velocities $\mathbf{v}$ & accumulated impulses $j$ | Positions $\mathbf{x}$, orientations $\theta$ & multipliers $\lambda$ |
+| **Overlap Removal** | Pushed back next frame by spring force | Baumgarte velocity bias or Split Impulse pass | Projected directly out of overlap this step |
 | **Large-Step Stability** | Poor (high stiffness overshoots & explodes) | Good (aggressive Baumgarte can add jitter) | Excellent (implicit velocity derivation damps blowups) |
-| **Physical Stiffness** | Direct Hooke constant $k$ | Soft constraints need CFM/ERP conversion | Compliance $\alpha = 1/k$, timestep-independent |
-| **Implementation Complexity** | Tiny, but unusable for stiff solids | Heavy (Jacobians, warm-starting, split impulses) | Direct (geometric projection + momentum reflection) |
+| **Physical Stiffness** | Direct Hooke constant $k$ | Soft constraints tuned via frequency $\text{Hz}$ & damping | Compliance $\alpha = 1/k$ ($\tilde{\alpha} = \alpha / h^2$), timestep-independent |
+| **Implementation Complexity** | Tiny, but unusable for stiff solids | Heavy (Jacobians, warm-start caches, split impulses) | Direct (geometric projection + momentum reflection) |
 
 ```admonish note title="The Two Foundational XPBD Papers"
 If you want to read the academic papers alongside our Rust implementation, two readable papers cover almost everything we build in this book:

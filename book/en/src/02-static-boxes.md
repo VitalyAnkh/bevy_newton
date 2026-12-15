@@ -101,6 +101,52 @@ pub struct StaticBody;
 
 ---
 
+## The Three Universal Body Archetypes & the Collider Shape Zoo
+
+Now that we have defined `StaticBody` via inverse mass $w = 0$, let's zoom out and demystify two universal menus you see in every commercial game engine.
+
+### 1. Under the Hood of `Dynamic`, `Static`, and `Kinematic` Bodies
+
+Open the rigid-body inspector in Unity, Unreal, Godot, `Box2D`, `Rapier`, or `Jolt Physics` and the very first dropdown always offers the same three radio buttons: **Dynamic**, **Static**, and **Kinematic**. Many developers memorize when to click each button without realizing that inside the solver, **all three archetypes drop out of one unified inverse-mass and velocity table**:
+
+| Archetype | Inverse Mass $w = 1/m$ | Velocity $\mathbf{v}$ Source | Everyday Examples | Engine-Level Optimizations |
+| :--- | :--- | :--- | :--- | :--- |
+| **Dynamic** | $w > 0$ (finite mass) | Integrated from forces & deflected by contacts | Marbles, crates, ragdolls, debris | Grouped into sleeping islands once kinetic energy settles |
+| **Static** | $w = 0$ (infinite mass) | Permanently $\mathbf{0}$, never integrated | Floors, walls, level terrain | Stored in a separate static BVH tree that never rebuilds per tick |
+| **Kinematic** | $w = 0$ (infinite mass) | Driven directly by animation or gameplay script $\mathbf{v}_{\text{kin}}(t)$ | Moving elevators, train platforms, rotating doors | One-way "unstoppable mover": pushes dynamic bodies, never pushed back |
+
+Look closely at the third row—**Kinematic Bodies**. Picture a rising elevator platform moving upward at a scripted $+2.0\,\text{m/s}$ when a $500\,\text{kg}$ iron crate drops onto it. You want the elevator to lift the crate cleanly at $+2.0\,\text{m/s}$ without sagging a single millimeter or drifting off its animated rail.
+
+How do commercial engines pull that off without writing a separate elevator solver? **Give the elevator inverse mass $w_{\text{elevator}} = 0$ (immovable to contact impulses, exempt from gravity), while letting gameplay code set a nonzero velocity $\mathbf{v}_{\text{kin}} = (0, +2.0)$ and advance $\mathbf{p} \mathrel{+}= \mathbf{v}_{\text{kin}} h$!** Plug $w_b = 0$ and $\mathbf{v}_b = \mathbf{v}_{\text{kin}}$ into our Chapter 01 formulas: the elevator's own position and velocity shifts stay identically `0.0`, while relative contact velocity $\mathbf{v}_{\text{rel}} = \mathbf{v}_{\text{crate}} - \mathbf{v}_{\text{elevator}}$ automatically transfers the full $+2.0\,\text{m/s}$ upward lift to the crate! One inverse-mass equation powers all three body types across the entire industry.
+
+### 2. The Collider Shape Zoo & the Famous Tile-Seam "Ghost Collision" Bug
+
+Alongside those three body types, production engines (`Box2D`, `Rapier`'s geometry kernel `Parry`, `Jolt`, and `PhysX`) provide a standard **Collider Shape Zoo**, ordered from cheapest to heaviest:
+
+1. **Sphere / Circle**: center + radius. Orientation-invariant and tested with a single squared-distance comparison—the fastest collider in existence.
+2. **Capsule**: a line segment inflated by radius $r$ (a rectangle capped by two semicircles in 2D; a cylinder capped by two hemispheres in 3D). Almost as fast as a circle (point-to-segment distance $< r$) and completely free of sharp corners.
+3. **Box (AABB / OBB)**: center + half-extents (+ orientation). Built for crates, bricks, walls, and beams.
+4. **Convex Polygon / Convex Hull**: any dent-free closed polygon (typically capped at `8–64` vertices) for boulders, wedges, and vehicle hulls.
+5. **Heightfield & Triangle Mesh / Polyline Chain**: thousands of connected triangles or segments forming static terrain. Almost every engine forbids attaching zero-thickness hollow raw `TriMesh`es to `Dynamic` bodies—once a thin skin tunnels past a vertex, there is no well-defined interior volume to tell which way pushes "out"!
+6. **Signed Distance Fields (SDF)**: a grid or analytic function returning signed distance $d(\mathbf{x})$ to the nearest surface (positive outside, negative inside, with gradient $\nabla d$ pointing directly along the pushout normal). In fact, the Circle-vs-Box math we derive in the very next section is literally evaluating the **exact 2D Signed Distance Field of a rectangle**!
+
+Knowing those shapes explains one of game development's most notorious rites of passage—**the Tile-Seam Internal-Edge "Ghost Collision" Bug**:
+
+Suppose you build a completely flat hallway floor in a 2D platformer out of ten side-by-side `1m × 1m` `StaticBox` tiles whose top faces all sit at the exact same height $y = 1.0000\,\text{m}$, and slide a rectangular player `BoxCollider` horizontally across them under gravity. The floor is mathematically flat—so the box should glide straight across, right?
+
+Run it, and every few tiles **your sliding box violently trips, pops into the air, or dead-stops against an invisible wall right on a flat seam!**
+
+Zoom in $10{,}000\times$ on a single substep to see the culprit: during `integrate`, gravity pulls the sliding player box down by a microscopic $0.2\,\text{mm}$ ($y = 0.9998\,\text{m}$) at the exact tick its bottom-right corner crosses $0.05\,\text{mm}$ past the seam into Tile $k+1$. Whenever the solver visits Tile $k+1$ *before* Tile $k$ lifts the player back up, narrowphase compares the player's bottom-right corner against Tile $k+1$'s top-left corner: vertical overlap is $0.2\,\text{mm}$, horizontal overlap is $0.05\,\text{mm}$. Minimum-penetration resolution sees $0.05 < 0.2$ and fires a **horizontal `-X` wall normal** straight into the player's shins!
+
+Commercial games and engines defeat internal-edge ghost collisions in two ways:
+
+- **Use a `Capsule` (or rounded-bottom collider) for character controllers**: even across raw tile seams, a rounded capsule bottom meets Tile $k+1$'s corner from above, so radial corner clamping $(\mathbf{c} - \mathbf{q}) / \|\mathbf{c} - \mathbf{q}\|$ points almost straight up (`+Y`) instead of slamming horizontally into `-X`—gliding effortlessly over seams!
+- **Weld internal edges inside the engine**: **`Box2D`** introduced `b2ChainShape` with *ghost vertices* (`prevVertex`, `nextVertex`) that suppress normals pointing into neighboring floor segments; **`Jolt Physics`** runs `EnhancedInternalEdgeRemoval`; and **`PhysX`** plus **`Rapier` (`Parry`'s `TriMeshFlags::FIX_INTERNAL_EDGES`)** precompute active-edge masks during mesh cooking. When laying out flat floors in `bevy_newton`, prefer a single merged `StaticBox` slab over dozens of abutting micro-tiles!
+
+![Dynamic, Static & Kinematic Body Archetypes and the Tile-Seam Ghost Collision Problem](images/svg/ch02-body-types-and-capsule-seams.svg)
+
+---
+
 ## Circle vs. Box Geometry: Exterior Clamping & Interior Escape
 
 Now let's derive narrowphase collision detection between Circle $A$ (center $\mathbf{p}_{\text{circle}}$, radius $r$) and Box $B$ (center $\mathbf{p}_{\text{box}}$, half-extents $\mathbf{h} = (h_x, h_y) = \frac{1}{2}\text{size}$).
@@ -329,6 +375,23 @@ $$
    **Check**: at $y = 1.50\,\text{m}$ with radius $0.50\,\text{m}$, the marble's bottom rim rests flush on the platform's top surface at $y = 1.00\,\text{m}$.
 
 ![Coordinate-Grid Walkthrough of Case A (3:4:5 Corner Clamp) and Case B (Interior Shallowest-Face Escape)](images/svg/ch02-worked-corner-and-inside-rescue.svg)
+
+---
+
+## When Interior Rescue Isn't Enough: "Bullet Through Paper" & Continuous Collision Detection (CCD)
+
+Case B's interior shallowest-face escape rescues any fast marble whose center lands *inside* a platform at the end of a step—provided the marble and platform still overlap when that end-of-step snapshot is taken.
+
+What if a projectile moves ten times faster? Picture a $0.02\,\text{m}$ rifle bullet flying at $300\,\text{m/s}$ toward a $0.20\,\text{m}$-thick wooden door. At 60 Hz, the bullet advances $300 \times \frac{1}{60} = 5.0\,\text{m}$ in a single tick! On Frame $k$ it sits $2.0\,\text{m}$ in front of the door; on Frame $k+1$ it materializes $2.8\,\text{m}$ *behind* the door—**at neither discrete snapshot did the bullet ever touch the door!** Game physics programmers call this the **"Bullet Through Paper" Discrete Tunneling Problem**.
+
+Real-world physics engines fight tunneling with three escalating lines of defense:
+
+1. **Sensible Collider Thickness + Substepping (`bevy_newton`, `Avian`, `PhysX 5 TGS`)**
+   Your best bang-for-buck first line of defense. Slicing a 60 Hz frame into $N = 12$ substeps ($h = \frac{1}{720}\,\text{s}$) shrinks per-step travel by $12\times$. Against our Marble Pour shelves ($0.45\,\text{m}$ thick) and $0.22\,\text{m}$-radius marbles ($0.45 + 0.44 = 0.89\,\text{m}$ combined span), a marble would have to exceed $0.89 \times 720 \approx 640\,\text{m/s}$—nearly Mach 2!—to skip completely across a shelf in one substep. For 99% of rigid bodies, substepping eliminates tunneling outright.
+2. **Speculative Contacts (`Box2D v3`, `PhysX`, Unity)**
+   *Before* integrating movement, expand each body's broadphase AABB along its velocity vector, find upcoming walls along the path, and pre-generate a "preventive contact constraint" carrying a positive separation gap ($C > 0$). Even though the shapes haven't touched yet, the solver computes just enough braking impulse to stop the body flush at the wall surface without rewinding time. Speculative contacts parallelize cleanly, with one minor caveat: a fast diagonal ball skimming past a ledge corner can occasionally suffer a "phantom deflection" off the inflated corner envelope.
+3. **Swept Time-of-Impact (TOI) CCD (`Rapier`, `Jolt`, `Bullet`, `Box2D` bullets)**
+   For genuine Mach-speed projectiles against paper-thin walls, the engine extrudes the moving shape from $\mathbf{p}_0$ to $\mathbf{p}_1$ into a continuous **swept volume** (a moving circle sweeps out a capsule!) and runs **Conservative Advancement** or shape-casting to solve for the exact fractional **Time of Impact (TOI)** $t^* \in [0, 1]$ when the two surfaces first kiss, advances to $t^*$, resolves the bounce, and finishes the remaining $1 - t^*$. Exact and bulletproof—yet expensive enough that commercial engines enable swept CCD selectively via an opt-in `ccd_enabled` / `bullet` flag on fast projectiles. We will revisit swept CCD alongside broadphase trees in Chapter 08.
 
 ---
 

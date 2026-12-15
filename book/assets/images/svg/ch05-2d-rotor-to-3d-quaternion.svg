@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <pattern id="grid-rq" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ebe6dc" stroke-width="1"/>
+    </pattern>
+    <marker id="rq-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7"/>
+    </marker>
+    <marker id="rq-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#6d28d9"/>
+    </marker>
+    <marker id="rq-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669"/>
+    </marker>
+    <marker id="rq-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309"/>
+    </marker>
+  </defs>
+
+  <!-- Warm Textbook Ivory Outer Card -->
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7"/>
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5"/>
+
+  <!-- Main Title -->
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+    From 2D Unit Rotor Rot(cos θ, sin θ) to 3D Unit Quaternion q = (x, y, z, w) &amp; Inertia Tensor
+  </text>
+
+  <!-- ==================== LEFT PANEL: 2D UNIT ROTOR ==================== -->
+  <rect x="24" y="56" width="424" height="458" rx="12" fill="#ffffff" stroke="#0284c7" stroke-width="1.5"/>
+  <rect x="26" y="92" width="420" height="232" rx="10" fill="url(#grid-rq)"/>
+  <rect x="24" y="56" width="424" height="34" rx="12" fill="#e0f2fe"/>
+  <text x="236" y="78" text-anchor="middle" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    2D Physics (3 Total DoF:  x, y + 1 Angle θ)
+  </text>
+
+  <!-- Unit Circle S^1 centered at (166, 206), r = 82 -->
+  <line x1="64" y1="206" x2="274" y2="206" stroke="#94a3b8" stroke-width="1.5"/>
+  <line x1="166" y1="302" x2="166" y2="108" stroke="#94a3b8" stroke-width="1.5"/>
+  <circle cx="166" cy="206" r="82" fill="#0284c7" fill-opacity="0.06" stroke="#475569" stroke-width="1.8" stroke-dasharray="5 3"/>
+
+  <!-- Rotor vector at θ = 36 deg: (166 + 66.3, 206 - 48.2) = (232, 158) -->
+  <line x1="166" y1="206" x2="229" y2="160" stroke="#0284c7" stroke-width="2.8" marker-end="url(#rq-blue)"/>
+  <line x1="232" y1="158" x2="232" y2="206" stroke="#059669" stroke-width="1.6" stroke-dasharray="3 2"/>
+  <path d="M 206 206 A 40 40 0 0 0 198 182" fill="none" stroke="#b45309" stroke-width="2"/>
+  <text x="210" y="196" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">θ</text>
+  <text x="198" y="222" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">cos θ</text>
+  <text x="236" y="150" text-anchor="start" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">sin θ</text>
+
+  <!-- Engine Struct Badge on Right of Circle -->
+  <rect x="284" y="124" width="150" height="106" rx="8" fill="#f5f2eb" stroke="#0284c7" stroke-width="1.3"/>
+  <text x="359" y="146" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">2 Floats (|R|=1)</text>
+  <text x="359" y="170" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">bevy_newton::Rot</text>
+  <text x="359" y="190" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">Box2D :: b2Rot</text>
+  <text x="359" y="210" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">Rapier2D Complex</text>
+
+  <!-- 2D Rotational Dynamics Card -->
+  <rect x="40" y="330" width="392" height="168" rx="9" fill="#f5f2eb" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="56" y="354" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    2D Rotational State &amp; Scalar Inertia:
+  </text>
+  <text x="56" y="380" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    • Angular Vel :  ω ∈ ℝ  (1 scalar around Z)
+  </text>
+  <text x="56" y="404" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    • Inertia     :  I ∈ ℝ  (constant scalar!)
+  </text>
+  <text x="56" y="428" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    • Impulse     :  Δθ = (r_x·P_y - r_y·P_x) / I
+  </text>
+  <text x="56" y="456" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    All rotations commute in 2D (θ₁ + θ₂ = θ₂ + θ₁),
+  </text>
+  <text x="56" y="474" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    and I never changes as the rigid body spins!
+  </text>
+
+  <!-- ==================== CENTER BRIDGE ARROW ==================== -->
+  <line x1="454" y1="268" x2="502" y2="268" stroke="#059669" stroke-width="3" marker-end="url(#rq-emerald)"/>
+  <text x="480" y="254" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">2D→3D</text>
+
+  <!-- ==================== RIGHT PANEL: 3D QUATERNION & TENSOR ==================== -->
+  <rect x="512" y="56" width="424" height="458" rx="12" fill="#ffffff" stroke="#6d28d9" stroke-width="1.5"/>
+  <rect x="514" y="92" width="420" height="232" rx="10" fill="url(#grid-rq)"/>
+  <rect x="512" y="56" width="424" height="34" rx="12" fill="#ede9fe"/>
+  <text x="724" y="78" text-anchor="middle" fill="#5b21b6" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    3D Physics (6 Total DoF:  x, y, z + 3D Spin)
+  </text>
+
+  <!-- 3D Sphere S^3 Projection centered at (646, 208), r = 80 -->
+  <circle cx="646" cy="208" r="80" fill="#7c3aed" fill-opacity="0.06" stroke="#475569" stroke-width="1.8"/>
+  <ellipse cx="646" cy="208" rx="80" ry="26" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-dasharray="4 3"/>
+  <!-- 3D rotation axis u = (ux, uy, uz) angled up-right -->
+  <line x1="606" y1="268" x2="692" y2="132" stroke="#6d28d9" stroke-width="2.6" marker-end="url(#rq-violet)"/>
+  <text x="700" y="132" text-anchor="start" fill="#5b21b6" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">Axis u (|u|=1)</text>
+  <!-- Spin ribbon around axis u -->
+  <path d="M 632 166 C 658 156, 682 174, 668 196" fill="none" stroke="#b45309" stroke-width="2.2" marker-end="url(#rq-amber)"/>
+  <text x="684" y="204" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">θ/2</text>
+
+  <!-- 3D Quaternion Struct Badge -->
+  <rect x="760" y="142" width="162" height="132" rx="8" fill="#f5f2eb" stroke="#6d28d9" stroke-width="1.3"/>
+  <text x="841" y="164" text-anchor="middle" fill="#5b21b6" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">4 Floats (|q|=1)</text>
+  <text x="841" y="186" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">xyz = u·sin(θ/2)</text>
+  <text x="841" y="206" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">w   = cos(θ/2)</text>
+  <text x="841" y="232" text-anchor="middle" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5" font-weight="700">Zero Gimbal Lock!</text>
+  <text x="841" y="254" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">Jolt, PhysX, Avian3D</text>
+
+  <!-- 3D Rotational Dynamics Card -->
+  <rect x="528" y="330" width="392" height="168" rx="9" fill="#f5f2eb" stroke="#cbd5e1" stroke-width="1.3"/>
+  <text x="544" y="354" fill="#5b21b6" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    3D Inertia Tensor &amp; Gyroscopic Coupling:
+  </text>
+  <text x="544" y="380" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.2">
+    • Angular Vel :  ω = (ω_x, ω_y, ω_z) ∈ ℝ³
+  </text>
+  <text x="544" y="404" fill="#5b21b6" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.2" font-weight="700">
+    • 3×3 Tensor  :  I_world⁻¹ = R · I_local⁻¹ · Rᵀ
+  </text>
+  <text x="544" y="428" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.2" font-weight="700">
+    • Euler Eq.   :  I·ω̇ + ω × (I·ω) = r × F
+  </text>
+  <text x="544" y="456" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    3D rotations do NOT commute, and ω × (I·ω) creates
+  </text>
+  <text x="544" y="474" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    gyroscopic precession &amp; mid-air tennis-racket flips!
+  </text>
+</svg>

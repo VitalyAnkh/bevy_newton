@@ -10,7 +10,26 @@ What appears on screen looks nothing like solid wood or steel. The bottom bodies
 
 Vertical stacking is where toy physics engines go to die. When a single ball hits the floor, one constraint owns the body's position uncontested. When ten bodies rest in a vertical chain, ten contact constraints tug on shared bodies simultaneously, exposing two fundamental weaknesses of a single-step 60 Hz solver.
 
-In this chapter we dissect the exact math behind that collapse, implement XPBD's secret weapon—**substepping**—amortize the $O(M^2)$ pair-finding cost with a velocity-padded broadphase, and structure the solver cleanly in Bevy `0.20` around a dedicated `PhysicsSubstepSchedule`.
+In this chapter we start from zero prior engine background and explain why a stack of ten crates forms a **coupled complementarity puzzle**, then dissect the two failure modes that sink a single-step 60 Hz solver. Next we tour how mainstream physics engines (`MuJoCo`, `Box2D v2/v3`, `Rapier`, `Jolt`, `PhysX 5`, and `Avian`) tackle stacking in production, implement XPBD's **substepping** architecture with a velocity-padded broadphase, and wire it cleanly in Bevy `0.20` around `PhysicsSubstepSchedule`.
+
+---
+
+## Why Stacking Is a Coupled Global Puzzle (Complementarity Without Jargon)
+
+Even if you have never written a physics engine before, everyday intuition already tells you why a stack is fundamentally different from two billiard balls colliding in open space.
+
+Picture ten heavy encyclopedias stacked on a soft tablecloth. Suppose Book 1 at the bottom has pressed $2\,\text{mm}$ into the cloth. If you slide a thin wooden shim underneath Book 1 to lift it up by $2\,\text{mm}$, you cannot move Book 1 in isolation—lifting Book 1 drives it straight into Book 2, lifting Book 2 drives it into Book 3, and so on all the way to Book 10. Every contact shares a body with the contacts above and below it, turning ten local touch points into **one coupled global puzzle**.
+
+Better yet, rigid-body contacts aren't even ordinary linear equations ($A\mathbf{x} = \mathbf{b}$)—they act like **one-way mechanical switches**:
+1. **No overlap (geometric inequality)**: the gap $C$ between two neighbors must remain non-negative ($C \ge 0$);
+2. **Push only, never pull (force inequality)**: dry wood and stone aren't coated in superglue—normal support impulses $\lambda$ can push bodies apart ($\lambda \ge 0$) but must never suck separating bodies back together;
+3. **Either-or switching (complementarity)**: either two books touch ($C = 0$) and exert a non-negative push ($\lambda \ge 0$), *or* a gap opens between them ($C > 0$) and the contact push drops strictly to zero ($\lambda = 0$). Their product always vanishes: $C \cdot \lambda = 0$.
+
+Whenever you encounter the intimidating academic phrase **Mixed Linear Complementarity Problem (MLCP)** in physics-engine papers or GDC talks, strip away the jargon and those three plain rules are all it means: *find a web of pushes across touching bodies that prevents every overlap without ever acting like glue.*
+
+With two bodies, anyone can solve that switch on paper. With hundreds of crates piled in a heap, no simple closed-form formula exists—so real-time game physics engines turn to **iterative relaxation**: resolve one pair of touching bodies at a time, sweep over all pairs repeatedly, and let local nudges converge toward global balance.
+
+The trouble starts the moment we try to get away with just one sweep at 60 Hz.
 
 ---
 
@@ -47,6 +66,47 @@ $$
 At $\Delta t = \frac{1}{60}\,\text{s}$, a single freefall prediction drops every body by $|g|\Delta t^2 = 2.725\,\text{mm}$ and injects $|g|\Delta t = 0.1635\,\text{m/s}$ of downward speed. If a single Gauss-Seidel pass leaves even $1.36\,\text{mm}$ of downward sag on Ball 1, dividing by $\Delta t = \frac{1}{60}\,\text{s}$ hands a supposedly resting bottom ball a downward velocity of $-0.082\,\text{m/s}$—and leaves upper balls falling at $-0.123\,\text{m/s}$!
 
 On frame 2, that leftover downward velocity compounds with fresh gravity, digging an even deeper overlap; when the floor eventually pushes back harder, `(p - p_prev) / dt` overshoots upward, feeding the familiar squishy oscillation or sudden stack explosion.
+
+---
+
+## How Real Physics Engines Solve Stacking: Global Matrices, Jacobi vs. Gauss-Seidel, Warm Starting & TGS
+
+Before writing our substep loop, zoom out and ask: how have commercial game engines and robotics simulators solved this exact stacking problem over the past thirty years? Open up the hood of industry engines and four distinct solver families appear:
+
+![Four stacking solver strategies across engines: Jacobi parallel snapshot, Gauss-Seidel sequential wave, Warm Starting cached impulses, and TGS/XPBD substepping](images/svg/ch03-jacobi-vs-gs-vs-warmstart.svg)
+
+### 1. Global Matrix Solvers (`MuJoCo` & Robotics Simulators)
+
+The most uncompromising option is to refuse pairwise shortcuts altogether: assemble the entire coupled contact matrix across all touching bodies and solve the whole system simultaneously via Newton, Cholesky, or Dantzig pivoting methods. Robotics and biomechanics engines such as **`MuJoCo`** take this global route (paired with joint-space coordinates). A simulated robot hand gripping a heavy steel wrench stays rock-solid with virtually zero spongy sag. The trade-off is scaling cost: factorizing coupled matrices grows super-linearly (up to $O(n^3)$ in dense islands). A 40-joint humanoid robot runs faster than real time, whereas an action game blasting 3,000 stacked crates apart inside a $2\,\text{ms}$ frame budget cannot afford global factorization—pushing every mainstream game engine toward iterative solvers.
+
+### 2. Jacobi Parallel Iteration vs. Gauss-Seidel Sequential Iteration
+
+Within pairwise iterative solvers, engines split over *when* updated positions become visible. Imagine ten people standing in a single-file queue trying to space themselves one meter apart:
+- **Jacobi iteration**: At the whistle, all ten people look at a **frozen photograph taken one second ago**, compute their step independently, and move at the exact same instant. Because everyone reads a read-only snapshot, thousands of contacts have zero read/write data hazards—making Jacobi a natural fit for massively parallel GPU compute shaders (such as **`PhysX` GPU** particle and cloth solvers). Its weakness is slower, softer convergence: Body 2 gets pushed up by Body 1 and down by Body 3 simultaneously without either contact knowing about the other, often requiring under-relaxation (dividing corrections by each body's contact count, known as *mass splitting*) to avoid oscillation and taking roughly twice as many passes as Gauss-Seidel.
+- **Gauss-Seidel iteration**: People step **one after another from front to back**, so Person 2 immediately reacts to Person 1's *newly updated* spot. On a CPU thread, Gauss-Seidel converges roughly $2\times$ faster than Jacobi, making it the workhorse inside **`Box2D`, `Rapier`, `Jolt`, `Bullet`, and `bevy_newton`**.
+- **Combining both on modern CPUs — Graph Coloring**: Notice that Gauss-Seidel only forbids updating two contacts simultaneously when they *share* a body. What about contacts that don't touch the same body? **`Jolt Physics`, `Rapier`, `Box2D v3`, and `Avian`** partition the contact graph into conflict-free colors—just like red and black squares on a chessboard (e.g., Floor–Box 1, Box 2–Box 3, Box 4–Box 5 in Color A; Box 1–Box 2, Box 3–Box 4 in Color B). All contacts of Color A run simultaneously across CPU threads and SIMD lanes like Jacobi, while Color B immediately reads Color A's fresh updates like Gauss-Seidel!
+
+### 3. Erin Catto's Classic Breakthrough: Warm Starting (`Box2D v2`, `Rapier`, `Jolt`, `Bullet`)
+
+If you ever played *Angry Birds*, a natural question pops up: **`Box2D v2`** (Erin Catto's landmark 2D impulse engine, whose Sequential Impulse architecture also inspired **`Bullet`, `Rapier`, and `Jolt`**) didn't run 12 substeps—it ran one $\frac{1}{60}\,\text{s}$ step with ~8 velocity iterations. How did *Angry Birds* keep 15-story wooden towers standing still?
+
+The trick is **Warm Starting**. Erin Catto exploited temporal coherence: **in a standing tower, the normal support forces required on Frame 101 are $99\%$ identical to the forces already computed on Frame 100.**
+
+Throwing yesterday's converged forces away and restarting from zero every frame wastes almost all your iterations re-climbing the same hill. Instead, `Box2D`, `Rapier`, and `Jolt` attach a geometric **Contact Feature ID** to each contact point (e.g., *"Crate A Top Edge #2 against Crate B Bottom-Left Vertex #0"*) and cache the converged impulse $\lambda$ from Frame $k-1$. At the very start of Frame $k$—before Iteration 1 even begins—the solver looks up matching Feature IDs and **re-applies yesterday's cached impulses upfront**! The tower begins Frame $k$ already $95\%$ balanced, leaving the 6–8 velocity iterations to polish off only tiny frame-to-frame changes.
+
+### 4. Modern Convergence on Small Substeps: TGS & XPBD (`Box2D v3`, `PhysX 5`, `Avian`)
+
+Warm-started big steps powered games for fifteen years, yet they struggle during violent impacts, sudden explosions, or fast-swinging chains: when contacts break and reform rapidly across a long $16.67\,\text{ms}$ step, a large cached impulse from the previous frame can push along an outdated normal and inject jitter.
+
+Over the past few years, the industry converged dramatically on smaller steps. NVIDIA rebuilt **`PhysX 5`** around **TGS (Temporal Gauss-Seidel)**—subdividing the frame into smaller time slices—and in 2024 Erin Catto himself redesigned **`Box2D v3`** around **substepping** (defaulting to 4 substeps with soft constraints and light warm starting) rather than single big-step iteration loops! Meanwhile, position-based **XPBD engines (`Avian`, Houdini Vellum, and `bevy_newton`)** put substepping front and center from day one. Whether an engine solves impulses in velocity space or projections in position space, cutting $\Delta t$ into small substeps has become the modern gold standard.
+
+```admonish warning title="The Universal Game-Physics Boss Fight: Mass-Ratio Collapse (1,000 kg Tank on a 1 kg Crate)"
+Place a $1\,\text{kg}$ wooden crate *on top of* a $1000\,\text{kg}$ battle tank and every engine handles it effortlessly. Flip them around—**drop a $1000\,\text{kg}$ tank onto a $1\,\text{kg}$ cardboard crate resting on the floor**—and virtually every pairwise iterative game engine will squash the crate flat or detonate the stack!
+
+Two lines of inverse-mass arithmetic reveal why. The crate has $w_{\text{crate}} = 1.0\,\text{kg}^{-1}$, while the tank has $w_{\text{tank}} = \frac{1}{1000} = 0.001\,\text{kg}^{-1}$. When `(Crate, Tank)` resolves an overlap, the crate absorbs $\frac{1.0}{1.001} \approx \mathbf{99.9\%}$ of the push (getting shoved straight into the floor), while the tank budges upward by only **$\frac{0.001}{1.001} \approx 0.1\%$**! Next, the immovable floor shoves the crate back into the tank, lifting the tank another $0.1\%$... Transmitting floor support upward *through* a featherweight body into a massive load requires **roughly 1,000 Gauss-Seidel passes**!
+
+**Production rules of thumb**: Game physics programmers tame extreme mass ratios in three ways: (1) clamp gameplay dynamic mass ratios within roughly **$10:1$** (triggering crate destruction scripts when a tank rolls over a box rather than asking a $1\,\text{kg}$ body to support 50 tons); (2) raise `SubstepCount` (`20 – 32`) for heavy wrecking-ball chains; or (3) use global / Featherstone reduced-coordinate solvers (`MuJoCo`, `PhysX Articulations`, Chapter 08) when true $1000:1$ mechanical leverage is mandatory.
+```
 
 ---
 

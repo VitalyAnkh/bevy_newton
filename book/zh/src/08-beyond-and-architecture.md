@@ -100,6 +100,32 @@ $$\Delta \lambda = \frac{-C(\mathbf{x}) - \tilde{\alpha} \lambda}{w_a + w_b + \t
 
 ---
 
+## 横向视野：XPBD 柔度 $\alpha$ vs 谐振子频域调参（赫兹频率与阻尼比）
+
+用胡克刚度 $k$（单位 $\text{N/m}$）或柔度 $\alpha = 1/k$ 写代码对物理程序员很直观，但在大型游戏工作室里，关卡策划调参数时经常会撞上一个头疼的问题：**刚度 $k$ 和物体的质量绑得太死了！**
+
+打个比方：策划给一辆 $10\,\text{kg}$ 的遥控卡丁车调了一组手感极佳的悬挂弹簧 $k = 500\,\text{N/m}$，落地时每秒轻快地回弹约一次；第二天他把同一套悬挂组件原封不动地复制到一辆 $2{,}000\,\text{kg}$ 的重型装甲车上——结果车体一落地就往下塌陷了 $\Delta y = mg/k = 39.2\,\text{m}$，直接瘫在地上起不来！每次换个模型质量，策划就得拿计算器重新把 $k$ 放大几百倍。
+
+为了把策划从质量换算里解放出来，Erin Catto 在 GDC 2011 经典演讲 *Soft Constraints: Reinventing the Spring*（以及最新的 **Box2D v3 `TGS Soft`** 求解器、**Rapier** 的 `SpringParameters` 和 **Avian**）中，引入了经典力学**阻尼谐振子（Damped Harmonic Oscillator）**的两个与质量无关的感知旋钮：
+
+1. **固有频率 $f_{\text{Hz}}$（Natural Frequency，单位：赫兹 $\text{Hz}$，即每秒自由往复振动多少次）**：
+   - `1.5 ~ 2.5 Hz`：像豪华轿车一样柔和起伏的软悬挂；
+   - `6.0 ~ 10.0 Hz`：像硬派跑车底盘或紧绷肌肉一样的干脆回弹；
+   - `30.0 Hz` 以上：肉眼几乎看不出形变的准刚性连接——**不管挂上去的是 $1\,\text{kg}$ 的木板还是 $5{,}000\,\text{kg}$ 的坦克，引擎内部都会乘上有效质量自动算出对应的 $k$，视觉回弹节奏完全一致！**
+2. **阻尼比 $\zeta$（Damping Ratio，无量纲比例）**：
+   - $\zeta = 0$：无阻尼，永远上下弹跳；
+   - $0 < \zeta < 1$（欠阻尼）：弹跳几次后逐渐收敛（例如 $\zeta = 0.3$ 很有果冻感）；
+   - $\zeta = 1.0$（**临界阻尼 Critical Damping**）：最受游戏开发喜爱的黄金档位——以物理允许的最快速度一步回到平衡位置，**绝不产生任何过冲反弹**！
+
+其实，这套风靡脉冲引擎的 `(f_Hz, ζ)` 旋钮与我们 XPBD 的柔度 $\alpha$ 在数学上是**同一个物理方程的两种写法**！给定连接两刚体的等效折合质量 $m_{\text{eff}} = (w_a + w_b)^{-1}$ 以及角频率 $\omega_n = 2\pi f_{\text{Hz}}$，只需一行公式就能直接换算：
+$$k = m_{\text{eff}} \omega_n^2 = \frac{(2\pi f_{\text{Hz}})^2}{w_a + w_b} \quad \Longrightarrow \quad \alpha = \frac{1}{k} = \frac{w_a + w_b}{(2\pi f_{\text{Hz}})^2}, \qquad c_{\text{damp}} = 2 \zeta m_{\text{eff}} \omega_n$$
+
+拿我们刚才手算的 $m = 2.0\,\text{kg}$（$w_a + w_b = 0.5\,\text{kg}^{-1}$）、$k = 500\,\text{N/m}$ 核对一下：$\omega_n = \sqrt{500 / 2.0} \approx 15.811\,\text{rad/s}$，除以 $2\pi$ 正好对应固有频率 $f_{\text{Hz}} \approx 2.516\,\text{Hz}$！看懂了这层桥梁，无论你以后在 **Box2D v3 / Rapier** 里调 `hertz` 和 `damping_ratio`，还是在 **XPBD / Avian** 里设 `Compliance`，心里装的都是同一幅振荡曲线。
+
+![朴素 PBD 刚度漂移与 XPBD 柔度阻尼振荡响应曲线对比](images/svg/xpbd-spring-response-curves.svg)
+
+---
+
 ## 代码实战：距离关节（`DistanceJoint`）与悬索桥演示
 
 在 `bevy_newton` 中，我们不仅给刚体接触求解加上了 `Compliance` 支持，还专门实现了一个连接任意两个刚体局部锚点的双向约束组件 `DistanceJoint`。
@@ -250,6 +276,28 @@ cargo run --example part8_joints_compliance
 
 ---
 
+## 物理引擎的“关节动物园”与广义约化坐标（Featherstone 算法）
+
+很多刚入门物理引擎的同学看到商业引擎文档里列着七八种关节（Revolute、Prismatic、Fixed、Spherical……）容易发怵。其实捅破窗户纸后，**所有关节做的都是同一件事：从自由刚体身上拿走若干个“自由度（Degrees of Freedom, DoF）”**！
+
+在二维平面里，一个不受任何束缚的刚体拥有 **3 个自由度**（水平平移 $x$、竖直平移 $y$、平面旋转 $\theta$；三维空间则是 **6 个自由度**）。不同关节无非是把不同的几何误差函数 $C(\mathbf{x}) = 0$ 塞进你刚刚学会的同一个 XPBD 公式 $\Delta \lambda = \frac{-C - \tilde{\alpha}\lambda}{w_{\text{eff}} + \tilde{\alpha}}$ 里：
+
+- **距离关节（`DistanceJoint`）—— 锁死 1 个自由度**：要求两锚点距离 $\|\mathbf{c}_b - \mathbf{c}_a\| - L_0 = 0$，保留绕锚点摆动和自转；
+- **旋转铰链（Revolute / Hinge Joint，如房门合页、车轮轴、布娃娃手肘）—— 二维锁死 2 个自由度（三维锁 5 个）**：要求两个局部锚点在世界空间完全重合（$\mathbf{c}_b - \mathbf{c}_a = \mathbf{0}$，相当于 $x, y$ 两个方向的 `rest_length = 0`！），只留 **1 个相对旋转自由度**。商业引擎通常还会顺手给铰链加上**角度限位（Angle Limits，$\theta_{\min} \le \theta_b - \theta_a \le \theta_{\max}$，防止布娃娃膝盖反折）**和**马达（Motor，以不超过最大扭矩 $\tau_{\max}$ 的冲量驱动关节转向目标角速度）**；
+- **滑轨 / 棱柱关节（Prismatic / Slider Joint，如液压活塞、电梯导轨、弹珠台发射杆）—— 二维锁死 2 个自由度**：锁死两物体的相对转角 $\theta_b - \theta_a = 0$，并禁止垂直于导轨方向的侧向偏移，只留沿导轨方向的 **1 个平移自由度**；
+- **固定 / 焊接关节（Fixed / Weld Joint，如可破坏战车上用螺栓拼起来的装甲板）—— 锁死全部 3 个自由度（三维锁 6 个）**：同时锁死锚点重合与相对转角，平时像一整块刚体一样运动，一旦关节乘子换算出的内力 $|\lambda| / h^2$ 超过阈值就销毁关节，实现真实的受力崩裂效果！
+
+### 最大坐标（Maximal Coordinates） vs 约化广义坐标（Featherstone 多体树）
+
+不过，如果你用上面这种“每个零件各自存 $(x, y, \theta)$、再靠迭代求解器一轮轮把脱臼的铰链拉回来”的方式（学术上称为**最大坐标法 Maximal Coordinates**，也是 `bevy_newton`、`Box2D`、`Avian`、`Jolt` 的默认方式）去做一台 **7 自由度工业机械臂**——机械臂末端用 $0.5\,\text{kg}$ 的轻巧手腕抓起一块 $500\,\text{kg}$ 的巨石——就会遇到第 3 章提过的**大质量比软化难题**：除非把子步数拉到极高，否则手腕处的旋转铰链会被重物硬生生扯出肉眼可见的脱臼缝隙！
+
+为了彻底消灭关节拉伸，机器人与高精度工业引擎（如 **MuJoCo**、**NVIDIA PhysX** 的 `PxArticulationReducedCoordinate`、**Bullet** 的 `btMultiBody` 以及 **Rapier** 的 `MultibodyJoint`）提供了另一套截然不同的底层表示——**约化坐标法（Reduced / Generalized Coordinates）与 Roy Featherstone 的铰接体算法（Articulated-Body Algorithm, ABA）**：
+- 既然整条 7 节机械臂焊死在底座上，每节连杆只能绕上一节的转轴转动，那它总共就只有 **7 个自由度**！
+- 引擎干脆不再存 7 节连杆各自的 21 个世界坐标，而是只存 **7 个关节转角 $(q_1, q_2, \dots, q_7)$**，在 $O(N_{\text{links}})$ 线性时间内直接精确解出整棵骨骼树的耦合动力学！
+- 因为这套坐标系里压根不存在“关节脱臼”这个变量，**哪怕 $1\,\text{kg}$ 手腕吊起十吨重物，铰链间距也是数学上绝对精确的零误差**！代价则是单棵骨骼树的矩阵递推计算更重，且遇到像我们悬索桥那样“两端都钉死在石墩上的闭环结构（Closed Kinematic Loop）”时，仍需退回拉格朗日乘子软约束来闭合环路。
+
+---
+
 ## 从 100 个刚体到 10,000 个刚体：工业级物理引擎的三大架构升级
 
 `bevy_newton` 用大约一千五百行安全、清晰的 Rust 代码五脏俱全地跑通了二维刚体动力学。如果在你的独立游戏里同屏活跃刚体在 100 到 300 个左右，现在的架构在现代 CPU 上每帧耗时还不到 1 毫秒。
@@ -279,19 +327,19 @@ cargo run --example part8_joints_compliance
 ![XPBD 柔度弹簧与空间哈希宽相加速网格](images/svg/xpbd-compliance-broadphase.svg)
 
 ### 1. 空间加速宽相（Spatial Hashing 与动态 BVH 树）
-位于屏幕左上角的子弹绝不可能撞上右下角的木箱，根本没必要替它们做 `aabb_a.intersects(&aabb_b)`。工业引擎会用两类空间数据结构把 $O(N^2)$ 降到接近 $O(N)$：
+位于屏幕左上角的子弹绝不可能撞上右下角的木箱，根本没必要替它们做 `aabb_a.intersects(&aabb_b)`（回忆一下：**AABB** 即 Axis-Aligned Bounding Box，轴对齐包围盒——永远不旋转、四条边严格平行于屏幕 $X/Y$ 轴的外接矩形框，只需 4 次大小比较就能极速判交）。工业引擎会用两类空间数据结构把 $O(N^2)$ 降到接近 $O(N)$：
 - **均匀空间哈希网格（Spatial Hash Grid）**：把二维平面划成边长为 $CellSize$（通常取平均刚体直径的 2 倍）的方格，把每个 AABB 覆盖到的网格坐标 `(gx, gy)` 插入哈希表。只有落入同一个格子的实体才需要测试 AABB 相交。当刚体尺寸比较均匀（例如弹幕、粒子流体、碎石）时，五六十行代码就能带来百倍提速。
-- **动态层次包围盒树（Dynamic AABB BVH）与扫掠裁剪（Sweep and Prune）**：当场景里既有 $0.1\,\text{m}$ 的小弹珠、又有横跨 $200\,\text{m}$ 的巨型飞船时，固定网格会让大物体占满成千上万个格子。此时采用增量维护的二叉树 BVH（每个刚体微移时只局部旋转更新胖包围盒 Fat AABB），能同时兼顾悬殊尺寸的碰撞筛选与极速射线检测（Raycasting）。
+- **动态层次包围盒树（Dynamic BVH，Bounding Volume Hierarchy）与扫掠裁剪（SAP，Sweep and Prune）**：当场景里既有 $0.1\,\text{m}$ 的小弹珠、又有横跨 $200\,\text{m}$ 的巨型飞船时，固定网格会让大物体占满成千上万个格子。**BVH** 把所有刚体组织成一棵“大盒子套中盒子、中盒子套小刚体”的二叉树——只要两个大区的父包围盒不相交，底下成百上千个子刚体一刀直接剪枝！（而 **SAP** 则把所有包围盒投影到坐标轴上维护有序区间列表，利用帧间物体位置变化很小的特性做近乎 $O(N)$ 的插入排序。）动态 BVH 在刚体微移时只局部更新带余量的“胖包围盒（Fat AABB）”，还能顺带提供 $O(\log N)$ 的极速射线检测（Raycasting）。
 
 ![旋转刚体世界空间胖 AABB 包络与宽相-窄相两级裁剪管线](images/svg/aabb-broadphase-pruning.svg)
 
 ### 2. 连通岛屿与休眠机制（Simulation Islands & Sleeping）
 在一座由 5,000 块砖头砌成的城堡里，如果炮弹只砸中了左侧城门，右侧 4,500 块静止不动的砖头其实根本不需要每帧跑 12 遍重力积分和法向/摩擦求解！
 - 引擎每帧以刚体为顶点、以活跃接触和关节为边构建无向图，利用并查集（Union-Find）或广度优先搜索切分出互不相连的**模拟岛屿（Islands）**。
-- 一旦某个岛屿内所有刚体的线速度 $\|\mathbf{v}\|$ 和角速度 $|\omega|$ 连续 $0.5$ 秒低于休眠阈值，就给整座岛贴上 `Sleeping` 组件，从积分与求解查询中直接跳过（CPU 开销降为 **0**）！直到某颗飞来的活跃炮弹的 AABB 闯入沉睡刚体的包围盒，才把整座岛瞬间唤醒。同时，互不相连的活跃岛屿之间没有任何共享数据，天然可以丢进 Bevy 的多线程任务池并行求解（对于超大单岛，还可进一步对约束图做图着色 Graph Coloring，结合 SIMD 一次并行解算 4 到 8 个互不共顶点的接触约束）。
+- 一旦某个岛屿内所有刚体的线速度 $\|\mathbf{v}\|$ 和角速度 $|\omega|$ 连续 $0.5$ 秒低于休眠阈值，就给整座岛贴上 `Sleeping` 组件，从积分与求解查询中直接跳过（CPU 开销降为 **0**）！直到某颗飞来的活跃炮弹的 AABB 闯入沉睡刚体的包围盒，才把整座岛瞬间唤醒。同时，互不相连的活跃岛屿之间没有任何共享数据，天然可以丢进多线程任务池并行求解。对于数千块砖挤在一起的超大单岛，工业引擎还会对约束图做**图着色（Graph Coloring）**——就像给地图涂色一样，把“不共用任何一个刚体”的独立接触归为同一种颜色，再用 CPU 的 **SIMD 指令集（Single Instruction, Multiple Data，单指令多数据流——一条硬件指令同时打包计算 4 组或 8 组浮点数碰撞）**并行猛算而绝不会发生内存读写冲突！
 
 ### 3. 连续碰撞检测（Continuous Collision Detection, CCD）
-尽管 12 个子步已经把时间片切细到了 $1/720\,\text{s}$，但如果一把狙击枪射出半径仅 $0.02\,\text{m}$、初速度高达 $800\,\text{m/s}$ 的子弹，单个子步它依然会飞出 $1.11\,\text{m}$，足以穿透薄墙壁。工业引擎会为标记了 `SweptCcd` 的高速刚体启用**扫掠连续碰撞检测**：沿位移线段 $[\mathbf{p}_{\text{prev}}, \mathbf{p}]$ 对胶囊体或圆做扫描求交（Shape Casting），精确算出最早撞击时刻 $\text{TOI} \in [0, 1]$，把刚体拉回撞击表面，或者提前生成**推测性接触约束（Speculative Contacts）**在穿透发生前就拦住高速物体。
+尽管 12 个子步已经把时间片切细到了 $1/720\,\text{s}$，但如果一把狙击枪射出半径仅 $0.02\,\text{m}$、初速度高达 $800\,\text{m/s}$ 的子弹，单个子步它依然会飞出 $1.11\,\text{m}$，足以穿透薄墙壁。工业引擎会为标记了 `SweptCcd` 的高速刚体启用**扫掠连续碰撞检测（Swept CCD）**：不再只看子步终点的离散位置，而是把圆形或胶囊体沿着整条位移线段 $[\mathbf{p}_{\text{prev}}, \mathbf{p}]$ 拉出一道连续运动轨迹做几何求交，精确算出最早**撞击时刻（TOI，Time of Impact，$\text{TOI} \in [0, 1]$）**并把刚体拉回撞击表面；或者提前在障碍物表面生成**推测性接触约束（Speculative Contacts）**，在穿透发生之前就把高速子弹稳稳拦下。
 
 下面这张架构全景图展示了 `bevy_newton` 现有核心管线与工业级扩展模块之间的演进脉络：
 
@@ -318,7 +366,23 @@ flowchart TB
 
 这篇教程发表后不久，芬兰开发者 **Joona Aalto（`Jondolf`）** 以 Johan Helsing 的教程与原型为起点，接过了接力棒，从零打造了面向生产环境的 2D/3D 纯 Bevy ECS 物理引擎（早期同样命名为 `bevy_xpbd`）。随着社区壮大，引擎陆续补齐了基于 `parry` 的任意凸多边形/三角网格碰撞、动态 BVH 宽相、完整的关节族（旋转铰链、滑轨、球铰）、连通岛休眠、扫掠 CCD 以及空间射线/形状投射查询。
 
-再往后，物理仿真界自身也在快速迭代：Erin Catto 在开发 Box2D v3 时系统对比了 XPBD 子步法与脉冲软约束求解器 **TGS Soft（Temporal Gauss-Seidel with Soft Constraints）** 在超大质量比和长悬臂关节下的表现。Joona Aalto 吸收了这些最新成果，将求解内核进一步升级融合，并把项目正式更名为 **[Avian](https://github.com/Jondolf/avian)**（包含 `avian2d` 与 `avian3d`），如今已成为整个 Bevy 社区生态最繁荣的原生物理引擎。
+再往后，物理仿真界自身也在快速迭代：Erin Catto 在开发 Box2D v3 时系统对比了 XPBD 子步法与**时序高斯-赛德尔软约束脉冲求解器（TGS Soft，Temporal Gauss-Seidel with Soft Constraints——同样把一帧切成多个小时间子步，但在子步内部用带频域软参数的脉冲求解速度）**在超大质量比和长悬臂关节下的表现。Joona Aalto 吸收了这些最新成果，将求解内核进一步升级融合，并把项目正式更名为 **[Avian](https://github.com/Jondolf/avian)**（包含 `avian2d` 与 `avian3d`），如今已成为整个 Bevy 社区生态最繁荣的原生物理引擎。
+
+---
+
+## 实战选型指南：主流物理引擎全景对比与项目决策
+
+走完从零手写物理引擎的全程，你已经看清了物理引擎黑盒里的每一颗齿轮。在实际立项做下一款游戏、机器人仿真或科研原型时，你该如何从当今主流物理引擎中挑出最合适的那一款？下面这张全景对比表浓缩了各大引擎的架构底牌与看家本领：
+
+| 物理引擎 | 语言与生态 | 核心求解器架构 | 看家强项与杀手锏 | 最契合的项目场景 |
+| :--- | :--- | :--- | :--- | :--- |
+| **`Avian` (`avian2d` / `avian3d`)** | 纯 Rust（原生 Bevy ECS） | 子步化 TGS Soft / XPBD 思想融合 + `Parry` 几何库 | 100% 纯正 Bevy 组件与调度体验，API 极其亲切，内置空间查询、岛休眠与 Gizmos 调试 | **所有使用 Bevy 开发 2D / 3D 独立游戏与原型的首选** |
+| **`Rapier` (`rapier2d` / `rapier3d`)** | 纯 Rust（支持 Bevy / JS WASM） | 速度脉冲求解器（Sequential Impulse / TGS）+ 可选 Featherstone 多体关节 | 开启 `enhanced-determinism` 即可获得**严格跨平台（x86/ARM/WASM）比特级确定性**；WASM 体积与性能极佳 | 跨平台联机回滚对战游戏、Web 端物理游戏、需要约化坐标机械臂的 Rust 项目 |
+| **`Box2D v3`** | C17（全语言绑定） | 多核图着色 SIMD + `TGS Soft` 子步软约束求解器 | 二维刚体物理二十年黄金标杆；Erin Catto 重写 v3 后在数千 2D 刚体堆叠与稳定性上几乎无可匹敌 | C/C++ 自研 2D 引擎、对 2D 物理手感与高密度堆叠性能要求极致的商业游戏 |
+| **`Jolt Physics`** | C++17（Godot 4 默认 3D 物理） | 多核无锁作业图 + 顺序脉冲 + `CROSS_PLATFORM_DETERMINISTIC` | 专为《地平线：西之绝境》打造，16 核以上 CPU 并行扩展性极强，自带神级录像排查器 `JoltViewer` | 大型 3D 开放世界动作游戏、跨主机多核联机游戏、Godot 4 3D 项目 |
+| **`NVIDIA PhysX 5`** | C++ / CUDA（Unity & Unreal 底座） | `TGS` 刚体求解 + Featherstone 铰接体 + **GPU XPBD** 柔体/布料/流体 | 业内最成熟的商业级全能巨无霸，支持 GPU 显卡直接加速上百万粒子、布料与有限元软体交互 | Unreal / Unity 3D 商业大作、大规模破坏、刚体与布料/流体同场耦合 |
+| **`MuJoCo`** | C / Python（DeepMind 开源） | 广义约化坐标（Generalized Coordinates）+ 凸优化全维摩擦锥 | 关节永远零拉伸，接触力连续可微、支持五维/六维滚动与扭转摩擦，吞吐量极高 | **机器人控制、强化学习（RL）策略训练、生物力学与灵巧手抓取仿真** |
+| **自研定制 XPBD（`bevy_newton` 路线）** | 任意语言（~1,500 行代码） | 位置直接投影 + 柔度 $\tilde{\alpha} = \alpha / h^2$ + 高频子步 | 零黑盒、代码极短，想改引力场、做非欧空间传送门、绳索软体或特殊玩法规则随手就能改 | 玩法高度特化的创意独立游戏（如《Noita》式像素物理、软体解谜）、教学与快速算法验证 |
 
 ```admonish info title="读完本书后，下一步去哪儿继续深造？"
 当你亲手写完并推演过 `bevy_newton` 的每一行公式与系统后，再去读工业引擎源码和前沿论文，会发现它们不再是天书，而是老朋友的升级版：

@@ -100,6 +100,32 @@ Now evaluate the first substep ($\lambda = 0$) under three different schedules:
 
 ---
 
+## Soft Constraints Across Engines: XPBD Compliance vs. Harmonic Oscillators (`Hz` & Damping Ratio)
+
+Authoring springs in raw Newtons per meter ($k$ or $\alpha = 1/k$) feels clean to a physics programmer, yet in large game studios level designers run straight into an annoying trap: **raw stiffness $k$ is tightly coupled to body mass!**
+
+Imagine tuning a $k = 500\,\text{N/m}$ suspension spring for a $10\,\text{kg}$ go-kart—it bounces briskly about once per second. Tomorrow a designer reuses that exact spring component on a $2{,}000\,\text{kg}$ armored truck, and the chassis instantly bottoms out $39.2\,\text{m}$ underground ($\Delta y = mg/k$)! Every time an artist tweaks an object's mass, designers have to pull out a calculator and rescale $k$.
+
+To decouple designer feel from body mass, Erin Catto's classic GDC 2011 talk *Soft Constraints: Reinventing the Spring*—along with **Box2D v3's `TGS Soft`** solver, **Rapier** (`SpringParameters`), and **Avian**—parameterizes soft constraints as a **damped harmonic oscillator** controlled by two mass-independent perceptual knobs:
+
+1. **Natural Frequency $f_{\text{Hz}}$ (in Hertz, oscillations per second)**:
+   - `1.5 – 2.5 Hz`: plush luxury-car suspension or gentle rope sway;
+   - `6.0 – 10.0 Hz`: taut sports-car chassis or snappy ragdoll muscle;
+   - `30.0+ Hz`: visually rigid link—**whether attached to a $1\,\text{kg}$ drone or a $5{,}000\,\text{kg}$ tank, the engine multiplies internally by effective mass so the visual bounce tempo stays identical!**
+2. **Damping Ratio $\zeta$ (dimensionless)**:
+   - $\zeta = 0$: undamped oscillation that bounces indefinitely;
+   - $0 < \zeta < 1$ (underdamped): overshoots and rings a few times before settling ($\zeta = 0.3$ feels pleasantly springy);
+   - $\zeta = 1.0$ (**critical damping**): the workhorse setting in game physics—returns to equilibrium in the shortest possible time **with zero overshoot**!
+
+Under the hood, `(f_Hz, ζ)` in impulse engines and $\alpha$ in XPBD are **two parameterizations of the exact same oscillator equation**! Given two bodies with effective reduced mass $m_{\text{eff}} = (w_a + w_b)^{-1}$ and angular frequency $\omega_n = 2\pi f_{\text{Hz}}$, converting from `(f_Hz, ζ)` to XPBD compliance takes one line:
+$$k = m_{\text{eff}} \omega_n^2 = \frac{(2\pi f_{\text{Hz}})^2}{w_a + w_b} \quad \Longrightarrow \quad \alpha = \frac{1}{k} = \frac{w_a + w_b}{(2\pi f_{\text{Hz}})^2}, \qquad c_{\text{damp}} = 2 \zeta m_{\text{eff}} \omega_n$$
+
+Check our worked example numbers: $m_{\text{eff}} = 2.0\,\text{kg}$ ($w_a + w_b = 0.5\,\text{kg}^{-1}$) with $k = 500\,\text{N/m}$ gives $\omega_n = \sqrt{500 / 2.0} \approx 15.811\,\text{rad/s}$, which divides by $2\pi$ to a natural frequency of $f_{\text{Hz}} \approx 2.516\,\text{Hz}$! Whether you tune `hertz` and `damping_ratio` in **Box2D v3 / Rapier** or `Compliance` in **XPBD / Avian**, you are steering the same harmonic curve.
+
+![Oscillation response curves comparing plain PBD stiffness drift against XPBD substep invariance](images/svg/xpbd-spring-response-curves.svg)
+
+---
+
 ## Code Walkthrough: `Compliance`, `DistanceJoint`, and the Suspension Bridge
 
 In `bevy_newton`, `src/components.rs` exposes `Compliance` alongside a two-body `DistanceJoint` supporting arbitrary local anchor offsets on rotating rigid bodies:
@@ -248,6 +274,28 @@ On the left hangs a three-link chaotic pendulum (`Compliance::RIGID`, $\alpha = 
 
 ---
 
+## The Complete Joint Zoo & Featherstone Reduced-Coordinate Multibodies
+
+Commercial physics engines ship with half a dozen joint classes (`Revolute`, `Prismatic`, `Fixed`, `Spherical`, `Gear`...), which can look intimidating at first glance. Once you have written `DistanceJoint`, the secret is out: **every joint in a physics engine is simply an equation $C(\mathbf{x}) = 0$ that removes Degrees of Freedom (DoF) from a pair of rigid bodies**, solved by the exact same $\Delta \lambda = \frac{-C - \tilde{\alpha}\lambda}{w_{\text{eff}} + \tilde{\alpha}}$ machinery!
+
+An unconstrained 2D rigid body has **3 Degrees of Freedom** (horizontal translation $x$, vertical translation $y$, and rotation $\theta$; a 3D body has **6 DoF**). Subtracting DoF one by one builds the standard joint zoo:
+
+- **Distance Joint (`DistanceJoint`) — removes 1 DoF**: keeps two local anchors a fixed distance apart ($\|\mathbf{c}_b - \mathbf{c}_a\| - L_0 = 0$) while allowing pendulum swing;
+- **Revolute / Hinge Joint (doors, wheel axles, ragdoll elbows & knees) — removes 2 DoF in 2D (5 DoF in 3D)**: pins two local anchors to the exact same world point ($\mathbf{c}_b - \mathbf{c}_a = \mathbf{0}$, effectively a vector distance constraint with `rest_length = 0` along both $X$ and $Y$!), leaving **1 pure rotational DoF**. Production engines layer two optional inequality/velocity constraints onto hinges: **Angle Limits** ($\theta_{\min} \le \theta_b - \theta_a \le \theta_{\max}$, stopping ragdoll knees from bending backward) and **Motors** (driving relative angular speed toward $\omega_{\text{target}}$ up to a maximum torque budget $\tau_{\max}$);
+- **Prismatic / Slider Joint (hydraulic pistons, elevators, pinball plungers) — removes 2 DoF in 2D**: locks relative orientation ($\theta_b - \theta_a = 0$) and forbids sideways drift perpendicular to a rail axis, leaving **1 linear sliding DoF**;
+- **Fixed / Weld Joint (composite destructible vehicles & armor plates) — removes all 3 DoF in 2D (6 DoF in 3D)**: locks both relative anchor offset and relative angle so two bodies move as one rigid piece—until internal tension $|\lambda| / h^2$ exceeds a break threshold and snaps the weld!
+
+### Maximal Coordinates vs. Featherstone Reduced-Coordinate Multibodies
+
+Everything we built in `bevy_newton`—and the standard joint solvers in `Box2D`, `Avian`, `Jolt`, and `Rapier`'s `ImpulseJoint`—uses **Maximal Coordinates**: every link of a seven-segment robot arm stores its own full world pose $(x, y, \theta)$ (21 numbers in 2D), and iterative constraint passes pull separated hinges back together on each substep. Maximal coordinates are modular, fast, and handle closed loops (like our suspension bridge bolted to piers at *both* ends!) naturally. Their Achilles' heel is extreme mass ratios: if a $0.5\,\text{kg}$ robot wrist picks up a $500\,\text{kg}$ boulder, finite solver iterations allow visible **joint stretching / hinge separation** unless substep count is cranked very high.
+
+To eliminate joint stretching completely, robotics and AAA articulation solvers—including **MuJoCo**, **NVIDIA PhysX** (`PxArticulationReducedCoordinate`), **Bullet** (`btMultiBody`), and **Rapier** (`MultibodyJoint`)—offer a second paradigm called **Reduced (Generalized) Coordinates** powered by **Roy Featherstone's Articulated-Body Algorithm (ABA)**:
+- Because a seven-hinge robot arm bolted to a pedestal physically possesses only **7 Degrees of Freedom**, the engine discards the 21 redundant world coordinates and stores **only the 7 hinge angles $(q_1, q_2, \dots, q_7)$**!
+- Forward and inverse dynamics propagate up and down the kinematic tree in exact $O(N_{\text{links}})$ linear time.
+- Because "hinge detachment" cannot even be expressed in generalized coordinates, **joints have mathematically zero gap or stretch even when a $1\,\text{kg}$ wrist lifts a ten-ton weight**! The trade-off is heavier per-tree matrix recursion and extra auxiliary constraints whenever links form a closed loop.
+
+---
+
 ## Scaling from 100 Bodies to 10,000 Bodies: Production Engine Architecture
 
 In roughly 1,500 lines of safe, readable Rust, `bevy_newton` simulates rigid bodies, SAT manifolds, rotational inertia, Coulomb friction, compliant joints, and deterministic snapshots. For indie games with 100 to 300 active rigid bodies on screen, our current pipeline finishes each tick in well under a millisecond.
@@ -277,9 +325,9 @@ Graduating from a 100-body educational engine to a 10,000-body production engine
 ![XPBD compliance springs alongside a spatial hash broadphase grid](images/svg/xpbd-compliance-broadphase.svg)
 
 ### 1. Spatial Broadphase Acceleration (Spatial Hashing & Dynamic BVH)
-A projectile in the top-left corner of the map cannot possibly collide with a crate in the bottom-right corner. Production broadphases prune distant pairs in near-$O(N)$ time using two classic structures:
+A projectile in the top-left corner of the map cannot possibly collide with a crate in the bottom-right corner—there is no reason to run `aabb_a.intersects(&aabb_b)` on them (recall that an **AABB**, or *Axis-Aligned Bounding Box*, is a non-rotated screen-aligned `[min, max]` rectangle that tests overlap in just four float comparisons). Production broadphases prune distant pairs in near-$O(N)$ time using two classic spatial structures:
 - **Uniform Spatial Hash Grid**: Partition 2D space into square cells of width $\approx 2 \times \text{average body diameter}$, hashing every AABB into the integer `(gx, gy)` cells it overlaps. Only bodies sharing a cell are tested for AABB overlap. For roughly uniform body sizes (marbles, debris, particle fluids), fifty lines of grid hashing speeds up pair collection by orders of magnitude.
-- **Dynamic Bounding Volume Hierarchy (BVH) / Sweep-and-Prune**: When tiny $0.1\,\text{m}$ bullets coexist with $200\,\text{m}$ starships, a fixed grid forces huge bodies into thousands of cells. An incrementally updated binary AABB tree (using padded "fat AABBs" so minor jitter does not trigger tree rebuilds) handles arbitrary size ratios cleanly while doubling as an $O(\log N)$ accelerator for raycasts and shapecasts.
+- **Dynamic Bounding Volume Hierarchy (BVH) & Sweep-and-Prune (SAP)**: When tiny $0.1\,\text{m}$ bullets coexist with $200\,\text{m}$ starships, a fixed grid forces huge bodies into thousands of cells. A **BVH** organizes colliders into a binary tree of nested bounding boxes ("big region boxes containing medium cluster boxes containing individual bodies")—whenever two parent boxes miss each other, thousands of child pairs are skipped in a single comparison! (**SAP**, short for *Sweep and Prune*, instead projects AABB intervals onto coordinate axes and maintains sorted lists in near-$O(N)$ time by exploiting frame-to-frame coherence.) Incrementally updated Dynamic BVH trees use padded "fat AABBs" so minor jitter never triggers rebuilds, doubling as an $O(\log N)$ accelerator for raycasts and shapecasts.
 
 ![World-space padded AABB envelopes around rotated shapes and two-stage Broadphase-to-Narrowphase pruning](images/svg/aabb-broadphase-pruning.svg)
 
@@ -287,10 +335,10 @@ A projectile in the top-left corner of the map cannot possibly collide with a cr
 In a fortress built from 5,000 stacked stone blocks, firing a cannonball into the west gate leaves 4,500 bricks on the east wall completely undisturbed. Integrating gravity and solving 12 substeps of contact constraints on 4,500 motionless bricks every frame wastes $90\%$ of your CPU!
 - Production engines build an undirected **constraint graph** (bodies as nodes, active contacts and joints as edges) and extract connected components called **Simulation Islands**.
 - Whenever every body in an island keeps $\|\mathbf{v}\|$ and $|\omega|$ below a small threshold for half a second, the engine tags that island `Sleeping` and skips it completely during integration and solving—dropping its CPU cost to **zero** until an awake body's AABB overlaps a sleeping collider and wakes the island back up.
-- Better yet, separate awake islands share zero bodies and can be solved in parallel across Bevy's multi-threaded task pool! For single giant piles, engines partition constraints via **Graph Coloring** so no two constraints of the same color touch the same body, solving 4 to 8 contacts simultaneously in SIMD registers without data races.
+- Separate awake islands share zero bodies and can be solved in parallel across multi-core thread pools! For single giant piles, engines partition constraints via **Graph Coloring**—grouping contacts so no two constraints of the same color touch the same body—and crunch 4 to 8 independent contacts simultaneously inside **SIMD** hardware vector registers (*Single Instruction, Multiple Data*—one CPU instruction executing 4 or 8 float operations in lockstep) with zero memory race conditions.
 
 ### 3. Continuous Collision Detection (Swept CCD & Speculative Contacts)
-Twelve substeps shrink our timestep to $1/720\,\text{s}$, stopping everyday fast objects cleanly. Yet a $0.02\,\text{m}$-radius sniper round flying at $800\,\text{m/s}$ still travels $1.11\,\text{m}$ per substep—enough to skip straight past a thin wall. Production engines let fast projectiles opt into **Swept CCD**: casting the moving shape along $[\mathbf{p}_{\text{prev}}, \mathbf{p}]$ against candidate obstacles to find the exact earliest Time of Impact $\text{TOI} \in [0, 1]$ (or generating **speculative contact constraints** ahead of impact) so paper-thin walls stop hypersonic projectiles reliably.
+Twelve substeps shrink our timestep to $1/720\,\text{s}$, stopping everyday fast objects cleanly. Yet a $0.02\,\text{m}$-radius sniper round flying at $800\,\text{m/s}$ still travels $1.11\,\text{m}$ per substep—enough to skip straight past a thin wall. Production engines let fast projectiles opt into **Swept CCD (*Continuous Collision Detection*)**: instead of checking overlap only at the discrete end of a substep, the engine sweeps the moving circle or capsule along the continuous segment $[\mathbf{p}_{\text{prev}}, \mathbf{p}]$ to find the exact earliest **Time of Impact ($\text{TOI} \in [0, 1]$)** and rewinds the body onto the surface—or injects **speculative contact constraints** ahead of impact so paper-thin walls stop hypersonic bullets reliably.
 
 Here is how `bevy_newton`'s architecture maps directly onto those production upgrades:
 
@@ -317,7 +365,23 @@ In January 2022, indie developer **Johan Helsing** wanted a physics engine for h
 
 Soon afterward, Finnish developer **Joona Aalto (`Jondolf`)** picked up that torch—starting from Johan Helsing's tutorial concepts and building a full-scale 2D and 3D native Bevy ECS physics engine initially named `bevy_xpbd`. Over the next two years, the community expanded it with `parry`-powered convex polygon and trimesh collision detection, Dynamic BVH broadphase trees, revolute/prismatic/spherical joints, simulation island sleeping, swept CCD, and spatial raycasting/shapecasting pipelines.
 
-At the same time, real-time physics research kept moving forward: while building Box2D v3, Erin Catto published *Solver2D*, comparing XPBD substepping against **TGS Soft** (Temporal Gauss-Seidel impulse solving with frequency/damping soft constraints) under extreme mass ratios. Absorbing those advances into its solver core, `bevy_xpbd` outgrew its original name and rebranded into **[Avian](https://github.com/Jondolf/avian)** (`avian2d` and `avian3d`)—now the premier native ECS physics engine for Bevy.
+At the same time, real-time physics research kept moving forward: while building Box2D v3, Erin Catto published *Solver2D*, comparing XPBD substepping against **TGS Soft** (*Temporal Gauss-Seidel with Soft Constraints*—dividing each frame into small substeps just like XPBD, while solving harmonic-oscillator soft impulses in velocity space) under extreme mass ratios. Absorbing those advances into its solver core, `bevy_xpbd` outgrew its original name and rebranded into **[Avian](https://github.com/Jondolf/avian)** (`avian2d` and `avian3d`)—now the premier native ECS physics engine for Bevy.
+
+---
+
+## Choosing a Physics Engine in Practice: Complete Ecosystem Guide
+
+Having built a working 2D physics engine from first principles, you now understand what lives inside every commercial physics black box. When starting your next game, robotics simulation, or research prototype, how do you pick the right engine for the job? Here is a practical field guide across today's major engines:
+
+| Physics Engine | Language & Ecosystem | Core Solver Architecture | Standout Strengths | Best Project Fit |
+| :--- | :--- | :--- | :--- | :--- |
+| **`Avian` (`avian2d` / `avian3d`)** | Pure Rust (Native Bevy ECS) | Substepped TGS Soft / XPBD lineage + `Parry` collision geometry | First-class Bevy ECS components & schedules, ergonomic API, built-in spatial queries, sleeping islands & `Gizmos` | **Default top pick for 2D & 3D games built in Bevy** |
+| **`Rapier` (`rapier2d` / `rapier3d`)** | Pure Rust (Bevy, standalone Rust & JS/WASM) | Sequential Impulse / TGS velocity solver + optional Featherstone `MultibodyJoint` | Opt-in `enhanced-determinism` delivers **bit-exact cross-platform (`x86`/ARM/WASM) determinism**; fast WebAssembly builds | Cross-platform rollback multiplayer games, browser physics games, Rust apps needing reduced-coordinate robot joints |
+| **`Box2D v3`** | C17 (bindings in nearly every language) | Multi-core graph-colored SIMD + `TGS Soft` substepped impulse solver | Two decades of 2D battle-testing; Erin Catto's v3 rewrite handles thousands of stacked 2D bodies at blistering speed | Custom C/C++ 2D engines and commercial 2D games demanding peak pile density and tuning polish |
+| **`Jolt Physics`** | C++17 (Godot 4's default 3D engine) | Lock-free multi-core job graph + Sequential Impulse + `CROSS_PLATFORM_DETERMINISTIC` | Built for *Horizon Forbidden West*; scales effortlessly across 16+ CPU cores and ships with `JoltViewer` `.jor` telemetry | Large-scale 3D open-world action games, cross-play multiplayer titles, Godot 4 3D projects |
+| **`NVIDIA PhysX 5`** | C++ / CUDA (Unity & Unreal 3D foundation) | `TGS` rigid solver + Featherstone Articulations + **GPU XPBD** cloth/soft-body/fluids | Massive battle-tested AAA feature set; direct GPU acceleration for millions of coupled cloth, fluid, and deformable particles | Unreal / Unity 3D productions, heavy destruction, coupled rigid-body + soft-body/fluid sandboxes |
+| **`MuJoCo`** | C / Python (Open-sourced by DeepMind) | Generalized (Reduced) Coordinates + convex-optimization 5D/6D frictional contact cones | Zero joint stretching at any mass ratio, smooth differentiable contacts with rolling/torsional friction, huge throughput | **Robotics control, reinforcement learning (RL) training, biomechanics & dexterous manipulation** |
+| **Custom XPBD (`bevy_newton` style)** | Any language (~1,500 lines of code) | Direct position projection + compliance $\tilde{\alpha} = \alpha / h^2$ + high-frequency substeps | Zero black boxes; trivial to hack custom gravity fields, non-Euclidean portals, rope bridges, or bespoke gameplay rules | Mechanics-driven indie games (*Noita*-style sandboxes, soft-body puzzlers), education & rapid solver prototyping |
 
 ```admonish info title="Where to Go Next"
 Because you derived and implemented every layer of `bevy_newton` from scratch, primary research papers and production engine codebases will now read like familiar territory:

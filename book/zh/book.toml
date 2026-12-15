@@ -1,7 +1,7 @@
 [book]
 title = "从零构建 Bevy 2D XPBD 物理引擎"
 authors = ["VitalyR"]
-description = "基于现代 Bevy ECS 从零手写 2D XPBD 刚体物理引擎：碰撞检测、子步求解、分离轴定理、二维旋转、调试工具与库仑摩擦"
+description = "零基础入门游戏物理引擎原理与现代 Bevy 2D XPBD 实战：从积分器、碰撞检测、SAT、旋转动力学到库仑摩擦，横向对比 Box2D、Rapier、Jolt、PhysX 与 Avian 的工程取舍"
 language = "zh"
 src = "src"
 

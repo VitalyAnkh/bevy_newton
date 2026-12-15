@@ -1,7 +1,7 @@
 [book]
 title = "Building a 2D XPBD Physics Engine in Bevy"
 authors = ["VitalyR"]
-description = "Build a 2D XPBD rigid-body physics engine from scratch in modern Bevy ECS: collision detection, substepping, SAT, 2D rotation, debug tooling, and Coulomb friction"
+description = "A zero-prerequisite guide to game physics engines and hands-on 2D XPBD in modern Bevy: integrators, collision detection, SAT, 2D rotation, debug tooling, Coulomb friction, and real-world trade-offs across Box2D, Rapier, Jolt, PhysX, and Avian"
 language = "en"
 src = "src"
 

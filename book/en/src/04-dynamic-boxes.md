@@ -9,7 +9,7 @@ In Chapter 02's marble pour, rectangles existed purely as immovable props (`Stat
 
 ![Dynamic crates and spheres colliding mid-air and tumbling down angled shelves](images/ch04-dynamic-boxes.png)
 
-In this chapter we first collapse all shape combinations into a **zero-`unsafe`, single-pass narrowphase dispatcher** built on Bevy `0.20`'s `get_many_mut`. Then we derive the 2D **Separating Axis Theorem (SAT)** and **Sutherland-Hodgman reference/incident face clipping** from scratch—producing exact 1- or 2-point contact manifolds in under 90 lines of pure `Vec2` math with zero external collision crates.
+In this chapter we first collapse all shape combinations into a **zero-`unsafe`, single-pass narrowphase dispatcher** built on Bevy `0.20`'s `get_many_mut`. Next, we step back to explain the geometric ground rules shared by every physics engine—**convex vs. concave shapes** and the two pillars of narrowphase collision (**SAT** vs. **GJK + EPA**). Finally, we derive the 2D **Separating Axis Theorem (SAT)** and **Sutherland-Hodgman reference/incident face clipping** from scratch, producing exact 1- or 2-point contact manifolds in under 90 lines of pure `Vec2` math with zero external collision crates.
 
 ---
 
@@ -133,6 +133,41 @@ In Bevy `0.20`, both disappear:
 
 ---
 
+## Geometry Foundations Across Engines: Convexity, Concave Shapes & SAT vs. GJK + EPA
+
+Before diving into rectangle projection equations, let's answer two foundational questions every newcomer to physics engines wonders about: **Why does every physics engine manual insist that dynamic polygon colliders must be *convex*? And how does our Separating Axis Theorem (SAT) relate to the famous `GJK / EPA` algorithms inside `Bullet`, `PhysX`, `Jolt`, and `Rapier`?**
+
+### 1. Convex vs. Concave Shapes: Why Core Collision Solvers Demand Convexity
+
+You don't need a textbook topology course to tell convex and concave apart—two everyday visual tests settle it immediately:
+- **The Rubber-Band Test**: Hammer pegs around a shape's outer perimeter and stretch an elastic rubber band around them. If the band hugs every edge snugly without bridging over any hollow dent (circles, rectangles, triangles, hexagons), the shape is **convex**. If the band bridges across an inward bay or cave (an `L`-shaped Tetris piece, crescent moon, hollow bowl, or sword hilt), the shape is **concave**.
+- **The Line-of-Sight Test**: Pick any two points inside the shape and connect them with a straight line segment. If that segment never steps outside the shape for *every* pair of interior points, it is convex; if a line between two interior points crosses empty air (like the two tips of a `U`-shaped horseshoe magnet), it is concave.
+
+Why do **`Box2D`, `Rapier`, `PhysX`, `Jolt`, and `Bullet`** restrict their core narrowphase math strictly to convex primitives? Because when two convex shapes overlap, their shadow along any axis forms **one unbroken interval**, their intersection region is a single connected piece, and a well-defined shortest pushout vector exists. Drop a concave `U`-shaped bowl onto a wooden plank, by contrast, and its left and right rims pierce the plank at two disconnected locations simultaneously—shattering single-interval assumptions and trapping local hill-climbing solvers in false minima.
+
+How, then, do real games collide concave chairs, car chassis, doughnut rings, and canyon terrain? Every production engine relies on three standard pipelines:
+1. **Compound Shapes (preferred for dynamic props)**: Build a concave chair by attaching 6 simple convex primitives ("1 seat box + 1 backrest box + 4 capsule legs") to a single rigid-body entity sharing one center of mass and moment of inertia. Designers in Unity, Unreal, Godot, `Jolt`, and `Rapier` favor compound primitives because analytic primitives run fastest and yield clean, jitter-free contact normals.
+2. **Automated Convex Decomposition (`V-HACD`)**: For intricate dynamic meshes (shattered rock chunks or ornate weapons), asset pipelines run **V-HACD (Volumetric Hierarchical Approximate Convex Decomposition)** offline at import time, slicing the concave mesh into a cluster of fitted convex hulls.
+3. **Static Triangle Meshes & Heightfields (`TriMesh` / `Heightfield`)**: Immovable world terrain keeps thousands of raw triangles—even though the whole canyon is concave, **each individual triangle is convex**! Spatial trees (`BVH`) prune the terrain down to the 2–3 triangles touching a moving body and test each convex triangle individually.
+
+### 2. The Two Pillars of Narrowphase: SAT vs. GJK + EPA (Minkowski Difference)
+
+Once primitives are convex, virtually every rigid-body engine on Earth builds narrowphase detection on two classic geometric pillars:
+
+![The two pillars of narrowphase collision: SAT flashlight axis projections vs GJK Minkowski Difference origin test](images/svg/ch04-sat-vs-gjk-minkowski.svg)
+
+1. **The Separating Axis Theorem (SAT, our focus here)**:
+   Cast parallel shadows onto candidate edge-normal walls. Finding even one gap proves non-intersection; when all candidate walls overlap, the shallowest overlap gives the exact separating normal and penetration depth. For low-face-count shapes like 2D oriented boxes (**4 axes**) or 3D boxes ($3 + 3 + 3\times 3 = \mathbf{15}$ axes), specialized SAT is pure straight-line dot products—zero iterative loops, zero convergence edge cases, and rock-solid even under deep overlap.
+2. **Minkowski Difference & GJK + EPA (the universal convex workhorse)**:
+   What if your 3D engine supports spheres, capsules, cylinders, cones, *and* 64-vertex convex hulls? Writing pairwise axis formulas for every shape pair would explode. In 1988, Gilbert, Johnson, and Keerthi (**GJK**) reframed collision around one clever observation:
+   *"Shape $A$ and Shape $B$ touch if and only if they share at least one point $\mathbf{p}$—which means $\mathbf{p} - \mathbf{p} = (0, 0)$ lies inside the subtracted point cloud $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$!"*
+   That combined convex shape $A \ominus B$ is the **Minkowski Difference** (geometrically equivalent to shrinking $B$ to a point while inflating $A$ by $B$'s dimensions). Better still, GJK never constructs all of $A \ominus B$: it only asks each shape for a three-line **Support Function** (*"return your furthest point along direction $\mathbf{d}$"*) and iteratively updates a tiny triangle (or 3D tetrahedron) stepping toward the origin $(0,0)$ in 3–5 iterations!
+   There is one catch: once two bodies *already penetrate* (the origin sits strictly inside $A \ominus B$), GJK only reports *"hit"* without knowing the shortest exit normal. Engines must then run a second pass called **EPA (Expanding Polytope Algorithm)**, inflating the inner triangle outward like a balloon until it touches the closest boundary wall of $A \ominus B$.
+
+Open the source code of **`Bullet`, `PhysX`, `Jolt Physics`, or `Rapier`'s `Parry` geometry library** and you will find a **hybrid dispatch table**: dedicated analytic solvers and specialized **SAT** handle `Sphere`, `Capsule`, and `Box-Box` pairs (which make up over $80\%$ of real game contacts, avoiding EPA's iterative cost and grazing-margin quirks), while **GJK + EPA** handles general convex polyhedra and swept shape casts. Writing 4-axis SAT in `bevy_newton` puts you face to face with the exact fast path used in production engines.
+
+---
+
 ## The 2D Separating Axis Theorem (SAT), Derived Step by Step
 
 Given two arbitrary oriented rectangles in world space—Box A $(\mathbf{p}_A, \theta_A, \mathbf{s}_A)$ and Box B $(\mathbf{p}_B, \theta_B, \mathbf{s}_B)$—how do we determine whether they intersect and find the **Minimum Translation Vector (MTV)** that separates them?
@@ -186,6 +221,12 @@ Testing $\mathbf{L} \in \{\mathbf{u}_A, \mathbf{v}_A, \mathbf{u}_B, \mathbf{v}_B
 SAT tells us *which direction* to push ($\mathbf{n}$) and *how far* ($d_{\min}$), **not *where* the boxes touch**:
 - When a tilted crate's **corner pokes into** another crate's side, contact occurs at **1 point** (that penetrating vertex), creating an off-center lever arm that spins both crates (Chapter 05).
 - When a flat crate **rests squarely atop** another flat crate, contact spans an entire shared line segment. Emitting only a single midpoint turns the contact into a frictionless pinhead pivot that rocks back and forth; clipping the shared segment emits **2 contact points** at the segment endpoints, locking flat stacks dead level.
+
+```admonish info title="Why 2 Points in 2D (and 4 in 3D)? Support Polygons, Feature IDs & 2×2 Block Solvers"
+Set a flat brick on a table. If your narrowphase emits only **1 contact point** at the center of the bottom face, the brick balances on a single seesaw fulcrum—any slight asymmetry tips it left, then right. In 2D, the **2 endpoints** of the clipped contact segment span the entire support base.
+
+In **3D engines (`PhysX`, `Bullet`, `Jolt`, `Rapier3D`)**, clipping one cube face against another can produce an 8-vertex polygon. Solving all 8 points wastes cycles, so 3D engines run **manifold reduction**: keeping the deepest penetrating point plus the 3 points that enclose the **largest quad support area**, reducing every 3D face contact to a stable **4-point manifold**. Production solvers (`Box2D`, `Rapier`, `Jolt`) also tag each clipped point with its **Feature ID** (which reference edge clipped which incident vertex) to match warm-started impulses across frames (Chapter 03), and solve the two corners of a 2D flat face *together* via a **$2\times 2$ simultaneous Block Solver** (Chapter 05) so symmetric stacks never rock!
+```
 
 Where Johan Helsing's 2022 Part 5 outsourced contact-point generation to `parry2d` + `nalgebra`, `bevy_newton` implements complete 2D **Sutherland-Hodgman reference/incident face clipping** directly in `src/collision.rs`:
 
