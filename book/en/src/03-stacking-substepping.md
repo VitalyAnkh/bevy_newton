@@ -175,21 +175,20 @@ Modern Bevy `0.20` makes nested simulation loops first-class via custom schedule
 
 ```mermaid
 flowchart TD
-    Tick["FixedUpdate Tick (Δt = 1/60 s, .run_if(physics_should_run))"] --> Broad["PhysicsSet::Broadphase (Once per frame)"]
-    subgraph Broadphase["Broadphase Pass"]
-        U["update_aabbs (inflate by 2·Δt·|v| margin)"] --> C["collect_collision_pairs -> Res&lt;CollisionPairs&gt;"]
+    subgraph Outer["FixedUpdate Outer Pipeline (Δt = 1/60 s, .run_if(physics_should_run))"]
+        direction LR
+        U["① update_aabbs<br/>2·Δt·|v| margin"] --> C["② collect_collision_pairs<br/>Res&lt;CollisionPairs&gt;"]
+        C --> Sub["③ run_substep_schedule<br/>Run sub-schedule N×"]
+        Sub --> Sync["④ SyncTransforms<br/>Sync Transform & step flag"]
     end
-    Broad --> U
-    C --> SubEntry["PhysicsSet::Substeps: run_substep_schedule(&mut World)"]
-    SubEntry --> CalcDt["Insert SubstepDt(Δt / N), loop k = 1..=N"]
-    subgraph SubLoop["PhysicsSubstepSchedule (Runs N = SubstepCount times)"]
-        S1["SubstepSet::Integrate (integrate: gravity & PreSolveVel)"] --> S2["SubstepSet::SolvePositions (solve_positions -> solve_distance_joints)"]
-        S2 --> S3["SubstepSet::UpdateVelocities (update_velocities: (p - p_prev) / sub_dt)"]
-        S3 --> S4["SubstepSet::SolveVelocities (solve_velocities: restitution & friction)"]
+    subgraph SubLoop["PhysicsSubstepSchedule Inner Loop (k = 1..=N, SubstepDt = Δt / N)"]
+        direction LR
+        S1["① Integrate<br/>Gravity & PreSolveVel"] --> S2["② SolvePositions<br/>Contacts & joints"]
+        S2 --> S3["③ UpdateVelocities<br/>(p - p_prev) / sub_dt"]
+        S3 --> S4["④ SolveVelocities<br/>Restitution & friction"]
+        S4 -->|"k < N"| S1
     end
-    CalcDt --> S1
-    S4 -->|"k < N: next substep"| S1
-    S4 -->|"k == N: loop complete"| Sync["PhysicsSet::SyncTransforms (Once per frame: sync_transforms -> consume_step_once)"]
+    Outer --> SubLoop
 ```
 
 ### 1. Substep Resources (`src/components.rs`)

@@ -1,145 +1,145 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-in" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <marker id="in-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669" />
     </marker>
     <marker id="in-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="in-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#64748b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#475569" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
     Deep-Tunneling Rescue: Comparing All 4 Face Escape Distances Inside an AABB
   </text>
 
-  <!-- ==================== LEFT PANEL: WIDE SHELF TUNNELING GEOMETRY ==================== -->
-  <rect x="28" y="58" width="564" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
-  <rect x="30" y="60" width="560" height="450" rx="11" fill="url(#grid-in)"/>
+  
+  <rect x="28" y="58" width="564" height="454" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="30" y="60" width="560" height="450" rx="11" fill="url(#grid-in)" />
 
-  <!-- Incoming High-Speed Marble Ghost Above Shelf -->
-  <circle cx="348" cy="122" r="42" fill="#38bdf8" fill-opacity="0.10" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 4"/>
-  <line x1="348" y1="122" x2="348" y2="250" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#in-coral)"/>
-  <text x="272" y="130" text-anchor="end" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  
+  <circle cx="348" cy="122" r="42" fill="#0284c7" fill-opacity="0.10" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="5 4" />
+  <line x1="348" y1="122" x2="348" y2="250" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#in-coral)" />
+  <text x="272" y="130" text-anchor="end" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     Fast fall v·Δt &gt; r
   </text>
 
-  <!-- Wide Thin Shelf AABB: center (310, 290), half = (210, 56) -> x: 100..520, y: 234..346 -->
-  <rect x="100" y="234" width="420" height="112" rx="4" fill="#1e293b" fill-opacity="0.92" stroke="#cbd5e1" stroke-width="2.4"/>
+  
+  <rect x="100" y="234" width="420" height="112" rx="4" fill="#e2e8f0" fill-opacity="0.92" stroke="#475569" stroke-width="2.4" />
 
-  <!-- Solved Rescued Circle Resting Tangent on Top Face y = 234 (center = (348, 192), r = 42) -->
-  <circle cx="348" cy="192" r="42" fill="#34d399" fill-opacity="0.18" stroke="#34d399" stroke-width="2.4" stroke-dasharray="6 3"/>
-  <circle cx="348" cy="192" r="4.5" fill="#34d399"/>
-  <text x="402" y="186" text-anchor="start" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <circle cx="348" cy="192" r="42" fill="#059669" fill-opacity="0.18" stroke="#059669" stroke-width="2.4" stroke-dasharray="6 3" />
+  <circle cx="348" cy="192" r="4.5" fill="#059669" />
+  <text x="402" y="186" text-anchor="start" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Rescued: c + (r + d_top)·n
   </text>
 
-  <!-- Embedded Circle Center c = (348, 258), r = 42 (24px below top face y=234!) -->
-  <circle cx="348" cy="258" r="42" fill="#fb7185" fill-opacity="0.22" stroke="#fb7185" stroke-width="2.2"/>
-  <circle cx="348" cy="258" r="5" fill="#fb7185"/>
+  
+  <circle cx="348" cy="258" r="42" fill="#e11d48" fill-opacity="0.22" stroke="#e11d48" stroke-width="2.2" />
+  <circle cx="348" cy="258" r="5" fill="#e11d48" />
 
-  <!-- 4 Candidate Escape Arrows from c = (348, 258) to all 4 faces -->
-  <!-- 1. Left face (x = 100): dist = 248 px -->
-  <line x1="348" y1="258" x2="104" y2="258" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#in-slate)"/>
-  <text x="206" y="250" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+  
+  
+  <line x1="348" y1="258" x2="104" y2="258" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#in-slate)" />
+  <text x="206" y="250" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
     d_left = hx + cx = 248
   </text>
 
-  <!-- 2. Right face (x = 520): dist = 172 px -->
-  <line x1="348" y1="258" x2="516" y2="258" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#in-slate)"/>
-  <text x="454" y="250" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+  
+  <line x1="348" y1="258" x2="516" y2="258" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#in-slate)" />
+  <text x="454" y="250" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
     d_right = 172
   </text>
 
-  <!-- 3. Bottom face (y = 346): dist = 88 px -->
-  <line x1="348" y1="258" x2="348" y2="342" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#in-slate)"/>
-  <text x="360" y="330" text-anchor="start" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+  
+  <line x1="348" y1="258" x2="348" y2="342" stroke="#64748b" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#in-slate)" />
+  <text x="360" y="330" text-anchor="start" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
     d_bot = 88 (wrong face)
   </text>
 
-  <!-- 4. Top face (y = 234): dist = 24 px -> MINIMUM! -->
-  <line x1="348" y1="258" x2="348" y2="198" stroke="#34d399" stroke-width="3.2" marker-end="url(#in-emerald)"/>
-  <rect x="136" y="278" width="194" height="26" rx="5" fill="#0f172a" stroke="#34d399" stroke-width="1.3"/>
-  <text x="233" y="295" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <line x1="348" y1="258" x2="348" y2="198" stroke="#059669" stroke-width="3.2" marker-end="url(#in-emerald)" />
+  <rect x="136" y="278" width="194" height="26" rx="5" fill="#ffffff" stroke="#059669" stroke-width="1.3" />
+  <text x="233" y="295" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     d_top = hy - cy = 24 (MIN!)
   </text>
 
-  <!-- Bottom Warning Callout inside Left Panel -->
-  <rect x="52" y="388" width="516" height="102" rx="9" fill="#131c31" stroke="#fb7185" stroke-width="1.3"/>
-  <text x="70" y="414" fill="#fda4af" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="52" y="388" width="516" height="102" rx="9" fill="#f5f2eb" stroke="#e11d48" stroke-width="1.3" />
+  <text x="70" y="414" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     Why Picking the Wrong Axis Breaks Thin Shelves:
   </text>
-  <text x="70" y="438" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="70" y="438" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     • Choosing a fixed fallback normal like (1, 0) teleports the marble 172 px sideways
   </text>
-  <text x="70" y="458" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="70" y="458" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     • Using d = r - d_top instead of d = r + d_top leaves the bottom half buried!
   </text>
-  <text x="70" y="478" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
+  <text x="70" y="478" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
     • True penetration depth when center is inside:  d = r + min(dx, dy)
   </text>
 
-  <!-- ==================== RIGHT PANEL: EXACT BRANCH LOGIC ==================== -->
-  <rect x="610" y="58" width="322" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
-  <text x="771" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+  
+  <rect x="610" y="58" width="322" height="454" rx="12" fill="#f4f1ea" stroke="#cbd5e1" stroke-width="1.5" />
+  <text x="771" y="88" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
     Inside-AABB Algorithm
   </text>
 
-  <!-- Step 1 -->
-  <rect x="626" y="108" width="290" height="108" rx="8" fill="#0f172a" stroke="#fb7185" stroke-width="1.4"/>
-  <text x="640" y="130" fill="#fb7185" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="626" y="108" width="290" height="108" rx="8" fill="#ffffff" stroke="#e11d48" stroke-width="1.4" />
+  <text x="640" y="130" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     1. Detect Interior Center
   </text>
-  <text x="640" y="156" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="156" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     |c.x| ≤ hx  &amp;&amp;  |c.y| ≤ hy
   </text>
-  <text x="640" y="180" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+  <text x="640" y="180" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
     (|c - clamp(c)| &lt; 1e-6)
   </text>
-  <text x="640" y="202" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="640" y="202" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Avoids 0 / 0 normalization NaN!
   </text>
 
-  <!-- Step 2 -->
-  <rect x="626" y="232" width="290" height="122" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.4"/>
-  <text x="640" y="254" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="626" y="232" width="290" height="122" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.4" />
+  <text x="640" y="254" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     2. Compute Nearest Face Gaps
   </text>
-  <text x="640" y="280" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="640" y="280" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     dx = hx - |c.x| ≥ 0
   </text>
-  <text x="640" y="304" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="640" y="304" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     dy = hy - |c.y| ≥ 0
   </text>
-  <text x="640" y="334" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="640" y="334" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     sign(c.x), sign(c.y) select ± face side
   </text>
 
-  <!-- Step 3 -->
-  <rect x="626" y="370" width="290" height="124" rx="8" fill="#0f172a" stroke="#34d399" stroke-width="1.5"/>
-  <text x="640" y="392" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="626" y="370" width="290" height="124" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+  <text x="640" y="392" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     3. Shallowest Axis Pushout
   </text>
-  <text x="640" y="418" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="418" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     if dx &lt; dy:
   </text>
-  <text x="640" y="438" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="438" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
       n = (sign(c.x), 0), d = r + dx
   </text>
-  <text x="640" y="460" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="460" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     else:
   </text>
-  <text x="640" y="480" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="480" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
       n = (0, sign(c.y)), d = r + dy
   </text>
 </svg>

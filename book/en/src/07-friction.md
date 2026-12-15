@@ -183,18 +183,22 @@ Look at the angular updates in the last line: when an unspun ball skids across a
 Here is how normal contact solving, position-level static friction, and velocity-level dynamic friction fit together inside each XPBD substep:
 
 ```mermaid
-flowchart TD
-    A["integrate: Apply gravity & record PrevPos / PrevRot"] --> B["solve_positions: Normal non-penetration solve"]
-    B --> C["Record normal multiplier λ_n & lever arms r_a, r_b"]
-    C --> D["Reconstruct material-point slip & tangential vector Δp_t"]
-    D --> E{"Static cone check: Δλ_t <= μ_s * λ_n ?"}
-    E -- "Yes (Static lock)" --> F["Pull back Pos & Rot in position space (zero creep)"]
-    E -- "No (Kinetic break)" --> G["Return 0.0 in position space (no double-counting)"]
-    F --> H["update_velocities: Derive Vel & AngVel from Δpos, Δrot / Δt_sub"]
-    G --> H
-    H --> I["solve_velocities: Compute tangential contact velocity v_t"]
-    I --> J["Apply clamped kinetic impulse j_t = min(|v_t|/w_t, μ_d * λ_n / Δt_sub)"]
-    J --> K["Normal restitution bounce"]
+flowchart TB
+    subgraph PosStage["① Position-Space Pass (integrate -> solve_positions)"]
+        direction LR
+        A["integrate<br/>PrevPos / PrevRot"] --> B["Normal solve<br/>λ_n & r_a, r_b"]
+        B --> D["Anchor slip<br/>Tangent Δp_t"]
+        D --> E{"Δλ_t <= μ_s λ_n?"}
+        E -- "Yes" --> F["Pull back Pos/Rot<br/>(zero-creep lock)"]
+        E -- "No" --> G["Return 0.0<br/>(no double-count)"]
+    end
+    subgraph VelStage["② Velocity-Space Pass (update_velocities -> solve_velocities)"]
+        direction LR
+        H["update_velocities<br/>Derive Vel/AngVel"] --> I["Tangential<br/>speed v_t"]
+        I --> J["Clamped kinetic j_t<br/>min(|v_t|/w_t, μ_d λ_n/h)"]
+        J --> K["Restitution<br/>bounce"]
+    end
+    PosStage --> VelStage
 ```
 
 ---

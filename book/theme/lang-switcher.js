@@ -1,7 +1,12 @@
 (function () {
   "use strict";
 
-  var STORAGE_KEY = "bevy_newton_lang";
+  var LANG_STORAGE_KEY = "bevy_newton_lang";
+  var FONT_STORAGE_KEY = "bevy_newton_font_size";
+  var FONT_DEFAULT = 18;
+  var FONT_MIN = 14;
+  var FONT_MAX = 26;
+  var FONT_STEP = 1;
 
   function detectCurrentLang() {
     var htmlLang = (document.documentElement.getAttribute("lang") || "").toLowerCase();
@@ -17,17 +22,14 @@
     var path = window.location.pathname || "";
     var hash = window.location.hash || "";
 
-    // Case 1: URL ends with `/zh` or `/en` without trailing slash
     if (path.endsWith("/" + currentLang)) {
       return "./" + targetLang + "/index.html" + hash;
     }
 
-    // Case 2: URL ends with `/zh/` or `/en/`
     if (path.endsWith("/")) {
       return "../" + targetLang + "/index.html" + hash;
     }
 
-    // Case 3: Standard chapter HTML page `/.../zh/01-ball-collisions.html`
     var lastSlash = path.lastIndexOf("/");
     var page = lastSlash >= 0 ? path.slice(lastSlash + 1) : "index.html";
     if (!page || page.indexOf(".html") === -1) {
@@ -36,51 +38,166 @@
     return "../" + targetLang + "/" + page + hash;
   }
 
-  function saveLangPref(lang) {
+  function saveStorage(key, val) {
     try {
-      window.localStorage.setItem(STORAGE_KEY, lang);
-    } catch (_e) {
-      // Ignore storage errors under strict file:// privacy modes
+      window.localStorage.setItem(key, String(val));
+    } catch (_e) {}
+  }
+
+  function readSavedFontSize() {
+    try {
+      var raw = window.localStorage.getItem(FONT_STORAGE_KEY);
+      var parsed = parseInt(raw, 10);
+      if (parsed >= FONT_MIN && parsed <= FONT_MAX) {
+        return parsed;
+      }
+    } catch (_e) {}
+    return FONT_DEFAULT;
+  }
+
+  function findRightButtons() {
+    return (
+      document.querySelector("#menu-bar .right-buttons") ||
+      document.querySelector("#mdbook-menu-bar .right-buttons") ||
+      document.querySelector(".right-buttons")
+    );
+  }
+
+  function mountFontSizeControls(rightButtons, currentLang) {
+    if (!rightButtons || document.getElementById("bn-font-controls")) return;
+
+    var isZh = currentLang === "zh";
+    var currentSize = readSavedFontSize();
+
+    var group = document.createElement("div");
+    group.id = "bn-font-controls";
+    group.className = "bn-font-group";
+    group.setAttribute("role", "group");
+    group.setAttribute(
+      "aria-label",
+      isZh ? "正文字号调节 (Font size controls)" : "Reader font size controls"
+    );
+
+    var decBtn = document.createElement("button");
+    decBtn.type = "button";
+    decBtn.id = "bn-font-dec";
+    decBtn.className = "bn-font-btn";
+    decBtn.textContent = "A-";
+    decBtn.title = isZh ? "减小字号 (Alt + -)" : "Decrease font size (Alt + -)";
+    decBtn.setAttribute("aria-label", decBtn.title);
+
+    var resetBtn = document.createElement("button");
+    resetBtn.type = "button";
+    resetBtn.id = "bn-font-reset";
+    resetBtn.className = "bn-font-reset";
+
+    var incBtn = document.createElement("button");
+    incBtn.type = "button";
+    incBtn.id = "bn-font-inc";
+    incBtn.className = "bn-font-btn";
+    incBtn.textContent = "A+";
+    incBtn.title = isZh ? "增大字号 (Alt + =)" : "Increase font size (Alt + =)";
+    incBtn.setAttribute("aria-label", incBtn.title);
+
+    function applyFontSize(newSize, persist) {
+      var clamped = Math.max(FONT_MIN, Math.min(FONT_MAX, Math.round(newSize)));
+      currentSize = clamped;
+      document.documentElement.style.setProperty("--reader-font-size", clamped + "px");
+      if (persist) {
+        saveStorage(FONT_STORAGE_KEY, clamped);
+      }
+      var pct = Math.round((clamped / FONT_DEFAULT) * 100) + "%";
+      resetBtn.textContent = pct;
+      resetBtn.setAttribute("data-font-px", String(clamped));
+      var resetTitle = isZh
+        ? "当前字号 " + clamped + "px（点击重置为默认 " + FONT_DEFAULT + "px / Alt + 0）"
+        : "Font size: " + clamped + "px (click to reset to " + FONT_DEFAULT + "px / Alt + 0)";
+      resetBtn.title = resetTitle;
+      resetBtn.setAttribute("aria-label", resetTitle);
+      decBtn.disabled = clamped <= FONT_MIN;
+      incBtn.disabled = clamped >= FONT_MAX;
     }
+
+    decBtn.addEventListener("click", function () {
+      applyFontSize(currentSize - FONT_STEP, true);
+    });
+
+    incBtn.addEventListener("click", function () {
+      applyFontSize(currentSize + FONT_STEP, true);
+    });
+
+    resetBtn.addEventListener("click", function () {
+      applyFontSize(FONT_DEFAULT, true);
+    });
+
+    document.addEventListener("keydown", function (ev) {
+      if (!ev.altKey || ev.ctrlKey || ev.metaKey) return;
+      var tag = (ev.target && ev.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (ev.key === "-" || ev.key === "_") {
+        ev.preventDefault();
+        applyFontSize(currentSize - FONT_STEP, true);
+      } else if (ev.key === "=" || ev.key === "+") {
+        ev.preventDefault();
+        applyFontSize(currentSize + FONT_STEP, true);
+      } else if (ev.key === "0") {
+        ev.preventDefault();
+        applyFontSize(FONT_DEFAULT, true);
+      }
+    });
+
+    // Apply saved size (or explicit default on desktop) and update UI readout
+    if (currentSize !== FONT_DEFAULT || window.innerWidth > 640) {
+      applyFontSize(currentSize, false);
+    } else {
+      resetBtn.textContent = "100%";
+      resetBtn.setAttribute("data-font-px", String(FONT_DEFAULT));
+      resetBtn.title = isZh ? "重置默认字号" : "Reset default font size";
+    }
+
+    group.appendChild(decBtn);
+    group.appendChild(resetBtn);
+    group.appendChild(incBtn);
+    rightButtons.insertBefore(group, rightButtons.firstChild);
   }
 
   function mountLanguageSwitcher() {
-    var rightButtons =
-      document.querySelector("#menu-bar .right-buttons") ||
-      document.querySelector("#mdbook-menu-bar .right-buttons") ||
-      document.querySelector(".right-buttons");
+    var rightButtons = findRightButtons();
     if (!rightButtons) return;
-    if (document.getElementById("bn-lang-switcher")) return;
 
     var currentLang = detectCurrentLang();
-    saveLangPref(currentLang);
+    saveStorage(LANG_STORAGE_KEY, currentLang);
 
-    var targetLang = currentLang === "zh" ? "en" : "zh";
-    var label = currentLang === "zh" ? "English" : "简体中文";
-    var titleText =
-      currentLang === "zh"
-        ? "Switch to English version (切换到英文版)"
-        : "切换到简体中文版 (Switch to Simplified Chinese)";
+    if (!document.getElementById("bn-lang-switcher")) {
+      var targetLang = currentLang === "zh" ? "en" : "zh";
+      var label = currentLang === "zh" ? "English" : "简体中文";
+      var titleText =
+        currentLang === "zh"
+          ? "Switch to English version (切换到英文版)"
+          : "切换到简体中文版 (Switch to Simplified Chinese)";
 
-    var link = document.createElement("a");
-    link.id = "bn-lang-switcher";
-    link.className = "bn-lang-btn";
-    link.href = computeSwitchHref(currentLang, targetLang);
-    link.title = titleText;
-    link.setAttribute("aria-label", titleText);
-    link.innerHTML =
-      '<span class="bn-lang-icon" aria-hidden="true">🌐</span>' +
-      '<span class="bn-lang-label">' +
-      label +
-      "</span>";
-
-    link.addEventListener("click", function () {
-      saveLangPref(targetLang);
-      // Refresh href dynamically in case user clicked an in-page section anchor
+      var link = document.createElement("a");
+      link.id = "bn-lang-switcher";
+      link.className = "bn-lang-btn";
       link.href = computeSwitchHref(currentLang, targetLang);
-    });
+      link.title = titleText;
+      link.setAttribute("aria-label", titleText);
+      link.innerHTML =
+        '<span class="bn-lang-icon" aria-hidden="true">🌐</span>' +
+        '<span class="bn-lang-label">' +
+        label +
+        "</span>";
 
-    rightButtons.insertBefore(link, rightButtons.firstChild);
+      link.addEventListener("click", function () {
+        saveStorage(LANG_STORAGE_KEY, targetLang);
+        link.href = computeSwitchHref(currentLang, targetLang);
+      });
+
+      rightButtons.insertBefore(link, rightButtons.firstChild);
+    }
+
+    // Place font-size pill right before the language switcher pill
+    mountFontSizeControls(rightButtons, currentLang);
   }
 
   function patchCjkSearch() {

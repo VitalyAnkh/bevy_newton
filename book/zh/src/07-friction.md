@@ -181,18 +181,22 @@ $$\omega_a \leftarrow \omega_a - I_a^{-1} (\mathbf{r}_a \times j_t \mathbf{t}_v)
 我们可以用一张流程图串起单个子步内法向求解、位置级静摩擦与速度级动摩擦的完整协作关系：
 
 ```mermaid
-flowchart TD
-    A["integrate: 积分外力并记录 PrevPos / PrevRot"] --> B["solve_positions: 法向穿透修正"]
-    B --> C["获得法向乘子 λ_n 与接触力臂 r_a, r_b"]
-    C --> D["还原物质点位移并提取切向滑移 Δp_t"]
-    D --> E{"静摩擦锥判据: Δλ_t <= μ_s * λ_n ?"}
-    E -- "是 (未破锥)" --> F["位置空间直接回拉 Pos 与 Rot (零蠕变锁死)"]
-    E -- "否 (破锥滑动)" --> G["位置层返回 0.0 (不重复扣减位移)"]
-    F --> H["update_velocities: 由位移差与转角差导出 Vel / AngVel"]
-    G --> H
-    H --> I["solve_velocities: 计算接触点切向相对速度 v_t"]
-    I --> J["施加截断后的动摩擦冲量 j_t = min(|v_t|/w_t, μ_d * λ_n / Δt_sub)"]
-    J --> K["法向弹性恢复求解 Restitution"]
+flowchart TB
+    subgraph PosStage["① 位置空间阶段 (integrate -> solve_positions)"]
+        direction LR
+        A["integrate<br/>存 PrevPos / PrevRot"] --> B["法向求解 λ_n<br/>与力臂 r_a, r_b"]
+        B --> D["还原物质点滑移<br/>切向分量 Δp_t"]
+        D --> E{"Δλ_t <= μ_s λ_n?"}
+        E -- "是" --> F["位置层回拉 Pos/Rot<br/>(零蠕变静摩擦)"]
+        E -- "否" --> G["位置层返回 0.0<br/>(避免重复扣减)"]
+    end
+    subgraph VelStage["② 速度空间阶段 (update_velocities -> solve_velocities)"]
+        direction LR
+        H["update_velocities<br/>位移转角差导速度"] --> I["求接触点<br/>切向速度 v_t"]
+        I --> J["截断动摩擦冲量<br/>min(|v_t|/w_t, μ_d λ_n/h)"]
+        J --> K["法向弹性恢复<br/>Restitution"]
+    end
+    PosStage --> VelStage
 ```
 
 ---

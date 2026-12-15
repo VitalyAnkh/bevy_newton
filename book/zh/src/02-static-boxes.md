@@ -248,13 +248,13 @@ pub fn collide_circle_box(
 如果宽相收集器传进来的顺序恰好反过来——刚体 $A$ 是矩形、刚体 $B$ 是圆怎么办？不需要把函数重写一遍！统一分发函数 `collide_shapes` 只需把参数调换调用 `collide_circle_box`，再把返回的 `manifold.normal` 取反并交换力臂 `r_a`、`r_b` 即可：
 
 ```mermaid
-flowchart TD
-    Broad["宽相 AABB 筛选 (collect_collision_pairs)<br/>跳过 static_a && static_b，输出候选对 (A, B)"] --> Dispatch{"collide_shapes(shape_a, shape_b)"}
-    Dispatch -- "(Circle, Circle)" --> CC["collide_circle_circle(A, B)<br/>法线 A -> B"]
-    Dispatch -- "(Circle, Box)" --> CB["collide_circle_box(A, B)<br/>法线 Circle(A) -> Box(B)"]
-    Dispatch -- "(Box, Circle)" --> BC["调用 collide_circle_box(B, A)<br/>翻转 normal = -normal，交换 r_a <-> r_b"]
-    Dispatch -- "(Box, Box)" --> BB["collide_box_box(A, B)<br/>(第 04 章 4 轴 SAT + 边裁剪)"]
-    CC & CB & BC & BB --> Solver["统一进入 solve_positions & solve_velocities<br/>动态体 w > 0 移动反弹，静态体 w = 0 纹丝不动"]
+flowchart LR
+    Broad["宽相 AABB 筛选<br/>跳过双静态对<br/>输出候选对 (A, B)"] --> Dispatch{"collide_shapes<br/>(shape_a, shape_b)"}
+    Dispatch -- "Circle, Circle" --> CC["collide_circle_circle(A, B)<br/>法线 A → B"]
+    Dispatch -- "Circle, Box" --> CB["collide_circle_box(A, B)<br/>法线 Circle → Box"]
+    Dispatch -- "Box, Circle" --> BC["collide_circle_box(B, A)<br/>翻转 -n，交换 r_a ↔ r_b"]
+    Dispatch -- "Box, Box" --> BB["collide_box_box(A, B)<br/>第 04 章 4 轴 SAT"]
+    CC & CB & BC & BB --> Solver["统一求解器<br/>solve_positions &<br/>solve_velocities<br/>(w > 0 移动, w = 0 不动)"]
 ```
 
 ---

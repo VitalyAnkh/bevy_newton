@@ -372,11 +372,11 @@ Implementing `solve_velocities` exposes two subtle traps that trip up almost eve
 
 ```mermaid
 flowchart LR
-    Int["① integrate<br/>Predict Pos & snapshot PreSolveVel"] --> SPos["② solve_positions<br/>Project overlapping Pos & push SolvedContact to Contacts"]
-    SPos --> UVel["③ update_velocities<br/>Vel = (Pos - PrevPos) / h"]
-    Int -. "Incoming pre-impact velocity" .-> SVel
-    SPos -. "Active contact pairs & normal n" .-> SVel
-    UVel --> SVel["④ solve_velocities<br/>Apply restitution impulse from PreSolveVel & Vel"]
+    Int["① integrate<br/>Predict Pos<br/>save PreSolveVel"] --> SPos["② solve_positions<br/>Project overlap<br/>push Contacts"]
+    SPos --> UVel["③ update_velocities<br/>(Pos - PrevPos) / h"]
+    Int -. "Pre-impact Vel" .-> SVel
+    SPos -. "Contacts & normal n" .-> SVel
+    UVel --> SVel["④ solve_velocities<br/>Restitution impulse<br/>from PreSolveVel"]
 ```
 
 ### Deriving the Restitution Velocity Impulse

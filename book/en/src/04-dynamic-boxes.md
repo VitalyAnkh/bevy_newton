@@ -204,15 +204,19 @@ The clipping pipeline runs in four geometric stages:
 
 ```mermaid
 flowchart TD
-    In["Input: Box A (pos_a, rot_a, size_a) & Box B (pos_b, rot_b, size_b)"] --> Axes["Compute 4 unit axes u_a, v_a, u_b, v_b & offset d = pos_b - pos_a"]
-    Axes --> Loop["For each axis L: overlap = r_A(L) + r_B(L) - |d · L|"]
-    Loop -->|"Any axis overlap <= 0"| Miss["Separating axis found -> return None"]
-    Loop -->|"All 4 overlaps > 0"| MTV["Pick minimum overlap axis best_axis (with 1e-5 coherence bias)"]
-    MTV --> Flip["Orient normal A -> B: if d · normal < 0 then normal = -normal"]
-    Flip --> RefInc["Owner of best_axis = Reference Face; other box = most anti-parallel Incident Edge [v0, v1]"]
-    RefInc --> Clip["Clip [v0, v1] against +side_dir and -side_dir reference side planes"]
-    Clip --> Filter["Keep clipped vertices with depth = (face_center - v) · face_normal >= 0"]
-    Filter --> Out["Return ContactManifold { normal, points (1 or 2 ContactPoints) }"]
+    subgraph SAT["Stage 1: 4-Axis Separating Axis Test (SAT Minimum Overlap)"]
+        direction LR
+        Axes["4 unit axes<br/>u_a, v_a, u_b, v_b"] --> Loop["Axis overlap<br/>r_A + r_B - |d·L|"]
+        Loop -->|"Any <= 0"| Miss["Gap found<br/>return None"]
+        Loop -->|"All > 0"| Flip["Pick min axis<br/>orient normal A -> B"]
+    end
+    subgraph Clip["Stage 2: Sutherland-Hodgman Reference / Incident Clipping"]
+        direction LR
+        RefInc["Pick Reference Face<br/>& Incident Edge"] --> Side["Clip against<br/>±side_dir planes"]
+        Side --> Depth["Depth filter<br/>keep depth >= 0"]
+        Depth --> Out["ContactManifold<br/>1 or 2 points"]
+    end
+    SAT --> Clip
 ```
 
 Here is the exact implementation from `src/collision.rs`:

@@ -128,24 +128,17 @@ $$
 
 ```mermaid
 flowchart TD
-    Start(["FixedUpdate 触发 (dt = 1/60 s)"]) --> Gate{"physics_should_run?<br/>(未暂停 或 单步触发)"}
-    Gate -- "否" --> End(["跳过本帧物理计算"])
-    Gate -- "是" --> Broad["宽相碰撞收集 (PhysicsSet::Broadphase)<br/>update_aabbs -> collect_collision_pairs"]
-    Broad --> SubLoop["进入子步循环 run_substep_schedule<br/>循环 N 次 (sub_dt = dt / N)"]
-
-    subgraph Substep["PhysicsSubstepSchedule (单次子步)"]
-        direction TB
-        S1["① integrate<br/>记录 PrevPos/PrevRot，叠加重力预测新位置，缓存 PreSolveVel"] --> S2["② solve_positions<br/>窄相碰撞检测，按广义逆质量推开穿透 + 静摩擦投影"]
-        S2 --> S3["③ solve_distance_joints<br/>按柔度 α 求解距离关节约束"]
-        S3 --> S4["④ update_velocities<br/>由 (Pos - PrevPos) / sub_dt 与姿态差反推隐式速度"]
-        S4 --> S5["⑤ solve_velocities<br/>对照 PreSolveVel 计算弹性恢复反弹 + 动摩擦阻尼"]
+    subgraph Frame["FixedUpdate 固定帧流水线 (dt = 1/60 s, 门控: physics_should_run)"]
+        direction LR
+        Broad["PhysicsSet::Broadphase<br/>update_aabbs →<br/>collect_collision_pairs"] --> SubLoop["PhysicsSet::Substeps<br/>run_substep_schedule<br/>(循环 N 次)"] --> Sync["PhysicsSet::SyncTransforms<br/>sync_transforms &<br/>consume_step_once"]
     end
 
-    SubLoop --> Substep
-    Substep --> NextSub{"已完成 N 个子步?"}
-    NextSub -- "否" --> Substep
-    NextSub -- "是" --> Sync["同步渲染变换 (PhysicsSet::SyncTransforms)<br/>sync_transforms (Pos/Rot -> Transform) & consume_step_once"]
-    Sync --> End
+    subgraph Substep["PhysicsSubstepSchedule (单次子步 sub_dt = dt / N)"]
+        direction LR
+        S1["① integrate<br/>预测 Pos<br/>存 PreSolveVel"] --> S2["② solve_positions →<br/>solve_distance_joints<br/>消穿透 + 静摩擦 + 关节"] --> S3["③ update_velocities<br/>(Pos - PrevPos) / sub_dt<br/>隐式速度反推"] --> S4["④ solve_velocities<br/>弹性恢复反弹<br/>+ 动摩擦阻尼"]
+    end
+
+    Frame -. "每帧循环执行 N 个子步" .-> Substep
 ```
 
 看一眼这张流程图，整个引擎的骨架就已经一目了然了：

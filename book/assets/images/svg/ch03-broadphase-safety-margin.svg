@@ -1,126 +1,126 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-bm" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <marker id="bm-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="bm-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="bm-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
     Once-Per-Frame Broadphase vs. Substeps: Why Velocity-Expanded AABBs Are Essential
   </text>
 
-  <!-- ==================== LEFT PANEL: TIGHT AABB MISSES MID-FRAME HIT ==================== -->
-  <rect x="26" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#fb7185" stroke-width="1.5"/>
-  <rect x="28" y="58" width="438" height="332" rx="10" fill="url(#grid-bm)"/>
-  <rect x="26" y="56" width="442" height="36" rx="12" fill="#4c0519" fill-opacity="0.82"/>
-  <text x="247" y="79" text-anchor="middle" fill="#fda4af" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="26" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#e11d48" stroke-width="1.5" />
+  <rect x="28" y="58" width="438" height="332" rx="10" fill="url(#grid-bm)" />
+  <rect x="26" y="56" width="442" height="36" rx="12" fill="#ffe4e6" fill-opacity="0.95" />
+  <text x="247" y="79" text-anchor="middle" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     ✗ Tight AABB at t = 0: Missed Mid-Frame Collision!
   </text>
 
-  <!-- Top row: t = 0 (Start of FixedUpdate) -->
-  <text x="48" y="118" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="48" y="118" fill="#334155" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     t = 0 (collect_collision_pairs):
   </text>
-  <!-- Tight AABB A: x=86..158, y=134..206 -->
-  <rect x="86" y="134" width="72" height="72" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 3"/>
-  <circle cx="122" cy="170" r="34" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2.2"/>
-  <line x1="122" y1="170" x2="196" y2="170" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#bm-cyan)"/>
+  
+  <rect x="86" y="134" width="72" height="72" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="4 3" />
+  <circle cx="122" cy="170" r="34" fill="#0284c7" fill-opacity="0.18" stroke="#0284c7" stroke-width="2.2" />
+  <line x1="122" y1="170" x2="196" y2="170" stroke="#0284c7" stroke-width="2.4" marker-end="url(#bm-cyan)" />
 
-  <!-- Tight AABB B: x=316..388, y=134..206 (gap = 158..316 -> NO AABB OVERLAP!) -->
-  <rect x="316" y="134" width="72" height="72" fill="none" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="4 3"/>
-  <circle cx="352" cy="170" r="34" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2.2"/>
-  <line x1="352" y1="170" x2="278" y2="170" stroke="#f59e0b" stroke-width="2.4" marker-end="url(#bm-amber)"/>
+  
+  <rect x="316" y="134" width="72" height="72" fill="none" stroke="#475569" stroke-width="1.6" stroke-dasharray="4 3" />
+  <circle cx="352" cy="170" r="34" fill="#f59e0b" fill-opacity="0.18" stroke="#b45309" stroke-width="2.2" />
+  <line x1="352" y1="170" x2="278" y2="170" stroke="#b45309" stroke-width="2.4" marker-end="url(#bm-amber)" />
 
-  <text x="237" y="152" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.2" font-weight="700">
+  <text x="237" y="152" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.2" font-weight="700">
     Gap &gt; 0 → Pair Skipped!
   </text>
 
-  <!-- Bottom row: Substep 7 of 12 (ghost collision ignored!) -->
-  <text x="48" y="246" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="48" y="246" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Substep 7 / 12 (Not in CollisionPairs!):
   </text>
-  <circle cx="216" cy="306" r="34" fill="#fb7185" fill-opacity="0.22" stroke="#fb7185" stroke-width="2.2"/>
-  <circle cx="258" cy="306" r="34" fill="#fb7185" fill-opacity="0.22" stroke="#fb7185" stroke-width="2.2"/>
-  <text x="237" y="362" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  <circle cx="216" cy="306" r="34" fill="#e11d48" fill-opacity="0.22" stroke="#e11d48" stroke-width="2.2" />
+  <circle cx="258" cy="306" r="34" fill="#e11d48" fill-opacity="0.22" stroke="#e11d48" stroke-width="2.2" />
+  <text x="237" y="362" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Unresolved Overlap / Tunneling!
   </text>
 
-  <!-- Left Explanation Card -->
-  <rect x="42" y="402" width="410" height="96" rx="8" fill="#1e293b" stroke="#fb7185" stroke-width="1.2"/>
-  <text x="58" y="426" fill="#fda4af" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700">
+  
+  <rect x="42" y="402" width="410" height="96" rx="8" fill="#f4f1ea" stroke="#e11d48" stroke-width="1.2" />
+  <text x="58" y="426" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700">
     Why Tight Envelopes Fail Across Substeps:
   </text>
-  <text x="58" y="450" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="58" y="450" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Broadphase runs ONCE before the 12-substep loop. Fast bodies
   </text>
-  <text x="58" y="472" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="58" y="472" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     separated at Substep 0 reach each other mid-tick undetected!
   </text>
 
-  <!-- ==================== RIGHT PANEL: VELOCITY-EXPANDED AABB ==================== -->
-  <rect x="492" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#34d399" stroke-width="1.5"/>
-  <rect x="494" y="58" width="438" height="332" rx="10" fill="url(#grid-bm)"/>
-  <rect x="492" y="56" width="442" height="36" rx="12" fill="#064e3b" fill-opacity="0.85"/>
-  <text x="713" y="79" text-anchor="middle" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="492" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+  <rect x="494" y="58" width="438" height="332" rx="10" fill="url(#grid-bm)" />
+  <rect x="492" y="56" width="442" height="36" rx="12" fill="#dcfce7" fill-opacity="0.95" />
+  <text x="713" y="79" text-anchor="middle" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     ✓ Velocity-Padded AABB:  margin = 2.0 · dt · |v|
   </text>
 
-  <!-- Top row: t = 0 with Padded AABBs overlapping! -->
-  <text x="514" y="118" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="514" y="118" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     t = 0 (Expanded AABBs intersect!):
   </text>
-  <!-- Expanded AABB A: x=536..734, y=126..214 -->
-  <rect x="536" y="126" width="198" height="88" fill="#38bdf8" fill-opacity="0.08" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3"/>
-  <circle cx="588" cy="170" r="34" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-width="2.2"/>
-  <line x1="588" y1="170" x2="668" y2="170" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#bm-cyan)"/>
+  
+  <rect x="536" y="126" width="198" height="88" fill="#0284c7" fill-opacity="0.08" stroke="#0284c7" stroke-width="1.8" stroke-dasharray="5 3" />
+  <circle cx="588" cy="170" r="34" fill="#0284c7" fill-opacity="0.2" stroke="#0284c7" stroke-width="2.2" />
+  <line x1="588" y1="170" x2="668" y2="170" stroke="#0284c7" stroke-width="2.4" marker-end="url(#bm-cyan)" />
 
-  <!-- Expanded AABB B: x=692..890, y=126..214 (overlaps 692..734!) -->
-  <rect x="692" y="126" width="198" height="88" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="5 3"/>
-  <circle cx="838" cy="170" r="34" fill="#f59e0b" fill-opacity="0.2" stroke="#f59e0b" stroke-width="2.2"/>
-  <line x1="838" y1="170" x2="758" y2="170" stroke="#f59e0b" stroke-width="2.4" marker-end="url(#bm-amber)"/>
+  
+  <rect x="692" y="126" width="198" height="88" fill="#f59e0b" fill-opacity="0.08" stroke="#b45309" stroke-width="1.8" stroke-dasharray="5 3" />
+  <circle cx="838" cy="170" r="34" fill="#f59e0b" fill-opacity="0.2" stroke="#b45309" stroke-width="2.2" />
+  <line x1="838" y1="170" x2="758" y2="170" stroke="#b45309" stroke-width="2.4" marker-end="url(#bm-amber)" />
 
-  <!-- Highlight AABB overlap zone x = 692..734 -->
-  <rect x="692" y="126" width="42" height="88" fill="#34d399" fill-opacity="0.30" stroke="#34d399" stroke-width="2"/>
-  <text x="713" y="232" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <rect x="692" y="126" width="42" height="88" fill="#059669" fill-opacity="0.30" stroke="#059669" stroke-width="2" />
+  <text x="713" y="232" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Captured in CollisionPairs!
   </text>
 
-  <!-- Bottom row: Substep 7 cleanly resolved -->
-  <text x="514" y="258" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="514" y="258" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Substep 7 / 12 (Narrowphase resolves impact!):
   </text>
-  <circle cx="679" cy="312" r="34" fill="#38bdf8" fill-opacity="0.2" stroke="#34d399" stroke-width="2.4"/>
-  <circle cx="747" cy="312" r="34" fill="#f59e0b" fill-opacity="0.2" stroke="#34d399" stroke-width="2.4"/>
-  <circle cx="713" cy="312" r="4.5" fill="#34d399"/>
-  <line x1="679" y1="312" x2="624" y2="312" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#bm-cyan)"/>
-  <line x1="747" y1="312" x2="802" y2="312" stroke="#f59e0b" stroke-width="2.4" marker-end="url(#bm-amber)"/>
-  <text x="713" y="366" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  <circle cx="679" cy="312" r="34" fill="#0284c7" fill-opacity="0.2" stroke="#059669" stroke-width="2.4" />
+  <circle cx="747" cy="312" r="34" fill="#f59e0b" fill-opacity="0.2" stroke="#059669" stroke-width="2.4" />
+  <circle cx="713" cy="312" r="4.5" fill="#059669" />
+  <line x1="679" y1="312" x2="624" y2="312" stroke="#0284c7" stroke-width="2.4" marker-end="url(#bm-cyan)" />
+  <line x1="747" y1="312" x2="802" y2="312" stroke="#b45309" stroke-width="2.4" marker-end="url(#bm-amber)" />
+  <text x="713" y="366" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Exact Substep Contact &amp; Rebound!
   </text>
 
-  <!-- Right Code Card -->
-  <rect x="508" y="402" width="410" height="96" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.2"/>
-  <text x="524" y="426" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <rect x="508" y="402" width="410" height="96" rx="8" fill="#f4f1ea" stroke="#059669" stroke-width="1.2" />
+  <text x="524" y="426" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     let margin = BASE_MARGIN + 2.0 * DELTA_TIME * speed;
   </text>
-  <text x="524" y="452" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="524" y="452" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     aabb.min -= Vec2::splat(margin);
   </text>
-  <text x="524" y="476" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="524" y="476" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     aabb.max += Vec2::splat(margin);
   </text>
 </svg>

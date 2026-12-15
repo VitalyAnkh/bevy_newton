@@ -1,138 +1,138 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-mp" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <pattern id="hatch-mp" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1="0" x2="0" y2="12" stroke="#334155" stroke-width="3"/>
+      <line x1="0" y1="0" x2="0" y2="12" stroke="#cbd5e1" stroke-width="3" />
     </pattern>
     <marker id="mp-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="mp-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="mp-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="mp-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
     Tracking Material Contact-Point Slip Across One Substep:  Δp_t = Δp - (Δp · n) · n
   </text>
 
-  <!-- ==================== LEFT PANEL: MATERIAL POINT RECONSTRUCTION ==================== -->
-  <rect x="28" y="58" width="548" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
-  <rect x="30" y="60" width="544" height="450" rx="11" fill="url(#grid-mp)"/>
+  
+  <rect x="28" y="58" width="548" height="454" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="30" y="60" width="544" height="450" rx="11" fill="url(#grid-mp)" />
 
-  <!-- Floor Surface y = 372 -->
-  <rect x="44" y="372" width="516" height="28" fill="url(#hatch-mp)" stroke="#475569" stroke-width="1"/>
-  <line x1="44" y1="372" x2="560" y2="372" stroke="#94a3b8" stroke-width="2.2"/>
+  
+  <rect x="44" y="372" width="516" height="28" fill="url(#hatch-mp)" stroke="#94a3b8" stroke-width="1" />
+  <line x1="44" y1="372" x2="560" y2="372" stroke="#475569" stroke-width="2.2" />
 
-  <!-- Previous Substep Pose (p_prev, q_prev) at (204, 248), r = 124 -->
-  <circle cx="204" cy="248" r="124" fill="none" stroke="#64748b" stroke-width="2" stroke-dasharray="6 4"/>
-  <circle cx="204" cy="248" r="5" fill="#94a3b8"/>
-  <text x="160" y="226" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <circle cx="204" cy="248" r="124" fill="none" stroke="#475569" stroke-width="2" stroke-dasharray="6 4" />
+  <circle cx="204" cy="248" r="5" fill="#475569" />
+  <text x="160" y="226" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     (p_prev, q_prev)
   </text>
 
-  <!-- Previous position of SAME material rim point: c_prev = p_prev + q_prev * r_local -> rotated back by -26 deg: (204 - 54, 248 + 111.5) = (150, 360) -->
-  <line x1="204" y1="248" x2="152" y2="356" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4 3"/>
-  <circle cx="150" cy="360" r="6" fill="#38bdf8" stroke="#0f172a" stroke-width="1.5"/>
-  <text x="136" y="354" text-anchor="end" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <line x1="204" y1="248" x2="152" y2="356" stroke="#475569" stroke-width="2" stroke-dasharray="4 3" />
+  <circle cx="150" cy="360" r="6" fill="#0284c7" stroke="#ffffff" stroke-width="1.5" />
+  <text x="136" y="354" text-anchor="end" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     c_a,prev
   </text>
 
-  <!-- Current Substep Pose (p_a, q_a) shifted & rotated to (296, 260), r = 124 (penetrates floor y=372 to y=384!) -->
-  <circle cx="296" cy="260" r="124" fill="#f59e0b" fill-opacity="0.14" stroke="#f59e0b" stroke-width="2.4"/>
-  <circle cx="296" cy="260" r="5.5" fill="#f59e0b"/>
-  <text x="342" y="252" text-anchor="start" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  
+  <circle cx="296" cy="260" r="124" fill="#f59e0b" fill-opacity="0.14" stroke="#b45309" stroke-width="2.4" />
+  <circle cx="296" cy="260" r="5.5" fill="#b45309" />
+  <text x="342" y="252" text-anchor="start" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     (p_a, q_a)
   </text>
 
-  <!-- Current lever arm r_a to contact point c_a = (296, 384) -->
-  <line x1="296" y1="260" x2="296" y2="378" stroke="#f59e0b" stroke-width="2.5" marker-end="url(#mp-amber)"/>
-  <text x="308" y="324" text-anchor="start" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <line x1="296" y1="260" x2="296" y2="378" stroke="#b45309" stroke-width="2.5" marker-end="url(#mp-amber)" />
+  <text x="308" y="324" text-anchor="start" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     r_a
   </text>
-  <circle cx="296" cy="384" r="6" fill="#fb7185" stroke="#0f172a" stroke-width="1.5"/>
-  <text x="312" y="392" text-anchor="start" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  <circle cx="296" cy="384" r="6" fill="#e11d48" stroke="#ffffff" stroke-width="1.5" />
+  <text x="312" y="392" text-anchor="start" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     c_a = p_a + r_a
   </text>
 
-  <!-- Full Material Displacement Δp = c_a - c_a,prev: (150, 360) -> (296, 384) -->
-  <line x1="150" y1="360" x2="289" y2="383" stroke="#fb7185" stroke-width="2.4" stroke-dasharray="5 3" marker-end="url(#mp-coral)"/>
+  
+  <line x1="150" y1="360" x2="289" y2="383" stroke="#e11d48" stroke-width="2.4" stroke-dasharray="5 3" marker-end="url(#mp-coral)" />
 
-  <!-- Decomposition right triangle below floor: Tangential Slip Δp_t = (150, 426) -> (296, 426) and Normal (Δp·n)n -->
-  <line x1="150" y1="360" x2="150" y2="432" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <line x1="296" y1="384" x2="296" y2="432" stroke="#475569" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <line x1="150" y1="426" x2="290" y2="426" stroke="#34d399" stroke-width="3.2" marker-end="url(#mp-emerald)"/>
-  <text x="223" y="448" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
+  
+  <line x1="150" y1="360" x2="150" y2="432" stroke="#64748b" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="296" y1="384" x2="296" y2="432" stroke="#64748b" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="150" y1="426" x2="290" y2="426" stroke="#059669" stroke-width="3.2" marker-end="url(#mp-emerald)" />
+  <text x="223" y="448" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
     Tangential Slip  Δp_t
   </text>
 
-  <!-- Key Insight Callout -->
-  <rect x="50" y="462" width="504" height="38" rx="7" fill="#131c31" stroke="#38bdf8" stroke-width="1.2"/>
-  <text x="302" y="485" text-anchor="middle" fill="#bae6fd" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="600">
+  
+  <rect x="50" y="462" width="504" height="38" rx="7" fill="#f5f2eb" stroke="#0284c7" stroke-width="1.2" />
+  <text x="302" y="485" text-anchor="middle" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="600">
     Even if center p_a == p_prev (stationary spinning wheel), q_a ≠ q_prev creates non-zero Δp_t!
   </text>
 
-  <!-- ==================== RIGHT PANEL: 3-STEP RECONSTRUCTION FORMULAS ==================== -->
-  <rect x="594" y="58" width="338" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
-  <text x="763" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+  
+  <rect x="594" y="58" width="338" height="454" rx="12" fill="#f4f1ea" stroke="#cbd5e1" stroke-width="1.5" />
+  <text x="763" y="88" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
     Material Point Slip Equations
   </text>
 
-  <!-- Step 1 -->
-  <rect x="610" y="106" width="306" height="114" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.4"/>
-  <text x="624" y="128" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="610" y="106" width="306" height="114" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.4" />
+  <text x="624" y="128" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     1. Un-Rotate Lever Arm to Local Space
   </text>
-  <text x="624" y="154" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="624" y="154" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     r_a,local = q_a.inv().rotate(r_a)
   </text>
-  <text x="624" y="178" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="624" y="178" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     r_b,local = q_b.inv().rotate(r_b)
   </text>
-  <text x="624" y="204" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
+  <text x="624" y="204" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
     Identifies the exact material point on each body
   </text>
 
-  <!-- Step 2 -->
-  <rect x="610" y="236" width="306" height="122" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.4"/>
-  <text x="624" y="258" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="610" y="236" width="306" height="122" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.4" />
+  <text x="624" y="258" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     2. Reconstruct Previous World Contact
   </text>
-  <text x="624" y="284" fill="#bae6fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
+  <text x="624" y="284" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
     c_a,prev = p_a,prev + q_a,prev.rotate(r_a,local)
   </text>
-  <text x="624" y="308" fill="#bae6fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
+  <text x="624" y="308" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
     c_b,prev = p_b,prev + q_b,prev.rotate(r_b,local)
   </text>
-  <text x="624" y="336" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
+  <text x="624" y="336" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
     Δp = (c_a - c_a,prev) - (c_b - c_b,prev)
   </text>
 
-  <!-- Step 3 -->
-  <rect x="610" y="374" width="306" height="120" rx="8" fill="#0f172a" stroke="#34d399" stroke-width="1.5"/>
-  <text x="624" y="396" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="610" y="374" width="306" height="120" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+  <text x="624" y="396" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     3. Project onto Tangent Plane
   </text>
-  <text x="624" y="424" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  <text x="624" y="424" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Δp_t = Δp - (Δp · n) · n
   </text>
-  <text x="624" y="452" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="624" y="452" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     t = Δp_t / |Δp_t|
   </text>
-  <text x="624" y="478" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="624" y="478" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Static friction opposes Δp_t up to μ_s · λ_n!
   </text>
 </svg>

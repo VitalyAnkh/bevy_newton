@@ -126,24 +126,17 @@ In `bevy_newton`, the entire simulation runs inside Bevy's **`FixedUpdate`** sch
 
 ```mermaid
 flowchart TD
-    Start(["FixedUpdate Tick (dt = 1/60 s)"]) --> Gate{"physics_should_run?<br/>(Unpaused or StepOnce)"}
-    Gate -- "No" --> End(["Skip physics tick"])
-    Gate -- "Yes" --> Broad["Broadphase Pair Collection (PhysicsSet::Broadphase)<br/>update_aabbs -> collect_collision_pairs"]
-    Broad --> SubLoop["Enter run_substep_schedule<br/>Loop N times (sub_dt = dt / N)"]
-
-    subgraph Substep["PhysicsSubstepSchedule (Single Substep)"]
-        direction TB
-        S1["① integrate<br/>Save PrevPos/PrevRot, integrate gravity, cache PreSolveVel"] --> S2["② solve_positions<br/>Narrowphase contacts, inverse-mass position pushout + static friction"]
-        S2 --> S3["③ solve_distance_joints<br/>Project compliant distance joints (alpha / sub_dt^2)"]
-        S3 --> S4["④ update_velocities<br/>Derive implicit Vel & AngVel from (Pos - PrevPos) / sub_dt"]
-        S4 --> S5["⑤ solve_velocities<br/>Reflect restitution using PreSolveVel + clamp dynamic friction"]
+    subgraph Frame["FixedUpdate Tick Pipeline (dt = 1/60 s, gated by physics_should_run)"]
+        direction LR
+        Broad["PhysicsSet::Broadphase<br/>update_aabbs →<br/>collect_collision_pairs"] --> SubLoop["PhysicsSet::Substeps<br/>run_substep_schedule<br/>(loop N times)"] --> Sync["PhysicsSet::SyncTransforms<br/>sync_transforms &<br/>consume_step_once"]
     end
 
-    SubLoop --> Substep
-    Substep --> NextSub{"Completed N substeps?"}
-    NextSub -- "No" --> Substep
-    NextSub -- "Yes" --> Sync["Render Sync (PhysicsSet::SyncTransforms)<br/>sync_transforms (Pos/Rot -> Transform) & consume_step_once"]
-    Sync --> End
+    subgraph Substep["PhysicsSubstepSchedule (Single Substep sub_dt = dt / N)"]
+        direction LR
+        S1["① integrate<br/>Predict Pos<br/>save PreSolveVel"] --> S2["② solve_positions →<br/>solve_distance_joints<br/>Pushout + friction + joints"] --> S3["③ update_velocities<br/>(Pos - PrevPos) / sub_dt<br/>Implicit velocity"] --> S4["④ solve_velocities<br/>Restitution bounce<br/>+ dynamic friction"]
+    end
+
+    Frame -. "Executes N substeps per tick" .-> Substep
 ```
 
 Two architectural choices in this pipeline pay dividends throughout the book:

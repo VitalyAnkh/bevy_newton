@@ -1,4 +1,15 @@
-<!-- bevy_newton shared assets: KaTeX math, Admonish callouts, Mermaid diagrams, Bilingual Switcher & Typography -->
+<!-- Zero-FOUC reader font-size restoration before body paint -->
+<script>
+(function () {
+  try {
+    var saved = parseInt(window.localStorage.getItem("bevy_newton_font_size"), 10);
+    if (saved >= 14 && saved <= 26) {
+      document.documentElement.style.setProperty("--reader-font-size", saved + "px");
+    }
+  } catch (_e) {}
+})();
+</script>
+<!-- bevy_newton shared assets: KaTeX math, Admonish callouts, Mermaid diagrams, Font Sizer, Bilingual Switcher & Typography -->
 <link rel="stylesheet" href="{{ path_to_root }}theme-assets/katex/katex.min.css">
 <link rel="stylesheet" href="{{ path_to_root }}theme-assets/mdbook-admonish.css">
 <link rel="stylesheet" href="{{ path_to_root }}theme-assets/custom.css">

@@ -1,160 +1,158 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-v" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <pattern id="hatch-floor" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1="0" x2="0" y2="12" stroke="#334155" stroke-width="3"/>
+      <line x1="0" y1="0" x2="0" y2="12" stroke="#cbd5e1" stroke-width="3" />
     </pattern>
     <marker id="v-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="v-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="v-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="v-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
     XPBD Position Prediction, Constraint Projection &amp; Implicit Velocity Update
   </text>
 
-  <!-- ==================== LEFT PANEL: GEOMETRIC TRAJECTORY ==================== -->
-  <rect x="28" y="58" width="548" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
-  <rect x="30" y="60" width="544" height="450" rx="11" fill="url(#grid-v)"/>
+  
+  <rect x="28" y="58" width="548" height="454" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="30" y="60" width="544" height="450" rx="11" fill="url(#grid-v)" />
 
-  <!-- Static Floor Barrier (y = 376) -->
-  <rect x="44" y="376" width="516" height="36" fill="url(#hatch-floor)" stroke="#475569" stroke-width="1"/>
-  <line x1="44" y1="376" x2="560" y2="376" stroke="#94a3b8" stroke-width="2.5"/>
-  <text x="548" y="432" text-anchor="end" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600">
+  
+  <rect x="44" y="376" width="516" height="36" fill="url(#hatch-floor)" stroke="#94a3b8" stroke-width="1" />
+  <line x1="44" y1="376" x2="560" y2="376" stroke="#475569" stroke-width="2.5" />
+  <text x="548" y="432" text-anchor="end" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600">
     Static Constraint Surface  C(x) ≥ 0
   </text>
 
-  <!-- Floor normal n on the left -->
-  <line x1="88" y1="376" x2="88" y2="318" stroke="#94a3b8" stroke-width="2" marker-end="url(#v-cyan)"/>
-  <text x="74" y="338" text-anchor="end" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">n</text>
+  
+  <line x1="88" y1="376" x2="88" y2="318" stroke="#475569" stroke-width="2" marker-end="url(#v-cyan)" />
+  <text x="74" y="338" text-anchor="end" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">n</text>
 
-  <!-- 1. Previous Position x_prev (130, 152), r = 44 -->
-  <circle cx="130" cy="152" r="44" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2.2"/>
-  <circle cx="130" cy="152" r="4.5" fill="#38bdf8"/>
-  <text x="130" y="96" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
+  
+  <circle cx="130" cy="152" r="44" fill="#0284c7" fill-opacity="0.16" stroke="#0284c7" stroke-width="2.2" />
+  <circle cx="130" cy="152" r="4.5" fill="#0284c7" />
+  <text x="130" y="96" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
     x_prev = x(t)
   </text>
 
-  <!-- Inertial step vector v * dt: (130, 152) -> (310, 232) -->
-  <line x1="130" y1="152" x2="306" y2="230" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#v-cyan)"/>
-  <circle cx="310" cy="232" r="3.5" fill="#38bdf8"/>
-  <text x="236" y="178" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
+  
+  <line x1="130" y1="152" x2="306" y2="230" stroke="#0284c7" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#v-cyan)" />
+  <circle cx="310" cy="232" r="3.5" fill="#0284c7" />
+  <text x="236" y="178" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
     v · Δt
   </text>
 
-  <!-- Gravity drop vector g * dt^2: (310, 232) -> (310, 418) -->
-  <line x1="310" y1="232" x2="310" y2="410" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#v-amber)"/>
-  <text x="322" y="268" text-anchor="start" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
+  
+  <line x1="310" y1="232" x2="310" y2="410" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#v-amber)" />
+  <text x="322" y="268" text-anchor="start" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
     g · Δt²
   </text>
 
-  <!-- 2. Unconstrained Predicted Position x_pred (310, 418), r = 44 (penetrates floor y=376 by 86px!) -->
-  <circle cx="310" cy="418" r="44" fill="#f59e0b" fill-opacity="0.14" stroke="#f59e0b" stroke-width="2" stroke-dasharray="6 4"/>
-  <circle cx="310" cy="418" r="4.5" fill="#f59e0b"/>
-  <text x="310" y="484" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
+  
+  <circle cx="310" cy="418" r="44" fill="#f59e0b" fill-opacity="0.14" stroke="#b45309" stroke-width="2" stroke-dasharray="6 4" />
+  <circle cx="310" cy="418" r="4.5" fill="#b45309" />
+  <text x="310" y="484" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
     x_pred = x + v·Δt + g·Δt²
   </text>
-  <text x="310" y="502" text-anchor="middle" fill="#fca5a5" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="310" y="502" text-anchor="middle" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     (Unconstrained prediction violates C(x) &lt; 0)
   </text>
 
-  <!-- 3. Positional Correction Δp: (310, 418) -> (395, 332) or vertical normal push directly from (310,418) to (310,332)!
-       Wait: normal push on horizontal floor is purely vertical: x_solved = (310, 332), tangent to y = 376 (332 + 44 = 376)!
-       Let's offset the Δp arrow slightly to x = 368 so x_pred, x_solved, and Δp are crystal clear with zero clutter! -->
-  <circle cx="310" cy="332" r="44" fill="#34d399" fill-opacity="0.20" stroke="#34d399" stroke-width="2.6"/>
-  <circle cx="310" cy="332" r="5" fill="#34d399"/>
-  <text x="438" y="328" text-anchor="start" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
+  
+  <circle cx="310" cy="332" r="44" fill="#059669" fill-opacity="0.20" stroke="#059669" stroke-width="2.6" />
+  <circle cx="310" cy="332" r="5" fill="#059669" />
+  <text x="438" y="328" text-anchor="start" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
     x_solved
   </text>
-  <text x="438" y="346" text-anchor="start" fill="#a7f3d0" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="438" y="346" text-anchor="start" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     = x_pred + Δp
   </text>
 
-  <!-- Dimension guide & Projection Arrow Δp on right of circle (x = 376) -->
-  <line x1="310" y1="418" x2="386" y2="418" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <line x1="310" y1="332" x2="430" y2="332" stroke="#34d399" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <line x1="378" y1="418" x2="378" y2="338" stroke="#fb7185" stroke-width="3" marker-end="url(#v-coral)"/>
-  <text x="392" y="392" text-anchor="start" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
+  
+  <line x1="310" y1="418" x2="386" y2="418" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="310" y1="332" x2="430" y2="332" stroke="#059669" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="378" y1="418" x2="378" y2="338" stroke="#e11d48" stroke-width="3" marker-end="url(#v-coral)" />
+  <text x="392" y="392" text-anchor="start" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
     Δp = d · n
   </text>
 
-  <!-- 4. Implicit Solved Chord (x_solved - x_prev): (130, 152) -> (310, 332) -->
-  <line x1="130" y1="152" x2="303" y2="325" stroke="#34d399" stroke-width="3" marker-end="url(#v-emerald)"/>
-  <rect x="120" y="244" width="144" height="44" rx="7" fill="#0f172a" stroke="#34d399" stroke-width="1.3"/>
-  <text x="192" y="263" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  
+  <line x1="130" y1="152" x2="303" y2="325" stroke="#059669" stroke-width="3" marker-end="url(#v-emerald)" />
+  <rect x="120" y="244" width="144" height="44" rx="7" fill="#ffffff" stroke="#059669" stroke-width="1.3" />
+  <text x="192" y="263" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     x_solved - x_prev
   </text>
-  <text x="192" y="280" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+  <text x="192" y="280" text-anchor="middle" fill="#334155" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
     v_new = Δx_net / Δt
   </text>
 
-  <!-- ==================== RIGHT PANEL: STEP-BY-STEP EQUATIONS ==================== -->
-  <rect x="596" y="58" width="336" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
-  <text x="764" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+  
+  <rect x="596" y="58" width="336" height="454" rx="12" fill="#f4f1ea" stroke="#cbd5e1" stroke-width="1.5" />
+  <text x="764" y="88" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
     Substep Equations (Δt → h = Δt/N)
   </text>
 
-  <!-- Box 1: Prediction -->
-  <rect x="614" y="106" width="300" height="118" rx="9" fill="#0f172a" stroke="#f59e0b" stroke-width="1.5"/>
-  <text x="630" y="130" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="614" y="106" width="300" height="118" rx="9" fill="#ffffff" stroke="#b45309" stroke-width="1.5" />
+  <text x="630" y="130" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     ① Semi-Implicit Euler Prediction
   </text>
-  <text x="630" y="156" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
+  <text x="630" y="156" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
     x_prev ← x
   </text>
-  <text x="630" y="178" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
+  <text x="630" y="178" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
     v      ← v + g · Δt
   </text>
-  <text x="630" y="200" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
+  <text x="630" y="200" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
     x_pred ← x_prev + v · Δt
   </text>
 
-  <!-- Box 2: Projection -->
-  <rect x="614" y="240" width="300" height="112" rx="9" fill="#0f172a" stroke="#fb7185" stroke-width="1.5"/>
-  <text x="630" y="264" fill="#fb7185" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="614" y="240" width="300" height="112" rx="9" fill="#ffffff" stroke="#e11d48" stroke-width="1.5" />
+  <text x="630" y="264" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     ② Position Constraint Solve
   </text>
-  <text x="630" y="290" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
+  <text x="630" y="290" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
     v_pre    ← v   (saved for bounce)
   </text>
-  <text x="630" y="314" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
+  <text x="630" y="314" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
     x_solved ← x_pred + Δp
   </text>
-  <text x="630" y="336" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="630" y="336" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Projects penetrating body back to C(x) = 0
   </text>
 
-  <!-- Box 3: Implicit Velocity -->
-  <rect x="614" y="368" width="300" height="126" rx="9" fill="#0f172a" stroke="#34d399" stroke-width="1.6"/>
-  <text x="630" y="392" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="614" y="368" width="300" height="126" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.6" />
+  <text x="630" y="392" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     ③ Implicit Velocity Derivation
   </text>
-  <text x="630" y="420" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
+  <text x="630" y="420" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
     v = (x_solved - x_prev) / Δt
   </text>
-  <text x="630" y="444" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="630" y="444" fill="#334155" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
       = v_pred + Δp / Δt
   </text>
-  <text x="630" y="472" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="630" y="472" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Normal velocity vanishes automatically on
   </text>
-  <text x="630" y="487" text-anchor="start" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="630" y="487" text-anchor="start" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     contact—before SolveVel applies restitution e!
   </text>
 </svg>

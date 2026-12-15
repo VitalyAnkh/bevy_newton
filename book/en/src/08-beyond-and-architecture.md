@@ -296,29 +296,15 @@ Here is how `bevy_newton`'s architecture maps directly onto those production upg
 
 ```mermaid
 flowchart TB
-    subgraph Core["bevy_newton Core Pipeline (Built Across Chapters 1–8)"]
+    subgraph Core["bevy_newton Core Pipeline (FixedUpdate + 12-Substep XPBD Loop)"]
         direction LR
-        BP["Broadphase Padded AABBs & Pair Collection (update_aabbs / collect_collision_pairs)"] --> SUB["PhysicsSubstepSchedule x 12 (h = Δt / 12)"]
-        subgraph Inner["Per-Substep XPBD Loop"]
-            direction LR
-            INT["integrate: Gravity prediction & PrevPos / PrevRot"] --> POS["solve_positions + solve_distance_joints: SAT / Compliance α̃ / Static Cone"]
-            POS --> UVEL["update_velocities: Derive Vel & AngVel from Δpos, Δrot"]
-            UVEL --> VVEL["solve_velocities: Dynamic Coulomb Friction + Restitution"]
-        end
-        SUB --> Inner
-        Inner --> SYNC["sync_transforms + NewtonDebugPlugin (Gizmos / JSON Snapshots)"]
+        BP["Padded AABB<br/>collect_pairs"] --> INT["12× integrate<br/>Gravity & PrevPos"] --> POS["solve_pos + joints<br/>SAT / α̃ / Static Cone"] --> VVEL["update + solve_vel<br/>Kinetic μ_d + Bounce"] --> SYNC["sync_transforms<br/>Gizmos / Snapshots"]
     end
-
     subgraph Scale["10,000-Body Production Architecture (The Avian Path)"]
         direction LR
-        S1["Dynamic BVH / Spatial Hash Broadphase (O(N²) -> O(N log N))"]
-        S2["Island Graph & Sleeping + Graph-Colored Multi-Core SIMD Solver"]
-        S3["Swept CCD / Speculative Contacts & Spatial Ray/Shape Queries"]
+        S1["Broadphase O(N log N):<br/>Dynamic BVH / Grid"] --> S2["Solver Scale & Parallelism:<br/>Island Sleeping + SIMD"] --> S3["High-Speed Safety:<br/>Swept CCD & Raycasts"]
     end
-
-    BP -. "Replace nested loop" .-> S1
-    POS -. "Skip resting islands & parallelize" .-> S2
-    INT -. "Catch hypersonic projectiles" .-> S3
+    Core -. "Scaling from 100 to 10,000+ bodies" .-> Scale
 ```
 
 ---

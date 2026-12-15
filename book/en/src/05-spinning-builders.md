@@ -430,13 +430,16 @@ A full 2D dynamic rigid body now carries 15 ECS components (`Pos`, `PrevPos`, `R
 Modern Bevy `0.20` gives us a clean two-tier ergonomic design combining native **Required Components (`#[require(...)]`)** with zero-macro **shape-coupled Body Builders**:
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Way1["Pattern 1: Bevy 0.20 #[require(...)] Tuples (Ideal for static props & custom entities)"]
+        direction LR
         S["commands.spawn((StaticBody, Pos(p), rot, BoxCollider::new(w, h)))"] --> Auto["Bevy ECS auto-inserts Transform, Visibility, Restitution, Friction, Compliance, Aabb"]
     end
     subgraph Way2["Pattern 2: DynamicBoxBuilder / DynamicCircleBuilder (Couples area mass, inertia & substep state)"]
+        direction LR
         B["DynamicBoxBuilder::new(size).pos(p).vel(v).ang_vel(w).build()"] --> Calc["Auto-computes Mass = w·h·ρ, I = m(w²+h²)/12, PrevPos = p - v·h, PrevRot = rot·Rot(-w·h)"]
     end
+    Way1 ~~~ Way2
 ```
 
 ### 1. Bevy `0.20` Required Components (`#[require(...)]`)

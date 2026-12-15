@@ -1,178 +1,178 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-cc" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <clipPath id="clip-c1">
-      <circle cx="236" cy="256" r="116"/>
+      <circle cx="236" cy="256" r="116" />
     </clipPath>
     <marker id="cc-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="cc-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="cc-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="cc-white" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e2e8f0"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#475569" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
     Circle–Circle Penetration Depth &amp; Inverse-Mass Weighted Projection
   </text>
 
-  <!-- ==================== LEFT PANEL: GEOMETRY ==================== -->
-  <rect x="28" y="58" width="556" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
-  <rect x="30" y="60" width="552" height="450" rx="11" fill="url(#grid-cc)"/>
+  
+  <rect x="28" y="58" width="556" height="454" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="30" y="60" width="552" height="450" rx="11" fill="url(#grid-cc)" />
 
-  <!-- Ghost Solved Circles (shifted by Δp₁ = -20px, Δp₂ = +40px so overlap d = 60px is resolved!) -->
-  <!-- Solved Circle 1: cx = 216, r = 116 -> right edge at 332 -->
-  <circle cx="216" cy="256" r="116" fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="5 5" stroke-opacity="0.55"/>
-  <!-- Solved Circle 2: cx = 436, r = 104 -> left edge at 332 (exact tangency at x = 332!) -->
-  <circle cx="436" cy="256" r="104" fill="none" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="5 5" stroke-opacity="0.55"/>
+  
+  
+  <circle cx="216" cy="256" r="116" fill="none" stroke="#0284c7" stroke-width="1.5" stroke-dasharray="5 5" stroke-opacity="0.55" />
+  
+  <circle cx="436" cy="256" r="104" fill="none" stroke="#b45309" stroke-width="1.5" stroke-dasharray="5 5" stroke-opacity="0.55" />
 
-  <!-- Overlapping Circle 1: p₁ = (236, 256), r₁ = 116 (right edge = 352) -->
-  <circle cx="236" cy="256" r="116" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2.5"/>
+  
+  <circle cx="236" cy="256" r="116" fill="#0284c7" fill-opacity="0.16" stroke="#0284c7" stroke-width="2.5" />
 
-  <!-- Overlapping Circle 2: p₂ = (396, 256), r₂ = 104 (left edge = 292) -->
-  <circle cx="396" cy="256" r="104" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="2.5"/>
+  
+  <circle cx="396" cy="256" r="104" fill="#f59e0b" fill-opacity="0.16" stroke="#b45309" stroke-width="2.5" />
 
-  <!-- Highlighted Penetration Lens (intersection of Circle 1 and Circle 2: x = 292..352, d = 60px) -->
-  <circle cx="396" cy="256" r="104" clip-path="url(#clip-c1)" fill="#fb7185" fill-opacity="0.38"/>
+  
+  <circle cx="396" cy="256" r="104" clip-path="url(#clip-c1)" fill="#e11d48" fill-opacity="0.38" />
 
-  <!-- Centerline connecting p₁ and p₂ -->
-  <line x1="120" y1="256" x2="516" y2="256" stroke="#475569" stroke-width="1.2" stroke-dasharray="4 4"/>
+  
+  <line x1="120" y1="256" x2="516" y2="256" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 4" />
 
-  <!-- Radius r₁ angled up-left (-135 deg: 236 - 82 = 154, 256 - 82 = 174) -->
-  <line x1="236" y1="256" x2="154" y2="174" stroke="#38bdf8" stroke-width="2"/>
-  <text x="180" y="218" text-anchor="end" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
+  
+  <line x1="236" y1="256" x2="154" y2="174" stroke="#0284c7" stroke-width="2" />
+  <text x="180" y="218" text-anchor="end" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
     r₁
   </text>
 
-  <!-- Radius r₂ angled up-right (-45 deg: 396 + 73.5 = 469.5, 256 - 73.5 = 182.5) -->
-  <line x1="396" y1="256" x2="469" y2="183" stroke="#f59e0b" stroke-width="2"/>
-  <text x="445" y="226" text-anchor="start" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
+  
+  <line x1="396" y1="256" x2="469" y2="183" stroke="#b45309" stroke-width="2" />
+  <text x="445" y="226" text-anchor="start" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
     r₂
   </text>
 
-  <!-- Body Labels above circles -->
-  <text x="186" y="114" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <text x="186" y="114" text-anchor="middle" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Body 1 (m₁ = 2 kg, w₁ = 0.5)
   </text>
-  <text x="444" y="114" text-anchor="middle" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  <text x="444" y="114" text-anchor="middle" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Body 2 (m₂ = 1 kg, w₂ = 1.0)
   </text>
 
-  <!-- Centers p₁ and p₂ -->
-  <circle cx="236" cy="256" r="5" fill="#38bdf8"/>
-  <text x="236" y="280" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
+  
+  <circle cx="236" cy="256" r="5" fill="#0284c7" />
+  <text x="236" y="280" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
     p₁
   </text>
 
-  <circle cx="396" cy="256" r="5" fill="#f59e0b"/>
-  <text x="396" y="280" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
+  <circle cx="396" cy="256" r="5" fill="#b45309" />
+  <text x="396" y="280" text-anchor="middle" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="13.5" font-weight="700">
     p₂
   </text>
 
-  <!-- Unit Normal Vector n (from p₁ toward p₂, drawn cleanly at y = 226) -->
-  <line x1="252" y1="224" x2="320" y2="224" stroke="#fb7185" stroke-width="2.8" marker-end="url(#cc-coral)"/>
-  <text x="286" y="213" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="14" font-weight="700">
+  
+  <line x1="252" y1="224" x2="320" y2="224" stroke="#e11d48" stroke-width="2.8" marker-end="url(#cc-coral)" />
+  <text x="286" y="213" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="14" font-weight="700">
     n
   </text>
 
-  <!-- Correction Vectors Δp₁ (left, shorter: 1/3 d) and Δp₂ (right, longer: 2/3 d) -->
-  <line x1="236" y1="256" x2="196" y2="256" stroke="#38bdf8" stroke-width="3.2" marker-end="url(#cc-cyan)"/>
-  <rect x="122" y="290" width="88" height="24" rx="5" fill="#0f172a" stroke="#38bdf8" stroke-width="1.2"/>
-  <text x="166" y="306" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <line x1="236" y1="256" x2="196" y2="256" stroke="#0284c7" stroke-width="3.2" marker-end="url(#cc-cyan)" />
+  <rect x="122" y="290" width="88" height="24" rx="5" fill="#ffffff" stroke="#0284c7" stroke-width="1.2" />
+  <text x="166" y="306" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Δp₁ (-⅓ d)
   </text>
 
-  <line x1="396" y1="256" x2="466" y2="256" stroke="#f59e0b" stroke-width="3.2" marker-end="url(#cc-amber)"/>
-  <rect x="424" y="290" width="92" height="24" rx="5" fill="#0f172a" stroke="#f59e0b" stroke-width="1.2"/>
-  <text x="470" y="306" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  <line x1="396" y1="256" x2="466" y2="256" stroke="#b45309" stroke-width="3.2" marker-end="url(#cc-amber)" />
+  <rect x="424" y="290" width="92" height="24" rx="5" fill="#ffffff" stroke="#b45309" stroke-width="1.2" />
+  <text x="470" y="306" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Δp₂ (+⅔ d)
   </text>
 
-  <!-- Dimension Callouts below Circles -->
-  <!-- Penetration lens width d: x = 292 to x = 352 -->
-  <line x1="292" y1="256" x2="292" y2="404" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <line x1="352" y1="256" x2="352" y2="404" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <line x1="292" y1="396" x2="352" y2="396" stroke="#fb7185" stroke-width="2.2"/>
-  <line x1="292" y1="390" x2="292" y2="402" stroke="#fb7185" stroke-width="2.2"/>
-  <line x1="352" y1="390" x2="352" y2="402" stroke="#fb7185" stroke-width="2.2"/>
-  <text x="322" y="420" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
+  
+  
+  <line x1="292" y1="256" x2="292" y2="404" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="352" y1="256" x2="352" y2="404" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 3" />
+  <line x1="292" y1="396" x2="352" y2="396" stroke="#e11d48" stroke-width="2.2" />
+  <line x1="292" y1="390" x2="292" y2="402" stroke="#e11d48" stroke-width="2.2" />
+  <line x1="352" y1="390" x2="352" y2="402" stroke="#e11d48" stroke-width="2.2" />
+  <text x="322" y="420" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
     d = (r₁ + r₂) - |p₂ - p₁|
   </text>
 
-  <!-- Center distance |p₂ - p₁|: x = 236 to x = 396 -->
-  <line x1="236" y1="286" x2="236" y2="466" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="3 3"/>
-  <line x1="396" y1="286" x2="396" y2="466" stroke="#94a3b8" stroke-width="1.1" stroke-dasharray="3 3"/>
-  <line x1="236" y1="458" x2="396" y2="458" stroke="#cbd5e1" stroke-width="1.8"/>
-  <line x1="236" y1="451" x2="236" y2="465" stroke="#cbd5e1" stroke-width="1.8"/>
-  <line x1="396" y1="451" x2="396" y2="465" stroke="#cbd5e1" stroke-width="1.8"/>
-  <text x="316" y="482" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
+  
+  <line x1="236" y1="286" x2="236" y2="466" stroke="#475569" stroke-width="1.1" stroke-dasharray="3 3" />
+  <line x1="396" y1="286" x2="396" y2="466" stroke="#475569" stroke-width="1.1" stroke-dasharray="3 3" />
+  <line x1="236" y1="458" x2="396" y2="458" stroke="#475569" stroke-width="1.8" />
+  <line x1="236" y1="451" x2="236" y2="465" stroke="#475569" stroke-width="1.8" />
+  <line x1="396" y1="451" x2="396" y2="465" stroke="#475569" stroke-width="1.8" />
+  <text x="316" y="482" text-anchor="middle" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
     |p₂ - p₁|  &lt;  r₁ + r₂
   </text>
 
-  <!-- ==================== RIGHT PANEL: FORMULAS ==================== -->
-  <rect x="602" y="58" width="330" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
-  <text x="767" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+  
+  <rect x="602" y="58" width="330" height="454" rx="12" fill="#f4f1ea" stroke="#cbd5e1" stroke-width="1.5" />
+  <text x="767" y="88" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
     Collision Resolution Formulas
   </text>
 
-  <!-- Card A: Normal & Overlap -->
-  <rect x="620" y="106" width="294" height="114" rx="9" fill="#0f172a" stroke="#fb7185" stroke-width="1.4"/>
-  <text x="634" y="130" fill="#fb7185" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="620" y="106" width="294" height="114" rx="9" fill="#ffffff" stroke="#e11d48" stroke-width="1.4" />
+  <text x="634" y="130" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     1. Contact Normal &amp; Penetration
   </text>
-  <text x="634" y="156" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
+  <text x="634" y="156" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5">
     n = (p₂ - p₁) / |p₂ - p₁|
   </text>
-  <text x="634" y="180" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
+  <text x="634" y="180" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="600">
     d = (r₁ + r₂) - |p₂ - p₁|
   </text>
-  <text x="634" y="204" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="204" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Fallback n = (1, 0) if |p₂ - p₁| ≈ 0
   </text>
 
-  <!-- Card B: Mass-Weighted Corrections -->
-  <rect x="620" y="234" width="294" height="140" rx="9" fill="#0f172a" stroke="#38bdf8" stroke-width="1.5"/>
-  <text x="634" y="258" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="620" y="234" width="294" height="140" rx="9" fill="#ffffff" stroke="#0284c7" stroke-width="1.5" />
+  <text x="634" y="258" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     2. Inverse-Mass Weighting
   </text>
-  <text x="634" y="282" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="634" y="282" fill="#334155" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     w₁ = 1 / m₁ ,   w₂ = 1 / m₂
   </text>
-  <text x="634" y="310" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  <text x="634" y="310" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Δp₁ = - [w₁ / (w₁ + w₂)] · d · n
   </text>
-  <text x="634" y="336" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  <text x="634" y="336" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Δp₂ = + [w₂ / (w₁ + w₂)] · d · n
   </text>
-  <text x="634" y="360" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="360" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Static body sets w = 0 → zero displacement
   </text>
 
-  <!-- Card C: Conservation Check -->
-  <rect x="620" y="388" width="294" height="106" rx="9" fill="#0f172a" stroke="#34d399" stroke-width="1.4"/>
-  <text x="634" y="412" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="620" y="388" width="294" height="106" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.4" />
+  <text x="634" y="412" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     3. Center-of-Mass Invariance
   </text>
-  <text x="634" y="438" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="634" y="438" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     m₁·Δp₁ + m₂·Δp₂ = 0
   </text>
-  <text x="634" y="462" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="634" y="462" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     |Δp₁| + |Δp₂|   = d
   </text>
-  <text x="634" y="482" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="482" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Lighter body moves farther; CoM stays fixed
   </text>
 </svg>

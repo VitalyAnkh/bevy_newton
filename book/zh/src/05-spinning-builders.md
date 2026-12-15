@@ -429,13 +429,16 @@ if delta_vn < 0.0 {
 在现代 Bevy `0.20` 中，我们用**原生必需组件（Required Components）**结合**零宏物理构造器（Body Builders）**给出了既清爽又物理严谨的双轨方案：
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph Way1["方式一: Bevy 0.20 #[require(...)] 声明式挂载 (最适合静态地形与轻量自定义实体)"]
+        direction LR
         S["commands.spawn((StaticBody, Pos(p), rot, BoxCollider::new(w, h)))"] --> Auto["Bevy ECS 自动补齐 Transform, Visibility, Restitution, Friction, Compliance, Aabb"]
     end
     subgraph Way2["方式二: DynamicBoxBuilder / DynamicCircleBuilder (自动耦合面积质量、转动惯量与子步初值)"]
+        direction LR
         B["DynamicBoxBuilder::new(size).pos(p).vel(v).ang_vel(w).build()"] --> Calc["自动推导: Mass = w·h·ρ, I = m(w²+h²)/12, PrevPos = p - v·h, PrevRot = rot·Rot(-w·h)"]
     end
+    Way1 ~~~ Way2
 ```
 
 ### 1. Bevy `0.20` Required Components（`#[require(...)]`）

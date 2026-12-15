@@ -1,144 +1,144 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-fn" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <pattern id="hatch-fn" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-      <line x1="0" y1="0" x2="0" y2="12" stroke="#334155" stroke-width="3"/>
+      <line x1="0" y1="0" x2="0" y2="12" stroke="#cbd5e1" stroke-width="3" />
     </pattern>
     <marker id="fn-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="fn-magenta" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e879f9"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#a21caf" />
     </marker>
     <marker id="fn-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="fn-lime" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#84cc16"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#4d7c0f" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
     NewtonDebugPlugin Gizmo Vector Anatomy &amp; 1-Frame Flipped-Normal Blow-Up
   </text>
 
-  <!-- ==================== LEFT PANEL: GIZMO VECTOR ANATOMY ==================== -->
-  <rect x="26" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#84cc16" stroke-width="1.5"/>
-  <rect x="28" y="58" width="438" height="334" rx="10" fill="url(#grid-fn)"/>
-  <rect x="26" y="56" width="442" height="36" rx="12" fill="#1a2e05" fill-opacity="0.85"/>
-  <text x="247" y="79" text-anchor="middle" fill="#a3e635" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="26" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.5" />
+  <rect x="28" y="58" width="438" height="334" rx="10" fill="url(#grid-fn)" />
+  <rect x="26" y="56" width="442" height="36" rx="12" fill="#ecfccb" fill-opacity="0.95" />
+  <text x="247" y="79" text-anchor="middle" fill="#3f6212" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     NewtonDebugPlugin Live Gizmo Anatomy
   </text>
 
-  <!-- Dynamic Box A Wireframe (Lime): center (174, 266), rot -14 deg -->
+  
   <g transform="translate(174, 266) rotate(-14)">
-    <rect x="-78" y="-48" width="156" height="96" fill="#84cc16" fill-opacity="0.08" stroke="#84cc16" stroke-width="2.4"/>
-    <!-- COM Local Axes +X / +Y -->
-    <line x1="0" y1="0" x2="36" y2="0" stroke="#ef4444" stroke-width="2.2"/>
-    <line x1="0" y1="0" x2="0" y2="-36" stroke="#22c55e" stroke-width="2.2"/>
-    <circle cx="0" cy="0" r="4" fill="#f8fafc"/>
+    <rect x="-78" y="-48" width="156" height="96" fill="#65a30d" fill-opacity="0.08" stroke="#4d7c0f" stroke-width="2.4" />
+    
+    <line x1="0" y1="0" x2="36" y2="0" stroke="#dc2626" stroke-width="2.2" />
+    <line x1="0" y1="0" x2="0" y2="-36" stroke="#15803d" stroke-width="2.2" />
+    <circle cx="0" cy="0" r="4" fill="#0f172a" />
   </g>
-  <text x="152" y="346" text-anchor="middle" fill="#a3e635" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="152" y="346" text-anchor="middle" fill="#3f6212" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Box A (+X/+Y COM axes)
   </text>
 
-  <!-- Cyan Velocity Vector v on Box A -->
-  <line x1="174" y1="266" x2="236" y2="212" stroke="#38bdf8" stroke-width="2.6" marker-end="url(#fn-cyan)"/>
-  <text x="184" y="204" text-anchor="end" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  
+  <line x1="174" y1="266" x2="236" y2="212" stroke="#0284c7" stroke-width="2.6" marker-end="url(#fn-cyan)" />
+  <text x="184" y="204" text-anchor="end" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Vel v
   </text>
 
-  <!-- Rolling Circle B Wireframe (Lime) + Orientation Spoke: center (310, 212), r = 64 -->
-  <circle cx="310" cy="212" r="64" fill="#84cc16" fill-opacity="0.08" stroke="#84cc16" stroke-width="2.4"/>
-  <!-- Orientation Spoke rot.rotate_vec(X * radius) at +28 deg -->
-  <line x1="310" y1="212" x2="366" y2="182" stroke="#a3e635" stroke-width="2.2" marker-end="url(#fn-lime)"/>
-  <circle cx="310" cy="212" r="4" fill="#f8fafc"/>
-  <text x="380" y="176" text-anchor="start" fill="#bef264" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
+  
+  <circle cx="310" cy="212" r="64" fill="#65a30d" fill-opacity="0.08" stroke="#4d7c0f" stroke-width="2.4" />
+  
+  <line x1="310" y1="212" x2="366" y2="182" stroke="#4d7c0f" stroke-width="2.2" marker-end="url(#fn-lime)" />
+  <circle cx="310" cy="212" r="4" fill="#0f172a" />
+  <text x="380" y="176" text-anchor="start" fill="#3f6212" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
     Rot spoke
   </text>
-  <!-- Circle velocity v -->
-  <line x1="310" y1="212" x2="366" y2="254" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#fn-cyan)"/>
+  
+  <line x1="310" y1="212" x2="366" y2="254" stroke="#0284c7" stroke-width="2.4" marker-end="url(#fn-cyan)" />
 
-  <!-- Coral Contact Point c & Magenta Normal n (A -> B): at (250, 236) -->
-  <circle cx="250" cy="236" r="6" fill="#fb7185" stroke="#0f172a" stroke-width="1.5"/>
-  <line x1="250" y1="236" x2="316" y2="146" stroke="#e879f9" stroke-width="3" marker-end="url(#fn-magenta)"/>
-  <text x="322" y="142" text-anchor="start" fill="#f0abfc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  
+  <circle cx="250" cy="236" r="6" fill="#e11d48" stroke="#ffffff" stroke-width="1.5" />
+  <line x1="250" y1="236" x2="316" y2="146" stroke="#a21caf" stroke-width="3" marker-end="url(#fn-magenta)" />
+  <text x="322" y="142" text-anchor="start" fill="#86198f" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Normal n (A → B)
   </text>
-  <text x="278" y="302" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="278" y="302" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Contact c
   </text>
-  <line x1="252" y1="242" x2="274" y2="286" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="3 2"/>
+  <line x1="252" y1="242" x2="274" y2="286" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 2" />
 
-  <!-- Gizmo Hotkey Legend Card -->
-  <rect x="42" y="402" width="410" height="96" rx="8" fill="#1e293b" stroke="#84cc16" stroke-width="1.2"/>
-  <text x="58" y="426" fill="#bef264" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <rect x="42" y="402" width="410" height="96" rx="8" fill="#f4f1ea" stroke="#4d7c0f" stroke-width="1.2" />
+  <text x="58" y="426" fill="#3f6212" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     [1] Lime wireframes + Rot spoke   [2] Cyan velocity v
   </text>
-  <text x="58" y="452" fill="#f0abfc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="58" y="452" fill="#86198f" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     [3] Coral contact c + Magenta n   [4] Red/Green COM axes
   </text>
-  <text x="58" y="478" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="58" y="478" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Pause on Frame 142 [Space] → wrong-sign n points visibly inward!
   </text>
 
-  <!-- ==================== RIGHT PANEL: FLIPPED-NORMAL SUBSTEP BLOW-UP ==================== -->
-  <rect x="492" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#fb7185" stroke-width="1.5"/>
-  <rect x="494" y="58" width="438" height="334" rx="10" fill="url(#grid-fn)"/>
-  <rect x="492" y="56" width="442" height="36" rx="12" fill="#4c0519" fill-opacity="0.85"/>
-  <text x="713" y="79" text-anchor="middle" fill="#fda4af" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="492" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#e11d48" stroke-width="1.5" />
+  <rect x="494" y="58" width="438" height="334" rx="10" fill="url(#grid-fn)" />
+  <rect x="492" y="56" width="442" height="36" rx="12" fill="#ffe4e6" fill-opacity="0.95" />
+  <text x="713" y="79" text-anchor="middle" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Flipped Normal Sign Blow-Up (1 Frame = 12 Substeps, h = 1/720 s)
   </text>
 
-  <!-- Floor Surface y = 148 (5 mm initial overlap!) -->
-  <rect x="510" y="148" width="406" height="20" fill="url(#hatch-fn)" stroke="#475569" stroke-width="1"/>
-  <line x1="510" y1="148" x2="916" y2="148" stroke="#94a3b8" stroke-width="2.2"/>
-  <text x="898" y="140" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">Floor y = 0 (d₀ = 5 mm)</text>
+  
+  <rect x="510" y="148" width="406" height="20" fill="url(#hatch-fn)" stroke="#94a3b8" stroke-width="1" />
+  <line x1="510" y1="148" x2="916" y2="148" stroke="#475569" stroke-width="2.2" />
+  <text x="898" y="140" text-anchor="end" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">Floor y = 0 (d₀ = 5 mm)</text>
 
-  <!-- Exponential Downward Acceleration Cascade inside ONE 60 Hz frame! -->
-  <!-- Substep 1 -->
-  <rect x="530" y="164" width="76" height="34" rx="4" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="2"/>
-  <line x1="568" y1="198" x2="568" y2="226" stroke="#fb7185" stroke-width="2.2" marker-end="url(#fn-coral)"/>
-  <text x="622" y="180" fill="#fde68a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  
+  <rect x="530" y="164" width="76" height="34" rx="4" fill="#f59e0b" fill-opacity="0.22" stroke="#b45309" stroke-width="2" />
+  <line x1="568" y1="198" x2="568" y2="226" stroke="#e11d48" stroke-width="2.2" marker-end="url(#fn-coral)" />
+  <text x="622" y="180" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Substep 1:  wrong Δy = -5 mm  ⇒  vy = -4.6 m/s
   </text>
 
-  <!-- Substep 3 -->
-  <rect x="530" y="232" width="76" height="34" rx="4" fill="#fb7185" fill-opacity="0.24" stroke="#fb7185" stroke-width="2"/>
-  <line x1="568" y1="266" x2="568" y2="306" stroke="#fb7185" stroke-width="2.8" marker-end="url(#fn-coral)"/>
-  <text x="622" y="253" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <rect x="530" y="232" width="76" height="34" rx="4" fill="#e11d48" fill-opacity="0.24" stroke="#e11d48" stroke-width="2" />
+  <line x1="568" y1="266" x2="568" y2="306" stroke="#e11d48" stroke-width="2.8" marker-end="url(#fn-coral)" />
+  <text x="622" y="253" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Substep 3:  deeper overlap!   ⇒  vy = -60.8 m/s
   </text>
 
-  <!-- Substep 5 -->
-  <rect x="530" y="314" width="76" height="34" rx="4" fill="#f43f5e" fill-opacity="0.32" stroke="#f43f5e" stroke-width="2.4"/>
-  <line x1="568" y1="348" x2="568" y2="386" stroke="#f43f5e" stroke-width="3.6" marker-end="url(#fn-coral)"/>
-  <text x="622" y="332" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  
+  <rect x="530" y="314" width="76" height="34" rx="4" fill="#e11d48" fill-opacity="0.32" stroke="#e11d48" stroke-width="2.4" />
+  <line x1="568" y1="348" x2="568" y2="386" stroke="#e11d48" stroke-width="3.6" marker-end="url(#fn-coral)" />
+  <text x="622" y="332" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Substep 5:  vy = -710.9 m/s (Mach 2!)
   </text>
-  <text x="622" y="352" fill="#fca5a5" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="622" y="352" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Exits bottom of floor completely before Substep 6 —
   </text>
-  <text x="622" y="368" fill="#fca5a5" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="622" y="368" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     vanishes off-screen before Frame 143 ever renders!
   </text>
 
-  <!-- Right Diagnostic Summary Card -->
-  <rect x="508" y="402" width="410" height="96" rx="8" fill="#1e293b" stroke="#fb7185" stroke-width="1.2"/>
-  <text x="524" y="426" fill="#fda4af" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700">
+  
+  <rect x="508" y="402" width="410" height="96" rx="8" fill="#f4f1ea" stroke="#e11d48" stroke-width="1.2" />
+  <text x="524" y="426" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700">
     Why Real-Time 60 FPS Debugging Is Blind Without Tooling:
   </text>
-  <text x="524" y="450" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="524" y="450" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Positive feedback v = (x_solved - x_prev)/h multiplies error 3×
   </text>
-  <text x="524" y="472" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
+  <text x="524" y="472" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
     Fix: Reload [Key L] → Step [Key S] → Inspect Magenta n!
   </text>
 </svg>

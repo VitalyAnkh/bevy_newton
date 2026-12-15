@@ -27,7 +27,7 @@ command = "mdbook-mermaid"
 
 [output.html]
 theme = "../theme"
-default-theme = "navy"
+default-theme = "rust"
 preferred-dark-theme = "navy"
 git-repository-url = "https://github.com/VitalyAnkh/bevy_newton"
 edit-url-template = "https://github.com/VitalyAnkh/bevy_newton/edit/main/book/zh/{path}"

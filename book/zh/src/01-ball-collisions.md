@@ -366,11 +366,11 @@ b.0.0 += inv_mass_b * impulse;
 
 ```mermaid
 flowchart LR
-    Int["① integrate<br/>预测 Pos，写入 PreSolveVel"] --> SPos["② solve_positions<br/>推开重叠 Pos，记录 SolvedContact 到 Contacts"]
-    SPos --> UVel["③ update_velocities<br/>Vel = (Pos - PrevPos) / h"]
-    Int -. "保留碰撞前入射速度" .-> SVel
-    SPos -. "传递接触对与法线 n" .-> SVel
-    UVel --> SVel["④ solve_velocities<br/>对照 PreSolveVel 与当前 Vel 施加弹性冲量"]
+    Int["① integrate<br/>预测 Pos<br/>存 PreSolveVel"] --> SPos["② solve_positions<br/>推开重叠 Pos<br/>写入 Contacts"]
+    SPos --> UVel["③ update_velocities<br/>(Pos - PrevPos) / h"]
+    Int -. "碰撞前速度" .-> SVel
+    SPos -. "接触对与法线 n" .-> SVel
+    UVel --> SVel["④ solve_velocities<br/>对照 PreSolveVel<br/>施加弹性冲量"]
 ```
 
 ### 速度层弹性冲量推导

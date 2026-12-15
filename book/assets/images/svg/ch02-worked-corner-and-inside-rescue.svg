@@ -1,144 +1,144 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-w02" width="30" height="30" patternUnits="userSpaceOnUse">
-      <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <marker id="w02-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="w02-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669" />
     </marker>
     <marker id="w02-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="w02-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#64748b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#475569" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
     Ch 02 Worked Numerical Examples: Static Box [-2, +2] × [-1, +1], Circle r = 0.50 m
   </text>
 
-  <!-- ==================== LEFT PANEL: 3:4:5 EXTERIOR CORNER HIT ==================== -->
-  <rect x="26" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#38bdf8" stroke-width="1.5"/>
-  <rect x="28" y="58" width="438" height="316" rx="10" fill="url(#grid-w02)"/>
-  <rect x="26" y="56" width="442" height="36" rx="12" fill="#082f49" fill-opacity="0.85"/>
-  <text x="247" y="79" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="26" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#0284c7" stroke-width="1.5" />
+  <rect x="28" y="58" width="438" height="316" rx="10" fill="url(#grid-w02)" />
+  <rect x="26" y="56" width="442" height="36" rx="12" fill="#e0f2fe" fill-opacity="0.95" />
+  <text x="247" y="79" text-anchor="middle" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Case A: 3:4:5 Exterior Corner Clamp  c = (2.18, 1.24)
   </text>
 
-  <!-- Zoomed Top-Right Corner of Box [-2,2]x[-1,1] (scale: 1.0 m = 120 px; q=(2.0,1.0) at (248, 254)) -->
-  <rect x="64" y="254" width="184" height="106" fill="#1e293b" stroke="#94a3b8" stroke-width="2.4"/>
-  <text x="150" y="314" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  
+  <rect x="64" y="254" width="184" height="106" fill="#e2e8f0" stroke="#475569" stroke-width="2.4" />
+  <text x="150" y="314" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     Static Box (w = 0)
   </text>
 
-  <!-- Clamped vertex q = (2.00, 1.00) at (248, 254) -->
-  <circle cx="248" cy="254" r="5.5" fill="#f59e0b"/>
-  <text x="204" y="274" text-anchor="end" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
+  
+  <circle cx="248" cy="254" r="5.5" fill="#b45309" />
+  <text x="204" y="274" text-anchor="end" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
     q = (2.00, 1.00)
   </text>
 
-  <!-- Overlapping Circle c = (2.18, 1.24) -> (+21.6, -28.8) -> (270, 225), r = 60 px (0.50 m) -->
-  <circle cx="270" cy="225" r="60" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2.2"/>
-  <circle cx="270" cy="225" r="4.5" fill="#38bdf8"/>
+  
+  <circle cx="270" cy="225" r="60" fill="#0284c7" fill-opacity="0.16" stroke="#0284c7" stroke-width="2.2" />
+  <circle cx="270" cy="225" r="4.5" fill="#0284c7" />
 
-  <!-- Solved Circle pushed along -n = (+0.60, +0.80) by d = 0.20 m (24 px) -> (2.30, 1.40) at (284, 206) -->
-  <circle cx="284" cy="206" r="60" fill="#34d399" fill-opacity="0.12" stroke="#34d399" stroke-width="2" stroke-dasharray="6 4"/>
-  <circle cx="284" cy="206" r="4.5" fill="#34d399"/>
+  
+  <circle cx="284" cy="206" r="60" fill="#059669" fill-opacity="0.12" stroke="#059669" stroke-width="2" stroke-dasharray="6 4" />
+  <circle cx="284" cy="206" r="4.5" fill="#059669" />
 
-  <!-- Pushout vector -d*n from c to solved (2.30, 1.40) and A->B normal n = (-0.60, -0.80) -->
-  <line x1="270" y1="225" x2="314" y2="166" stroke="#34d399" stroke-width="2.8" marker-end="url(#w02-emerald)"/>
-  <text x="348" y="162" text-anchor="start" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <line x1="270" y1="225" x2="314" y2="166" stroke="#059669" stroke-width="2.8" marker-end="url(#w02-emerald)" />
+  <text x="348" y="162" text-anchor="start" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c' = (2.30, 1.40)
   </text>
 
-  <line x1="248" y1="254" x2="206" y2="310" stroke="#fb7185" stroke-width="2.4" marker-end="url(#w02-coral)"/>
-  <text x="198" y="330" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <line x1="248" y1="254" x2="206" y2="310" stroke="#e11d48" stroke-width="2.4" marker-end="url(#w02-coral)" />
+  <text x="198" y="330" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     n = (-0.60, -0.80)
   </text>
 
-  <line x1="274" y1="227" x2="342" y2="238" stroke="#38bdf8" stroke-width="1.2" stroke-dasharray="3 2"/>
-  <text x="346" y="242" text-anchor="start" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <line x1="274" y1="227" x2="342" y2="238" stroke="#0284c7" stroke-width="1.2" stroke-dasharray="3 2" />
+  <text x="346" y="242" text-anchor="start" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c = (2.18, 1.24)
   </text>
 
-  <!-- Case A Arithmetic Card -->
-  <rect x="42" y="382" width="410" height="118" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
-  <text x="56" y="404" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  
+  <rect x="42" y="382" width="410" height="118" rx="8" fill="#f4f1ea" stroke="#0284c7" stroke-width="1.2" />
+  <text x="56" y="404" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     q = clamp((2.18, 1.24), (-2,-1), (2,1)) = (2.00, 1.00)
   </text>
-  <text x="56" y="428" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="56" y="428" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     δ = c - q = (0.18, 0.24)  ⇒  |δ| = 0.30 m  (3:4:5!)
   </text>
-  <text x="56" y="452" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="56" y="452" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     d = r - |δ| = 0.50 - 0.30 = 0.20 m ,  n = (-0.60, -0.80)
   </text>
-  <text x="56" y="478" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="56" y="478" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c' = c - d·n = (2.18, 1.24) + (0.12, 0.16) = (2.30, 1.40)
   </text>
 
-  <!-- ==================== RIGHT PANEL: INTERIOR SHALLOWEST RESCUE ==================== -->
-  <rect x="492" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#34d399" stroke-width="1.5"/>
-  <rect x="494" y="58" width="438" height="316" rx="10" fill="url(#grid-w02)"/>
-  <rect x="492" y="56" width="442" height="36" rx="12" fill="#064e3b" fill-opacity="0.85"/>
-  <text x="713" y="79" text-anchor="middle" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="492" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+  <rect x="494" y="58" width="438" height="316" rx="10" fill="url(#grid-w02)" />
+  <rect x="492" y="56" width="442" height="36" rx="12" fill="#dcfce7" fill-opacity="0.95" />
+  <text x="713" y="79" text-anchor="middle" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Case B: Interior Rescue  c = (1.20, 0.70) → (1.20, 1.50)
   </text>
 
-  <!-- Static Box Upper-Right Quadrant: top face y=1.0 at y=224, right face x=2.0 at x=824 (scale 90 px/m) -->
-  <!-- So c = (1.20, 0.70) is dx=0.80m (72px) left of x=824 => x=752; dy=0.30m (27px) below y=224 => y=251; r=0.50m (45px) -->
-  <rect x="536" y="224" width="288" height="136" fill="#1e293b" stroke="#94a3b8" stroke-width="2.4"/>
-  <text x="548" y="216" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">Top face y = +1.00 m</text>
-  <text x="832" y="346" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">x=+2.0</text>
+  
+  
+  <rect x="536" y="224" width="288" height="136" fill="#e2e8f0" stroke="#475569" stroke-width="2.4" />
+  <text x="548" y="216" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">Top face y = +1.00 m</text>
+  <text x="832" y="346" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">x=+2.0</text>
 
-  <!-- Rescued Circle at c' = (1.20, 1.50) -> 0.50m (45px) above top face y=224 => cy = 179! -->
-  <circle cx="752" cy="179" r="45" fill="#34d399" fill-opacity="0.18" stroke="#34d399" stroke-width="2.3" stroke-dasharray="6 3"/>
-  <circle cx="752" cy="179" r="4.5" fill="#34d399"/>
-  <text x="806" y="176" text-anchor="start" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <circle cx="752" cy="179" r="45" fill="#059669" fill-opacity="0.18" stroke="#059669" stroke-width="2.3" stroke-dasharray="6 3" />
+  <circle cx="752" cy="179" r="4.5" fill="#059669" />
+  <text x="806" y="176" text-anchor="start" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c' = (1.20, 1.50)
   </text>
 
-  <!-- Embedded Circle at c = (1.20, 0.70) -> (752, 251), r = 45 -->
-  <circle cx="752" cy="251" r="45" fill="#fb7185" fill-opacity="0.22" stroke="#fb7185" stroke-width="2.2"/>
-  <circle cx="752" cy="251" r="5" fill="#fb7185"/>
-  <text x="752" y="314" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <circle cx="752" cy="251" r="45" fill="#e11d48" fill-opacity="0.22" stroke="#e11d48" stroke-width="2.2" />
+  <circle cx="752" cy="251" r="5" fill="#e11d48" />
+  <text x="752" y="314" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c = (1.20, 0.70)
   </text>
 
-  <!-- Candidate dx = 0.80 m to right face x = 824 -->
-  <line x1="752" y1="251" x2="820" y2="251" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#w02-slate)"/>
-  <rect x="830" y="239" width="88" height="22" rx="4" fill="#0f172a" stroke="#475569" stroke-width="1"/>
-  <text x="874" y="254" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+  
+  <line x1="752" y1="251" x2="820" y2="251" stroke="#64748b" stroke-width="1.8" stroke-dasharray="4 3" marker-end="url(#w02-slate)" />
+  <rect x="830" y="239" width="88" height="22" rx="4" fill="#ffffff" stroke="#94a3b8" stroke-width="1" />
+  <text x="874" y="254" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
     dx = 0.80 m
   </text>
 
-  <!-- Shallowest dy = 0.30 m to top face y = 224 + full pushout d = 0.80 m -->
-  <line x1="752" y1="251" x2="752" y2="185" stroke="#34d399" stroke-width="3" marker-end="url(#w02-emerald)"/>
-  <rect x="556" y="240" width="142" height="24" rx="5" fill="#0f172a" stroke="#34d399" stroke-width="1.2"/>
-  <text x="627" y="256" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
+  
+  <line x1="752" y1="251" x2="752" y2="185" stroke="#059669" stroke-width="3" marker-end="url(#w02-emerald)" />
+  <rect x="556" y="240" width="142" height="24" rx="5" fill="#ffffff" stroke="#059669" stroke-width="1.2" />
+  <text x="627" y="256" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
     dy = 0.30 m (min!)
   </text>
 
-  <!-- Case B Arithmetic Card -->
-  <rect x="508" y="382" width="410" height="118" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.2"/>
-  <text x="522" y="404" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  
+  <rect x="508" y="382" width="410" height="118" rx="8" fill="#f4f1ea" stroke="#059669" stroke-width="1.2" />
+  <text x="522" y="404" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     clamp(c) == (1.20, 0.70)  ⇒  Center is INSIDE box!
   </text>
-  <text x="522" y="428" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="522" y="428" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     dx = 2.00 - 1.20 = 0.80 m ,  dy = 1.00 - 0.70 = 0.30 m
   </text>
-  <text x="522" y="452" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="522" y="452" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     dy &lt; dx  ⇒  Shallowest exit is +Y face,  d = r + dy = 0.80 m
   </text>
-  <text x="522" y="478" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="522" y="478" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c' = (1.20, 0.70 + 0.80) = (1.20, 1.50)   (Exact top rest!)
   </text>
 </svg>

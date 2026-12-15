@@ -1,144 +1,144 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-vor" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <marker id="vor-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="vor-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="vor-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
     AABB Exterior Voronoi Regions: Face Clamping vs. Corner Radial Clamping
   </text>
 
-  <!-- ==================== LEFT PANEL: 9 VORONOI REGIONS DIAGRAM ==================== -->
-  <rect x="28" y="58" width="564" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
-  <rect x="30" y="60" width="560" height="450" rx="11" fill="url(#grid-vor)"/>
+  
+  <rect x="28" y="58" width="564" height="454" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="30" y="60" width="560" height="450" rx="11" fill="url(#grid-vor)" />
 
-  <!-- 4 Corner Voronoi Quadrant Shading -->
-  <!-- Box spans x = 190..410 (w=220, hx=110), y = 210..350 (h=140, hy=70) -->
-  <rect x="44" y="74" width="146" height="136" fill="#f59e0b" fill-opacity="0.07"/>
-  <rect x="410" y="74" width="166" height="136" fill="#f59e0b" fill-opacity="0.07"/>
-  <rect x="44" y="350" width="146" height="146" fill="#f59e0b" fill-opacity="0.07"/>
-  <rect x="410" y="350" width="166" height="146" fill="#f59e0b" fill-opacity="0.07"/>
+  
+  
+  <rect x="44" y="74" width="146" height="136" fill="#f59e0b" fill-opacity="0.07" />
+  <rect x="410" y="74" width="166" height="136" fill="#f59e0b" fill-opacity="0.07" />
+  <rect x="44" y="350" width="146" height="146" fill="#f59e0b" fill-opacity="0.07" />
+  <rect x="410" y="350" width="166" height="146" fill="#f59e0b" fill-opacity="0.07" />
 
-  <!-- 4 Face Voronoi Strip Shading -->
-  <rect x="190" y="74" width="220" height="136" fill="#38bdf8" fill-opacity="0.06"/>
-  <rect x="190" y="350" width="220" height="146" fill="#38bdf8" fill-opacity="0.06"/>
-  <rect x="44" y="210" width="146" height="140" fill="#38bdf8" fill-opacity="0.06"/>
-  <rect x="410" y="210" width="166" height="140" fill="#38bdf8" fill-opacity="0.06"/>
+  
+  <rect x="190" y="74" width="220" height="136" fill="#0284c7" fill-opacity="0.06" />
+  <rect x="190" y="350" width="220" height="146" fill="#0284c7" fill-opacity="0.06" />
+  <rect x="44" y="210" width="146" height="140" fill="#0284c7" fill-opacity="0.06" />
+  <rect x="410" y="210" width="166" height="140" fill="#0284c7" fill-opacity="0.06" />
 
-  <!-- Extended Voronoi Boundary Lines x = 190, x = 410, y = 210, y = 350 -->
-  <line x1="190" y1="74" x2="190" y2="496" stroke="#475569" stroke-width="1.4" stroke-dasharray="5 4"/>
-  <line x1="410" y1="74" x2="410" y2="496" stroke="#475569" stroke-width="1.4" stroke-dasharray="5 4"/>
-  <line x1="44" y1="210" x2="576" y2="210" stroke="#475569" stroke-width="1.4" stroke-dasharray="5 4"/>
-  <line x1="44" y1="350" x2="576" y2="350" stroke="#475569" stroke-width="1.4" stroke-dasharray="5 4"/>
+  
+  <line x1="190" y1="74" x2="190" y2="496" stroke="#64748b" stroke-width="1.4" stroke-dasharray="5 4" />
+  <line x1="410" y1="74" x2="410" y2="496" stroke="#64748b" stroke-width="1.4" stroke-dasharray="5 4" />
+  <line x1="44" y1="210" x2="576" y2="210" stroke="#64748b" stroke-width="1.4" stroke-dasharray="5 4" />
+  <line x1="44" y1="350" x2="576" y2="350" stroke="#64748b" stroke-width="1.4" stroke-dasharray="5 4" />
 
-  <!-- Central AABB Box -->
-  <rect x="190" y="210" width="220" height="140" rx="3" fill="#1e293b" stroke="#cbd5e1" stroke-width="2.4"/>
-  <text x="300" y="276" text-anchor="middle" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
+  
+  <rect x="190" y="210" width="220" height="140" rx="3" fill="#e2e8f0" stroke="#475569" stroke-width="2.4" />
+  <text x="300" y="276" text-anchor="middle" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">
     Interior Region
   </text>
-  <text x="300" y="296" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+  <text x="300" y="296" text-anchor="middle" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
     [-hx, +hx] × [-hy, +hy]
   </text>
 
-  <!-- Region Labels -->
-  <text x="116" y="96" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (-hx, +hy)</text>
-  <text x="300" y="96" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Top Face Strip</text>
-  <text x="493" y="96" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (+hx, +hy)</text>
-  <text x="116" y="484" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (-hx, -hy)</text>
-  <text x="300" y="484" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Bottom Face Strip</text>
-  <text x="493" y="484" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (+hx, -hy)</text>
+  
+  <text x="116" y="96" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (-hx, +hy)</text>
+  <text x="300" y="96" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Top Face Strip</text>
+  <text x="493" y="96" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (+hx, +hy)</text>
+  <text x="116" y="484" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (-hx, -hy)</text>
+  <text x="300" y="484" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Bottom Face Strip</text>
+  <text x="493" y="484" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">Corner (+hx, -hy)</text>
 
-  <!-- Example 1: Face Hit Circle in Top Strip: c₁ = (284, 174), r = 50 -> q₁ = (284, 210), n₁ = (0, +1) -->
-  <circle cx="284" cy="174" r="50" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2.2"/>
-  <circle cx="284" cy="174" r="4" fill="#38bdf8"/>
-  <circle cx="284" cy="210" r="5" fill="#34d399"/>
-  <line x1="284" y1="210" x2="284" y2="124" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#vor-cyan)"/>
-  <text x="274" y="170" text-anchor="end" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">c₁</text>
-  <text x="272" y="204" text-anchor="end" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">q₁</text>
-  <text x="342" y="134" text-anchor="start" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">n₁=(0,1)</text>
+  
+  <circle cx="284" cy="174" r="50" fill="#0284c7" fill-opacity="0.18" stroke="#0284c7" stroke-width="2.2" />
+  <circle cx="284" cy="174" r="4" fill="#0284c7" />
+  <circle cx="284" cy="210" r="5" fill="#059669" />
+  <line x1="284" y1="210" x2="284" y2="124" stroke="#0284c7" stroke-width="2.4" marker-end="url(#vor-cyan)" />
+  <text x="274" y="170" text-anchor="end" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">c₁</text>
+  <text x="272" y="204" text-anchor="end" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">q₁</text>
+  <text x="342" y="134" text-anchor="start" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">n₁=(0,1)</text>
 
-  <!-- Example 2: Corner Hit Circle in Top-Right Quadrant: c₂ = (448, 172), r = 58 -> q₂ = (410, 210), radial normal n₂! -->
-  <circle cx="448" cy="172" r="58" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2.2"/>
-  <circle cx="448" cy="172" r="4" fill="#f59e0b"/>
-  <circle cx="410" cy="210" r="5.5" fill="#fb7185"/>
-  <line x1="410" y1="210" x2="492" y2="128" stroke="#fb7185" stroke-width="2.5" marker-end="url(#vor-coral)"/>
-  <text x="462" y="182" text-anchor="start" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">c₂</text>
-  <text x="422" y="226" text-anchor="start" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">q₂</text>
-  <text x="498" y="128" text-anchor="start" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">n₂ (radial)</text>
+  
+  <circle cx="448" cy="172" r="58" fill="#f59e0b" fill-opacity="0.18" stroke="#b45309" stroke-width="2.2" />
+  <circle cx="448" cy="172" r="4" fill="#b45309" />
+  <circle cx="410" cy="210" r="5.5" fill="#e11d48" />
+  <line x1="410" y1="210" x2="492" y2="128" stroke="#e11d48" stroke-width="2.5" marker-end="url(#vor-coral)" />
+  <text x="462" y="182" text-anchor="start" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">c₂</text>
+  <text x="422" y="226" text-anchor="start" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">q₂</text>
+  <text x="498" y="128" text-anchor="start" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">n₂ (radial)</text>
 
-  <!-- Example 3: Left Face Hit Circle: c₃ = (154, 280), r = 48 -> q₃ = (190, 280), n₃ = (-1, 0) -->
-  <circle cx="154" cy="280" r="48" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2.2"/>
-  <circle cx="154" cy="280" r="4" fill="#38bdf8"/>
-  <circle cx="190" cy="280" r="5" fill="#34d399"/>
-  <line x1="190" y1="280" x2="96" y2="280" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#vor-cyan)"/>
-  <text x="100" y="224" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">n₃=(-1,0)</text>
+  
+  <circle cx="154" cy="280" r="48" fill="#0284c7" fill-opacity="0.18" stroke="#0284c7" stroke-width="2.2" />
+  <circle cx="154" cy="280" r="4" fill="#0284c7" />
+  <circle cx="190" cy="280" r="5" fill="#059669" />
+  <line x1="190" y1="280" x2="96" y2="280" stroke="#0284c7" stroke-width="2.4" marker-end="url(#vor-cyan)" />
+  <text x="100" y="224" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">n₃=(-1,0)</text>
 
-  <!-- ==================== RIGHT PANEL: UNIFIED CLAMP DERIVATION ==================== -->
-  <rect x="610" y="58" width="322" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
-  <text x="771" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+  
+  <rect x="610" y="58" width="322" height="454" rx="12" fill="#f4f1ea" stroke="#cbd5e1" stroke-width="1.5" />
+  <text x="771" y="88" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
     One Formula, Eight Exterior Regions
   </text>
 
-  <!-- Card 1: Clamp formula -->
-  <rect x="626" y="106" width="290" height="118" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.4"/>
-  <text x="640" y="128" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="626" y="106" width="290" height="118" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.4" />
+  <text x="640" y="128" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     1. Component-Wise Clamp
   </text>
-  <text x="640" y="154" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="154" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     qx = c.x.clamp(-hx, +hx)
   </text>
-  <text x="640" y="176" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="176" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     qy = c.y.clamp(-hy, +hy)
   </text>
-  <text x="640" y="202" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="640" y="202" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Finds closest point q on box in O(1) ops!
   </text>
 
-  <!-- Card 2: Face Strip Behavior -->
-  <rect x="626" y="238" width="290" height="122" rx="8" fill="#0f172a" stroke="#34d399" stroke-width="1.4"/>
-  <text x="640" y="260" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="626" y="238" width="290" height="122" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.4" />
+  <text x="640" y="260" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     2. Face Strips (4 Cyan Regions)
   </text>
-  <text x="640" y="284" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="640" y="284" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Only 1 axis exceeds ±half:
   </text>
-  <text x="640" y="308" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="308" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     c₁ = (0.3, 0.9) → q₁ = (0.3, 0.7)
   </text>
-  <text x="640" y="332" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="640" y="332" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     c₁ - q₁ = (0, 0.2) → pure face n
   </text>
 
-  <!-- Card 3: Corner Quadrant Behavior -->
-  <rect x="626" y="374" width="290" height="122" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.4"/>
-  <text x="640" y="396" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="626" y="374" width="290" height="122" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.4" />
+  <text x="640" y="396" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     3. Corner Quadrants (4 Amber)
   </text>
-  <text x="640" y="420" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="640" y="420" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Both axes clamp to vertex (±hx, ±hy):
   </text>
-  <text x="640" y="444" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="640" y="444" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     q₂ = (+hx, +hy)
   </text>
-  <text x="640" y="468" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  <text x="640" y="468" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     n₂ = (c₂ - q₂)/|c₂ - q₂|
   </text>
-  <text x="640" y="487" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
+  <text x="640" y="487" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
     Smoothly rolls marble around box corners!
   </text>
 </svg>

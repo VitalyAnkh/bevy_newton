@@ -1,174 +1,165 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-sat" width="28" height="28" patternUnits="userSpaceOnUse">
-      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 28 0 L 0 0 0 28" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <marker id="sat-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="sat-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="sat-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="sat-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
     2D Box–Box Separating Axis Theorem (SAT) &amp; Minimum Penetration Contact
   </text>
 
-  <!-- ==================== LEFT PANEL: GEOMETRY & AXES ==================== -->
-  <rect x="28" y="58" width="556" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
-  <rect x="30" y="60" width="552" height="450" rx="11" fill="url(#grid-sat)"/>
+  
+  <rect x="28" y="58" width="556" height="454" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.5" />
+  <rect x="30" y="60" width="552" height="450" rx="11" fill="url(#grid-sat)" />
 
-  <!-- Box 1 (Cyan): center p₁ = (218, 250), size 156x108 (half 78x54), rotated +10 deg
-       cos(10)=0.9848, sin(10)=0.1736 => u₁ = (0.985, 0.174), v₁ = (-0.174, 0.985)
-       Right face normal is u₁; right face center = (218 + 76.8, 250 + 13.5) = (294.8, 263.5) -->
+  
   <g transform="translate(218, 250) rotate(10)">
-    <rect x="-78" y="-54" width="156" height="108" rx="3" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2.4"/>
-    <!-- Highlight reference right face of Box 1 -->
-    <line x1="78" y1="-54" x2="78" y2="54" stroke="#fb7185" stroke-width="3.2"/>
+    <rect x="-78" y="-54" width="156" height="108" rx="3" fill="#0284c7" fill-opacity="0.16" stroke="#0284c7" stroke-width="2.4" />
+    
+    <line x1="78" y1="-54" x2="78" y2="54" stroke="#e11d48" stroke-width="3.2" />
   </g>
-  <text x="150" y="168" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  <text x="150" y="168" text-anchor="middle" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Box 1 (Reference)
   </text>
 
-  <!-- Box 2 (Amber): center p₂ = (362, 242), size 144x96 (half 72x48), rotated -32 deg
-       cos(-32)=0.8480, sin(-32)=-0.5299 => u₂ = (0.848, -0.530), v₂ = (0.530, 0.848)
-       Left-top incident corner relative to p₂: (-72*u₂ - 48*v₂) = (-61.1 - 25.4, +38.2 - 40.7) = (-86.5, -2.5)
-       World position of penetrating vertex c = (362 - 86.5, 242 - 2.5) = (275.5, 239.5)!
-       Check projection of (c - p₁) = (57.5, -10.5) onto u₁ = (0.985, 0.174):
-       57.5*0.985 + (-10.5)*0.174 = 56.6 - 1.8 = 54.8 < 78!
-       Penetration depth d = 78 - 54.8 = 23.2 px along u₁!
-       Point on Box 1 right face = c + d*u₁ = (275.5 + 22.9, 239.5 + 4.0) = (298.4, 243.5)! -->
+  
   <g transform="translate(362, 242) rotate(-32)">
-    <rect x="-72" y="-48" width="144" height="96" rx="3" fill="#f59e0b" fill-opacity="0.16" stroke="#f59e0b" stroke-width="2.4"/>
+    <rect x="-72" y="-48" width="144" height="96" rx="3" fill="#f59e0b" fill-opacity="0.16" stroke="#b45309" stroke-width="2.4" />
   </g>
-  <text x="436" y="138" text-anchor="middle" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  <text x="436" y="138" text-anchor="middle" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     Box 2 (Incident)
   </text>
 
-  <!-- Box 1 Local Axes u₁ and v₁ from p₁ = (218, 250) -->
-  <circle cx="218" cy="250" r="4.5" fill="#38bdf8"/>
-  <text x="204" y="268" text-anchor="end" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">p₁</text>
-  <!-- u₁: (218,250) -> +56*(0.985, 0.174) = (273, 260) -->
-  <line x1="218" y1="250" x2="266" y2="258.5" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#sat-cyan)"/>
-  <text x="246" y="274" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">u₁</text>
-  <!-- v₁: (218,250) -> -56*(-0.174, 0.985) UPWARD screen (-v₁ or +v₁ up: +9.7, -55.2 => (227.7, 194.8)) -->
-  <line x1="218" y1="250" x2="227" y2="198" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#sat-cyan)"/>
-  <text x="214" y="206" text-anchor="end" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">v₁</text>
+  
+  <circle cx="218" cy="250" r="4.5" fill="#0284c7" />
+  <text x="204" y="268" text-anchor="end" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">p₁</text>
+  
+  <line x1="218" y1="250" x2="266" y2="258.5" stroke="#0284c7" stroke-width="2.2" marker-end="url(#sat-cyan)" />
+  <text x="246" y="274" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">u₁</text>
+  
+  <line x1="218" y1="250" x2="227" y2="198" stroke="#0284c7" stroke-width="2.2" marker-end="url(#sat-cyan)" />
+  <text x="214" y="206" text-anchor="end" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">v₁</text>
 
-  <!-- Box 2 Local Axes u₂ and v₂ from p₂ = (362, 242) -->
-  <circle cx="362" cy="242" r="4.5" fill="#f59e0b"/>
-  <text x="366" y="264" text-anchor="start" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">p₂</text>
-  <!-- u₂: (362,242) -> +54*(0.848, -0.530) = (408, 213) -->
-  <line x1="362" y1="242" x2="404" y2="216" stroke="#f59e0b" stroke-width="2.2" marker-end="url(#sat-amber)"/>
-  <text x="394" y="208" text-anchor="end" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">u₂</text>
-  <!-- v₂: (362,242) -> -52*(0.530, 0.848) = (334, 198) -->
-  <line x1="362" y1="242" x2="335" y2="199" stroke="#f59e0b" stroke-width="2.2" marker-end="url(#sat-amber)"/>
-  <text x="328" y="194" text-anchor="end" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">v₂</text>
+  
+  <circle cx="362" cy="242" r="4.5" fill="#b45309" />
+  <text x="366" y="264" text-anchor="start" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">p₂</text>
+  
+  <line x1="362" y1="242" x2="404" y2="216" stroke="#b45309" stroke-width="2.2" marker-end="url(#sat-amber)" />
+  <text x="394" y="208" text-anchor="end" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">u₂</text>
+  
+  <line x1="362" y1="242" x2="335" y2="199" stroke="#b45309" stroke-width="2.2" marker-end="url(#sat-amber)" />
+  <text x="328" y="194" text-anchor="end" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">v₂</text>
 
-  <!-- Contact Point c = (275.5, 239.5) and Penetration Vector d*n along u₁ -->
-  <circle cx="275.5" cy="239.5" r="5.5" fill="#34d399" stroke="#0f172a" stroke-width="1.5"/>
-  <!-- Callout line to label c cleanly above without overlapping axes -->
-  <line x1="275.5" y1="234" x2="275.5" y2="128" stroke="#34d399" stroke-width="1.3" stroke-dasharray="3 3"/>
-  <rect x="220" y="102" width="112" height="24" rx="5" fill="#0f172a" stroke="#34d399" stroke-width="1.3"/>
-  <text x="276" y="118" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <circle cx="275.5" cy="239.5" r="5.5" fill="#059669" stroke="#ffffff" stroke-width="1.5" />
+  
+  <line x1="275.5" y1="234" x2="275.5" y2="128" stroke="#059669" stroke-width="1.3" stroke-dasharray="3 3" />
+  <rect x="220" y="102" width="112" height="24" rx="5" fill="#ffffff" stroke="#059669" stroke-width="1.3" />
+  <text x="276" y="118" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Contact  c
   </text>
 
-  <!-- Minimum Penetration Normal n (= u₁) & d*n vector drawn cleanly from c=(275.5, 239.5) along u₁=(0.985, 0.174) -->
-  <line x1="275.5" y1="239.5" x2="336" y2="250.2" stroke="#fb7185" stroke-width="2.8" marker-end="url(#sat-coral)"/>
-  <rect x="266" y="328" width="136" height="26" rx="6" fill="#0f172a" stroke="#fb7185" stroke-width="1.3"/>
-  <line x1="294" y1="244" x2="320" y2="328" stroke="#fb7185" stroke-width="1.2" stroke-dasharray="3 3"/>
-  <text x="334" y="345" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <line x1="275.5" y1="239.5" x2="336" y2="250.2" stroke="#e11d48" stroke-width="2.8" marker-end="url(#sat-coral)" />
+  <rect x="266" y="328" width="136" height="26" rx="6" fill="#ffffff" stroke="#e11d48" stroke-width="1.3" />
+  <line x1="294" y1="244" x2="320" y2="328" stroke="#e11d48" stroke-width="1.2" stroke-dasharray="3 3" />
+  <text x="334" y="345" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Min axis  n = u₁
   </text>
 
-  <!-- 1D Projection Interval Bar along winning axis n = u₁ at bottom of Left Panel -->
-  <rect x="52" y="384" width="508" height="108" rx="9" fill="#131c31" stroke="#334155" stroke-width="1.2"/>
-  <text x="70" y="406" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600">
+  
+  <rect x="52" y="384" width="508" height="108" rx="9" fill="#f5f2eb" stroke="#cbd5e1" stroke-width="1.2" />
+  <text x="70" y="406" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="600">
     1D Projection onto Winning Axis  n = u₁  (Smallest Overlap d):
   </text>
 
-  <!-- Axis line -->
-  <line x1="74" y1="452" x2="534" y2="452" stroke="#64748b" stroke-width="1.6" marker-end="url(#sat-coral)"/>
-  <text x="540" y="456" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">n</text>
+  
+  <line x1="74" y1="452" x2="534" y2="452" stroke="#64748b" stroke-width="1.6" marker-end="url(#sat-coral)" />
+  <text x="540" y="456" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">n</text>
 
-  <!-- Box 1 projected interval: x = 110 .. 310 -->
-  <line x1="110" y1="432" x2="310" y2="432" stroke="#38bdf8" stroke-width="5" stroke-linecap="round"/>
-  <text x="200" y="424" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">Proj(Box 1)</text>
+  
+  <line x1="110" y1="432" x2="310" y2="432" stroke="#0284c7" stroke-width="5" stroke-linecap="round" />
+  <text x="200" y="424" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">Proj(Box 1)</text>
 
-  <!-- Box 2 projected interval: x = 272 .. 468 (overlap = 272..310, width = 38px) -->
-  <line x1="272" y1="444" x2="468" y2="444" stroke="#f59e0b" stroke-width="5" stroke-linecap="round"/>
-  <text x="386" y="438" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">Proj(Box 2)</text>
+  
+  <line x1="272" y1="444" x2="468" y2="444" stroke="#b45309" stroke-width="5" stroke-linecap="round" />
+  <text x="386" y="438" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">Proj(Box 2)</text>
 
-  <!-- Overlap highlight band x = 272..310 -->
-  <rect x="272" y="424" width="38" height="36" fill="#fb7185" fill-opacity="0.32" stroke="#fb7185" stroke-width="1.4"/>
-  <text x="291" y="478" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+  
+  <rect x="272" y="424" width="38" height="36" fill="#e11d48" fill-opacity="0.32" stroke="#e11d48" stroke-width="1.4" />
+  <text x="291" y="478" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
     Penetration  d · n
   </text>
 
-  <!-- ==================== RIGHT PANEL: SAT STEPS ==================== -->
-  <rect x="602" y="58" width="330" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
-  <text x="767" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+  
+  <rect x="602" y="58" width="330" height="454" rx="12" fill="#f4f1ea" stroke="#cbd5e1" stroke-width="1.5" />
+  <text x="767" y="88" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
     2D OBB–OBB SAT Pipeline
   </text>
 
-  <!-- Step 1 -->
-  <rect x="620" y="106" width="294" height="90" rx="8" fill="#0f172a" stroke="#38bdf8" stroke-width="1.4"/>
-  <text x="634" y="128" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="620" y="106" width="294" height="90" rx="8" fill="#ffffff" stroke="#0284c7" stroke-width="1.4" />
+  <text x="634" y="128" fill="#075985" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     1. Test 4 Candidate Axes
   </text>
-  <text x="634" y="152" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+  <text x="634" y="152" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
     Axes = { u₁, v₁, u₂, v₂ }
   </text>
-  <text x="634" y="176" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="176" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Support radius: r_i(a) = hx|u_i·a| + hy|v_i·a|
   </text>
 
-  <!-- Step 2 -->
-  <rect x="620" y="210" width="294" height="88" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.4"/>
-  <text x="634" y="232" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="620" y="210" width="294" height="88" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.4" />
+  <text x="634" y="232" fill="#92400e" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     2. Early-Out or Min Overlap
   </text>
-  <text x="634" y="256" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="634" y="256" fill="#0f172a" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     d(a) = r₁(a) + r₂(a) - |(p₂-p₁)·a|
   </text>
-  <text x="634" y="280" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="280" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     If any d(a) ≤ 0 → Separated! Else pick min d.
   </text>
 
-  <!-- Step 3 -->
-  <rect x="620" y="312" width="294" height="88" rx="8" fill="#0f172a" stroke="#fb7185" stroke-width="1.4"/>
-  <text x="634" y="334" fill="#fb7185" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="620" y="312" width="294" height="88" rx="8" fill="#ffffff" stroke="#e11d48" stroke-width="1.4" />
+  <text x="634" y="334" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     3. Consistent Normal Sign (1 → 2)
   </text>
-  <text x="634" y="358" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="634" y="358" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     if (p₂ - p₁) · n &lt; 0 { n = -n; }
   </text>
-  <text x="634" y="382" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="382" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Guarantees Δp₁ pushes Box 1 away from Box 2
   </text>
 
-  <!-- Step 4 -->
-  <rect x="620" y="414" width="294" height="82" rx="8" fill="#0f172a" stroke="#34d399" stroke-width="1.4"/>
-  <text x="634" y="436" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="620" y="414" width="294" height="82" rx="8" fill="#ffffff" stroke="#059669" stroke-width="1.4" />
+  <text x="634" y="436" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     4. Contact Point c &amp; Vector d·n
   </text>
-  <text x="634" y="460" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="634" y="460" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     c = incident vertex / clipped edge
   </text>
-  <text x="634" y="480" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="634" y="480" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Feeds lever arms r₁ = c - p₁, r₂ = c - p₂
   </text>
 </svg>

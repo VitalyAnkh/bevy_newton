@@ -1,138 +1,138 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
   <defs>
     <pattern id="grid-rv" width="24" height="24" patternUnits="userSpaceOnUse">
-      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="1"/>
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#ebe6dc" stroke-width="1" />
     </pattern>
     <marker id="rv-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#0284c7" />
     </marker>
     <marker id="rv-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#b45309" />
     </marker>
     <marker id="rv-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#e11d48" />
     </marker>
     <marker id="rv-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#059669" />
     </marker>
   </defs>
 
-  <!-- Card Background -->
-  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
-  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+  
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#fdfbf7" />
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#d6d0c4" stroke-width="1.5" />
 
-  <!-- Main Title -->
-  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+  
+  <text x="480" y="36" text-anchor="middle" fill="#0f172a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
     Elastic Restitution in XPBD: Why PreSolveVel Must Be Saved Before SolvePos
   </text>
 
-  <!-- ==================== LEFT PANEL: WITHOUT PRESOLVEVEL (BUG) ==================== -->
-  <rect x="26" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#fb7185" stroke-width="1.5"/>
-  <rect x="28" y="58" width="438" height="320" rx="10" fill="url(#grid-rv)"/>
-  <rect x="26" y="56" width="442" height="36" rx="12" fill="#4c0519" fill-opacity="0.82"/>
-  <text x="247" y="79" text-anchor="middle" fill="#fda4af" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="26" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#e11d48" stroke-width="1.5" />
+  <rect x="28" y="58" width="438" height="320" rx="10" fill="url(#grid-rv)" />
+  <rect x="26" y="56" width="442" height="36" rx="12" fill="#ffe4e6" fill-opacity="0.95" />
+  <text x="247" y="79" text-anchor="middle" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     ✗ Bug: Reflecting Post-Projection Velocity  v
   </text>
 
-  <!-- Timeline stages inside Left Panel -->
-  <!-- 1. Incoming collision -->
-  <text x="48" y="118" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  
+  <text x="48" y="118" fill="#475569" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Step 1 — Before SolvePos (True approach):
   </text>
-  <circle cx="152" cy="158" r="28" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2"/>
-  <circle cx="244" cy="158" r="28" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2"/>
-  <line x1="152" y1="158" x2="210" y2="158" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#rv-cyan)"/>
-  <line x1="244" y1="158" x2="188" y2="158" stroke="#f59e0b" stroke-width="2.4" marker-end="url(#rv-amber)"/>
-  <text x="366" y="154" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">v_rel · n &lt; 0</text>
-  <text x="366" y="172" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">(Fast approach)</text>
+  <circle cx="152" cy="158" r="28" fill="#0284c7" fill-opacity="0.18" stroke="#0284c7" stroke-width="2" />
+  <circle cx="244" cy="158" r="28" fill="#f59e0b" fill-opacity="0.18" stroke="#b45309" stroke-width="2" />
+  <line x1="152" y1="158" x2="210" y2="158" stroke="#0284c7" stroke-width="2.4" marker-end="url(#rv-cyan)" />
+  <line x1="244" y1="158" x2="188" y2="158" stroke="#b45309" stroke-width="2.4" marker-end="url(#rv-amber)" />
+  <text x="366" y="154" text-anchor="middle" fill="#1e293b" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">v_rel · n &lt; 0</text>
+  <text x="366" y="172" text-anchor="middle" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">(Fast approach)</text>
 
-  <!-- 2. After UpdateVel -->
-  <text x="48" y="216" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="48" y="216" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Step 2 — UpdateVel overwrites v = (x - x_prev)/h:
   </text>
-  <circle cx="144" cy="258" r="28" fill="#38bdf8" fill-opacity="0.15" stroke="#fb7185" stroke-width="2"/>
-  <circle cx="256" cy="258" r="28" fill="#f59e0b" fill-opacity="0.15" stroke="#fb7185" stroke-width="2"/>
-  <circle cx="200" cy="258" r="4" fill="#fb7185"/>
-  <text x="366" y="254" text-anchor="middle" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">v_n ≈ 0 !</text>
-  <text x="366" y="272" text-anchor="middle" fill="#fca5a5" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">Approach speed erased!</text>
+  <circle cx="144" cy="258" r="28" fill="#0284c7" fill-opacity="0.15" stroke="#e11d48" stroke-width="2" />
+  <circle cx="256" cy="258" r="28" fill="#f59e0b" fill-opacity="0.15" stroke="#e11d48" stroke-width="2" />
+  <circle cx="200" cy="258" r="4" fill="#e11d48" />
+  <text x="366" y="254" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">v_n ≈ 0 !</text>
+  <text x="366" y="272" text-anchor="middle" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">Approach speed erased!</text>
 
-  <!-- 3. Broken SolveVel -->
-  <rect x="44" y="314" width="406" height="54" rx="8" fill="#1e293b" stroke="#fb7185" stroke-width="1.2"/>
-  <text x="247" y="337" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  
+  <rect x="44" y="314" width="406" height="54" rx="8" fill="#f4f1ea" stroke="#e11d48" stroke-width="1.2" />
+  <text x="247" y="337" text-anchor="middle" fill="#9f1239" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Target = -e · v_n ≈ -1.0 × 0 = 0  (Dead Thud!)
   </text>
-  <text x="247" y="357" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+  <text x="247" y="357" text-anchor="middle" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
     Even with Restitution(1.0), balls stick or bounce unpredictably
   </text>
 
-  <!-- Explanation Box Bottom Left -->
-  <rect x="44" y="388" width="406" height="110" rx="8" fill="#131c31" stroke="#475569" stroke-width="1.2"/>
-  <text x="60" y="412" fill="#fb7185" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="44" y="388" width="406" height="110" rx="8" fill="#f5f2eb" stroke="#94a3b8" stroke-width="1.2" />
+  <text x="60" y="412" fill="#9f1239" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     Root Cause:
   </text>
-  <text x="60" y="434" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="60" y="434" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     Position projection Δp pushes overlapping balls apart during
   </text>
-  <text x="60" y="454" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="60" y="454" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     SolvePos, so (x_solved - x_prev)/h already cancels or flips
   </text>
-  <text x="60" y="474" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+  <text x="60" y="474" fill="#334155" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
     their true pre-impact closing speed before SolveVel runs!
   </text>
 
-  <!-- ==================== RIGHT PANEL: WITH PRESOLVEVEL (CORRECT) ==================== -->
-  <rect x="492" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#34d399" stroke-width="1.5"/>
-  <rect x="494" y="58" width="438" height="320" rx="10" fill="url(#grid-rv)"/>
-  <rect x="492" y="56" width="442" height="36" rx="12" fill="#064e3b" fill-opacity="0.85"/>
-  <text x="713" y="79" text-anchor="middle" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+  
+  <rect x="492" y="56" width="442" height="458" rx="12" fill="#ffffff" stroke="#059669" stroke-width="1.5" />
+  <rect x="494" y="58" width="438" height="320" rx="10" fill="url(#grid-rv)" />
+  <rect x="492" y="56" width="442" height="36" rx="12" fill="#dcfce7" fill-opacity="0.95" />
+  <text x="713" y="79" text-anchor="middle" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
     ✓ Fix: Snapshot PreSolveVel Before Position Solve
   </text>
 
-  <!-- 1. Save PreSolveVel -->
-  <text x="514" y="118" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="514" y="118" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Step 1 — Cache PreSolveVel = Vel (before SolvePos):
   </text>
-  <circle cx="614" cy="162" r="26" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2"/>
-  <text x="614" y="130" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">2 kg</text>
-  <circle cx="706" cy="162" r="24" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2"/>
-  <text x="706" y="130" text-anchor="middle" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">1 kg</text>
-  <line x1="614" y1="162" x2="668" y2="162" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#rv-cyan)"/>
-  <line x1="706" y1="162" x2="656" y2="162" stroke="#f59e0b" stroke-width="2.4" marker-end="url(#rv-amber)"/>
-  <text x="832" y="154" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">v_pre_n &lt; 0</text>
-  <text x="832" y="172" text-anchor="middle" fill="#a7f3d0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">(Saved safely!)</text>
+  <circle cx="614" cy="162" r="26" fill="#0284c7" fill-opacity="0.18" stroke="#0284c7" stroke-width="2" />
+  <text x="614" y="130" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">2 kg</text>
+  <circle cx="706" cy="162" r="24" fill="#f59e0b" fill-opacity="0.18" stroke="#b45309" stroke-width="2" />
+  <text x="706" y="130" text-anchor="middle" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">1 kg</text>
+  <line x1="614" y1="162" x2="668" y2="162" stroke="#0284c7" stroke-width="2.4" marker-end="url(#rv-cyan)" />
+  <line x1="706" y1="162" x2="656" y2="162" stroke="#b45309" stroke-width="2.4" marker-end="url(#rv-amber)" />
+  <text x="832" y="154" text-anchor="middle" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">v_pre_n &lt; 0</text>
+  <text x="832" y="172" text-anchor="middle" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">(Saved safely!)</text>
 
-  <!-- 2. Crisp Elastic Rebound in SolveVel -->
-  <text x="514" y="216" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+  
+  <text x="514" y="216" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
     Step 2 — SolveVel reflects using -e · v_pre_n:
   </text>
-  <circle cx="604" cy="258" r="28" fill="#38bdf8" fill-opacity="0.20" stroke="#34d399" stroke-width="2.4"/>
-  <circle cx="722" cy="258" r="26" fill="#f59e0b" fill-opacity="0.20" stroke="#34d399" stroke-width="2.4"/>
-  <line x1="604" y1="258" x2="548" y2="258" stroke="#34d399" stroke-width="2.8" marker-end="url(#rv-emerald)"/>
-  <line x1="722" y1="258" x2="812" y2="258" stroke="#34d399" stroke-width="2.8" marker-end="url(#rv-emerald)"/>
-  <text x="844" y="246" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">v_n' = -e·v_pre_n</text>
-  <text x="844" y="280" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">1kg rebounds 2× Δv</text>
+  <circle cx="604" cy="258" r="28" fill="#0284c7" fill-opacity="0.20" stroke="#059669" stroke-width="2.4" />
+  <circle cx="722" cy="258" r="26" fill="#f59e0b" fill-opacity="0.20" stroke="#059669" stroke-width="2.4" />
+  <line x1="604" y1="258" x2="548" y2="258" stroke="#059669" stroke-width="2.8" marker-end="url(#rv-emerald)" />
+  <line x1="722" y1="258" x2="812" y2="258" stroke="#059669" stroke-width="2.8" marker-end="url(#rv-emerald)" />
+  <text x="844" y="246" text-anchor="middle" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">v_n' = -e·v_pre_n</text>
+  <text x="844" y="280" text-anchor="middle" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">1kg rebounds 2× Δv</text>
 
-  <!-- Formula Strip Right -->
-  <rect x="510" y="314" width="406" height="184" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.3"/>
-  <text x="526" y="338" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+  
+  <rect x="510" y="314" width="406" height="184" rx="8" fill="#f4f1ea" stroke="#059669" stroke-width="1.3" />
+  <text x="526" y="338" fill="#065f46" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
     XPBD Velocity Restitution Impulse:
   </text>
-  <text x="526" y="364" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="526" y="364" fill="#334155" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     v_pre_n = (v_pre₂ - v_pre₁) · n
   </text>
-  <text x="526" y="388" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+  <text x="526" y="388" fill="#334155" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
     v_cur_n = (v₂ - v₁) · n
   </text>
-  <text x="526" y="416" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+  <text x="526" y="416" fill="#065f46" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
     Δv_n = -v_cur_n + max(-e · v_pre_n, 0.0)
   </text>
-  <text x="526" y="444" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
+  <text x="526" y="444" fill="#075985" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
     v₁ -= [w₁ / (w₁ + w₂)] · Δv_n · n
   </text>
-  <text x="526" y="468" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
+  <text x="526" y="468" fill="#92400e" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="600">
     v₂ += [w₂ / (w₂ + w₁)] · Δv_n · n
   </text>
-  <text x="526" y="489" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
+  <text x="526" y="489" fill="#475569" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
     Exact kinetic energy &amp; momentum conservation when e = 1.0!
   </text>
 </svg>

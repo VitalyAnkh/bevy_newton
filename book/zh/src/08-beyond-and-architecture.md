@@ -297,29 +297,15 @@ cargo run --example part8_joints_compliance
 
 ```mermaid
 flowchart TB
-    subgraph Core["bevy_newton 核心管线 (本书第 1–8 章已实现)"]
+    subgraph Core["bevy_newton 核心管线 (FixedUpdate + 12 子步 XPBD 闭环)"]
         direction LR
-        BP["宽相 AABB 预扩充与配对 (update_aabbs / collect_collision_pairs)"] --> SUB["PhysicsSubstepSchedule x 12 (h = Δt / 12)"]
-        subgraph Inner["单子步 XPBD 闭环"]
-            direction LR
-            INT["integrate: 外力预测与历史保存"] --> POS["solve_positions + solve_distance_joints: SAT 窄相 / 柔度 α̃ / 静摩擦锥"]
-            POS --> UVEL["update_velocities: 位移与旋量差反推速度"]
-            UVEL --> VVEL["solve_velocities: 库仑动摩擦 + 法向弹性恢复"]
-        end
-        SUB --> Inner
-        Inner --> SYNC["sync_transforms + NewtonDebugPlugin (Gizmos / JSON 快照)"]
+        BP["宽相胖 AABB<br/>collect_pairs"] --> INT["子步×12: integrate<br/>外力预测与历史"] --> POS["solve_pos + joints<br/>SAT / 柔度 α̃ / 静摩擦"] --> VVEL["update + solve_vel<br/>动摩擦 + 弹性恢复"] --> SYNC["sync_transforms<br/>Gizmos / JSON 快照"]
     end
-
     subgraph Scale["万人同屏工业级架构演进 (Avian 方向)"]
         direction LR
-        S1["动态 BVH / 空间哈希宽相 (O(N²) -> O(N log N))"]
-        S2["连通岛屿切分与 Sleeping 休眠 + 图着色多线程 SIMD 求解"]
-        S3["扫掠连续碰撞检测 (Swept CCD / Speculative Contacts) 与空间射线查询"]
+        S1["宽相替换双重循环:<br/>动态 BVH / 空间哈希"] --> S2["求解器跳过静止与并行:<br/>连通岛 Sleeping + SIMD"] --> S3["积分层拦截高速子弹:<br/>扫掠 Swept CCD 与射线"]
     end
-
-    BP -. "替换双重循环" .-> S1
-    POS -. "跳过静止岛 & 多核并行" .-> S2
-    INT -. "拦截超高速子弹" .-> S3
+    Core -. "从百体沙盒迈向万体引擎" .-> Scale
 ```
 
 ---

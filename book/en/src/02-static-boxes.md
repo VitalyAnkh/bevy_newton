@@ -248,13 +248,13 @@ pub fn collide_circle_box(
 What if the broadphase hands `(entity_a, entity_b)` in the opposite order—Box as Body $A$ and Circle as Body $B$? `collide_shapes` simply calls `collide_circle_box` with swapped arguments, negates `manifold.normal`, and swaps `r_a` with `r_b`:
 
 ```mermaid
-flowchart TD
-    Broad["Broadphase AABB Filter (collect_collision_pairs)<br/>Skip static_a && static_b, emit candidate pairs (A, B)"] --> Dispatch{"collide_shapes(shape_a, shape_b)"}
-    Dispatch -- "(Circle, Circle)" --> CC["collide_circle_circle(A, B)<br/>Normal A -> B"]
-    Dispatch -- "(Circle, Box)" --> CB["collide_circle_box(A, B)<br/>Normal Circle(A) -> Box(B)"]
-    Dispatch -- "(Box, Circle)" --> BC["Call collide_circle_box(B, A)<br/>Flip normal = -normal & swap r_a <-> r_b"]
-    Dispatch -- "(Box, Box)" --> BB["collide_box_box(A, B)<br/>(Chapter 04: 4-axis SAT + edge clipping)"]
-    CC & CB & BC & BB --> Solver["Unified solve_positions & solve_velocities<br/>Dynamic (w > 0) shifts & bounces; Static (w = 0) stays fixed"]
+flowchart LR
+    Broad["Broadphase AABB<br/>Skip static-static<br/>Emit pairs (A, B)"] --> Dispatch{"collide_shapes<br/>(shape_a, shape_b)"}
+    Dispatch -- "Circle, Circle" --> CC["collide_circle_circle(A, B)<br/>Normal A → B"]
+    Dispatch -- "Circle, Box" --> CB["collide_circle_box(A, B)<br/>Normal Circle → Box"]
+    Dispatch -- "Box, Circle" --> BC["collide_circle_box(B, A)<br/>Flip -n & swap r_a ↔ r_b"]
+    Dispatch -- "Box, Box" --> BB["collide_box_box(A, B)<br/>Ch 04: 4-axis SAT"]
+    CC & CB & BC & BB --> Solver["Unified Solvers<br/>solve_positions &<br/>solve_velocities<br/>(w > 0 moves, w = 0 fixed)"]
 ```
 
 ---

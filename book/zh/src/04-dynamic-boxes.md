@@ -208,15 +208,19 @@ $$
 
 ```mermaid
 flowchart TD
-    In["输入: Box A (pos_a, rot_a, size_a) & Box B (pos_b, rot_b, size_b)"] --> Axes["提取 4 条候选单位轴: u_a, v_a, u_b, v_b 与连线 d = pos_b - pos_a"]
-    Axes --> Loop["逐轴计算 overlap = r_A(L) + r_B(L) - |d · L|"]
-    Loop -->|"任意一轴 overlap <= 0"| Miss["存在分离间隙 -> 立即返回 None"]
-    Loop -->|"4 轴 overlap 全部 > 0"| MTV["选出最小 overlap 轴 best_axis (含 1e-5 一致性偏置)"]
-    MTV --> Flip["校准法线方向: 若 d · normal < 0 则取反 normal = -normal (确保 A -> B)"]
-    Flip --> RefInc["胜出轴所属箱定为 Reference Face; 另一箱找最反向平行的 Incident Edge [v0, v1]"]
-    RefInc --> Clip["Sutherland-Hodgman 两次侧平面裁剪: +side_dir 与 -side_dir"]
-    Clip --> Filter["正面深度过滤: 保留 depth = (face_center - v) · face_normal >= 0 的顶点"]
-    Filter --> Out["输出 ContactManifold { normal, points (1 或 2 个 ContactPoint) }"]
+    subgraph SAT["阶段一：4 轴分离轴检测 (SAT 最小穿透轴)"]
+        direction LR
+        Axes["提取 4 条单位轴<br/>u_a, v_a, u_b, v_b"] --> Loop["逐轴计算重叠量<br/>r_A + r_B - |d·L|"]
+        Loop -->|"任一 <= 0"| Miss["存在分离轴<br/>返回 None"]
+        Loop -->|"全部 > 0"| Flip["取最小重叠轴<br/>校准法线 A -> B"]
+    end
+    subgraph Clip["阶段二：Sutherland-Hodgman 参考面与入射边裁剪"]
+        direction LR
+        RefInc["选定参考面与<br/>最反向平行入射边"] --> Side["两次侧平面裁剪<br/>±side_dir 边界"]
+        Side --> Depth["正面深度过滤<br/>保留 depth >= 0"]
+        Depth --> Out["ContactManifold<br/>1 或 2 个接触点"]
+    end
+    SAT --> Clip
 ```
 
 打开 `src/collision.rs`，对照阅读这段干净利落的完整代码实现：

@@ -179,21 +179,20 @@ pub fn update_aabbs(
 
 ```mermaid
 flowchart TD
-    Tick["FixedUpdate 固定步进 (Δt = 1/60 s, .run_if(physics_should_run))"] --> Broad["PhysicsSet::Broadphase (每帧 1 次)"]
-    subgraph Broadphase["宽相阶段"]
-        U["update_aabbs (外扩 2·Δt·|v| 安全边距)"] --> C["collect_collision_pairs -> Res&lt;CollisionPairs&gt;"]
+    subgraph Outer["FixedUpdate 外层管线 (Δt = 1/60 s, .run_if(physics_should_run))"]
+        direction LR
+        U["① update_aabbs<br/>外扩 2·Δt·|v| 边距"] --> C["② collect_collision_pairs<br/>写入 CollisionPairs"]
+        C --> Sub["③ run_substep_schedule<br/>驱动子调度表 N 次"]
+        Sub --> Sync["④ SyncTransforms<br/>同步 Transform & 复位单步"]
     end
-    Broad --> U
-    C --> SubEntry["PhysicsSet::Substeps: run_substep_schedule(&mut World)"]
-    SubEntry --> CalcDt["更新 SubstepDt(Δt / N), 循环 k = 1..=N"]
-    subgraph SubLoop["PhysicsSubstepSchedule (每帧循环 N = SubstepCount 次)"]
-        S1["SubstepSet::Integrate (integrate: 重力预测 & PreSolveVel)"] --> S2["SubstepSet::SolvePositions (solve_positions -> solve_distance_joints)"]
-        S2 --> S3["SubstepSet::UpdateVelocities (update_velocities: (p - p_prev) / sub_dt)"]
-        S3 --> S4["SubstepSet::SolveVelocities (solve_velocities: 恢复系数 & 动摩擦)"]
+    subgraph SubLoop["PhysicsSubstepSchedule 内循环 (k = 1..=N, SubstepDt = Δt / N)"]
+        direction LR
+        S1["① Integrate<br/>重力预测 & PreSolveVel"] --> S2["② SolvePositions<br/>碰撞与关节位置投影"]
+        S2 --> S3["③ UpdateVelocities<br/>(p - p_prev) / sub_dt"]
+        S3 --> S4["④ SolveVelocities<br/>恢复系数 & 动摩擦"]
+        S4 -->|"k < N"| S1
     end
-    CalcDt --> S1
-    S4 -->|"k < N: 下一子步"| S1
-    S4 -->|"k == N: 子步完成"| Sync["PhysicsSet::SyncTransforms (每帧 1 次: sync_transforms -> consume_step_once)"]
+    Outer --> SubLoop
 ```
 
 ### 1. 子步资源定义（`src/components.rs`）
