@@ -8,7 +8,9 @@
 /book/zh/src/images/
 /book/en/src/images/
 
-# Local snapshots & OS / editor files
+# Local snapshots, Python bytecode & OS / editor files
+__pycache__/
+*.py[cod]
 *.snap.json
 .DS_Store
 *.swp
