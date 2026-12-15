@@ -335,7 +335,7 @@ pub fn solve_distance_joints(
 1. **60 Hz × 12 子步（`bevy_newton` 默认，$h = 1/720\,\text{s}$）**：
    $\tilde{\alpha} = 0.002 \times 720^2 = 1036.80\,\text{kg}^{-1}$，$\Delta \lambda = \frac{-0.10}{0.5 + 1036.80} \approx -9.64041 \times 10^{-5}\,\text{kg}\cdot\text{m}$，换算物理恢复力 $F_{\text{eff}} = \Delta \lambda / h^2 = \mathbf{-49.9759\,\text{N}}$（误差 $< 0.05\%$！）。
 2. **120 Hz × 12 子步（高刷屏，$h = 1/1440\,\text{s}$）**：
-   $\tilde{\alpha}$ 自动翻 4 倍至 $4147.20\,\text{kg}^{-1}$，$\Delta \lambda \approx -2.41098 \times 10^{-5}\,\text{kg}\cdot\text{m}$，物理恢复力 $F_{\text{eff}} = \Delta \lambda / h^2 = \mathbf{-49.9940\,\text{N}}$！
+   $\tilde{\alpha}$ 自动翻 4 倍至 $4147.20\,\text{kg}^{-1}$，$\Delta \lambda \approx -2.41097 \times 10^{-5}\,\text{kg}\cdot\text{m}$，物理恢复力 $F_{\text{eff}} = \Delta \lambda / h^2 = \mathbf{-49.9940\,\text{N}}$！
 3. **60 Hz × 1 单子步（粗糙步长放大 12 倍，$h = 1/60\,\text{s}$）**：
    $\tilde{\alpha} = 7.20\,\text{kg}^{-1}$，$F_{\text{eff}} = \mathbf{-46.7532\,\text{N}}$——依然稳锁在同一量级；且在地球重力 $g = 9.81\,\text{m/s}^2$ 下静止时，**三种配置最终平衡下垂量全部精确收敛到 $\Delta y_{\text{eq}} = \frac{mg}{k} = \frac{2 \times 9.81}{500} = 3.924\,\text{cm}$**！
 

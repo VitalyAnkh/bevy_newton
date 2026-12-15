@@ -335,7 +335,7 @@ Plug a $k = 500\,\text{N/m}$ spring ($\alpha = 0.002\,\text{m/N}$), fixed top an
 1. **60 Hz × 12 substeps (`bevy_newton` default, $h = 1/720\,\text{s}$)**:
    $\tilde{\alpha} = 0.002 \times 720^2 = 1036.80\,\text{kg}^{-1}$, $\Delta \lambda = \frac{-0.10}{0.5 + 1036.80} \approx -9.64041 \times 10^{-5}\,\text{kg}\cdot\text{m}$, giving physical restoring force $F_{\text{eff}} = \Delta \lambda / h^2 = \mathbf{-49.9759\,\text{N}}$ (within $0.05\%$!).
 2. **120 Hz × 12 substeps ($h = 1/1440\,\text{s}$)**:
-   $\tilde{\alpha}$ quadruples automatically to $4147.20\,\text{kg}^{-1}$, $\Delta \lambda \approx -2.41098 \times 10^{-5}\,\text{kg}\cdot\text{m}$, giving $F_{\text{eff}} = \Delta \lambda / h^2 = \mathbf{-49.9940\,\text{N}}$!
+   $\tilde{\alpha}$ quadruples automatically to $4147.20\,\text{kg}^{-1}$, $\Delta \lambda \approx -2.41097 \times 10^{-5}\,\text{kg}\cdot\text{m}$, giving $F_{\text{eff}} = \Delta \lambda / h^2 = \mathbf{-49.9940\,\text{N}}$!
 3. **60 Hz × 1 single substep (12× coarser $h = 1/60\,\text{s}$)**:
    $\tilde{\alpha} = 7.20\,\text{kg}^{-1}$, giving $F_{\text{eff}} = \mathbf{-46.7532\,\text{N}}$—holding steady around $-47\,\text{N}$ instead of collapsing $12\times$ like naive PBD! And at rest under Earth gravity ($g = 9.81\,\text{m/s}^2$), **all three schedules converge to the exact same equilibrium sag $\Delta y_{\text{eq}} = \frac{mg}{k} = \frac{2 \times 9.81}{500} = 3.924\,\text{cm}$**!
 
