@@ -15,8 +15,7 @@ renderer = ["html"]
 
 [preprocessor.math]
 command = "python3 ../theme/math-preprocess.py"
-after = ["toc"]
-before = ["admonish", "mermaid"]
+before = ["toc", "admonish", "mermaid"]
 
 [preprocessor.admonish]
 command = "mdbook-admonish"

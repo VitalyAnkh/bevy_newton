@@ -2,31 +2,32 @@
 
 <!-- toc -->
 
-In Chapter 02's marble pour, rectangles existed purely as immovable props (`StaticBody`) while circles did all the moving. Promoting rectangles into **dynamic crates** that fall under gravity, ricochet off angled shelves, and collide mid-air with both balls and other crates immediately confronts us with two engineering hurdles:
-
-1. **Combinatorial system spaghetti & aliasing borrows**: Writing a dedicated system per shape pair (`circle_vs_circle`, `circle_vs_static_circle`, `circle_vs_static_box`, `circle_vs_dynamic_box`, `box_vs_static_box`, `box_vs_dynamic_box`)—and duplicating all six again for velocity restitution—scales quadratically with every shape you add. Worse, borrowing two distinct entities mutably from the same Bevy `Query` pushed early tutorials into `unsafe { query.get_unchecked(...) }` wrappers.
-2. **Oriented box-vs-box collision geometry**: Two circles need only a center-to-center distance check. Two oriented rectangles (OBBs) can collide corner-into-face (a 1-point impact) or flat face-onto-face (a 2-point shared support segment). Without exact separating normals and multi-point contact clipping, flat-stacked crates balance precariously on a single midpoint like spinning plates on a pin.
+Flip back to the bottom of `solve_positions` at the end of Chapter 03 and look at the placeholder arm we left behind: `_ => None // Box-vs-Box arrives in Chapter 04 with 4-axis SAT!`. Across our first three chapters, `BoxCollider` only ever sat on immovable floors and walls (`StaticBody`). The instant we strip away `StaticBody` and drop **dynamic crates** under gravity, two roadblocks hit at once: first, every crate ghosts straight through the floor and through other crates because `_ => None` skips `(Box, Box)`; second, writing a separate solver system for every pairing (`circle-circle`, `circle-static-box`, `circle-dynamic-box`, `box-static-box`, `box-dynamic-box`) scales quadratically into unmaintainable spaghetti.
 
 ![Dynamic crates and spheres colliding mid-air and tumbling down angled shelves](images/ch04-dynamic-boxes.png)
 
-In this chapter we first collapse all shape combinations into a **zero-`unsafe`, single-pass narrowphase dispatcher** built on Bevy `0.20`'s `get_many_mut`. Next, we step back to explain the geometric ground rules shared by every physics engine—**convex vs. concave shapes** and the two pillars of narrowphase collision (**SAT** vs. **GJK + EPA**). Finally, we derive the 2D **Separating Axis Theorem (SAT)** and **Sutherland-Hodgman reference/incident face clipping** from scratch, producing exact 1- or 2-point contact manifolds in under 90 lines of pure `Vec2` math with zero external collision crates.
+### Chapter Build Roadmap
+
+Building directly on Chapter 03's 12-substep loop, we dedicate this chapter's entire focus to **unified shape dispatch** and **2D box-vs-box collision geometry** (keeping rotational torque and spin shielded until Chapter 05 so we can nail the geometry without distractions):
+
+1. **Step 1: Unified Collider Dispatch & `DynamicBoxBundle`** — Fold every shape combination into one `collide_shapes` entry point via `Collider::resolve`, unpacking the #1 physics-engine sign bug (`(Box, Circle)` normal negation) line by line.
+2. **Step 2: Hand-Code `collide_box_box` v1 (4-Axis Separating Axis Theorem)** — Build intuition from parallel flashlight shadows, derive the oriented-box projection radius formula, write the 35-line 4-axis SAT test, and watch dynamic crates collide and stack on the floor.
+3. **Step 3: Iterate to `ContactManifold` (Sutherland-Hodgman Edge Clipping)** — Spot what v1 is missing (*where* on the perimeter the boxes touched!), hand-code and trace the 22-line `clip_segment_to_line` helper first, then append Reference/Incident edge clipping to emit 1- or 2-point manifolds—and witness overhanging "ice-hockey bricks" refuse to tip off a shelf ledge.
+4. **Step 4: Hand-Calculated `3:4:5` Trace & How Production Engines Do It** — Trace two overlapping rotated boxes through every dot product and clip ratio on paper, then see how production engines handle concave meshes (Compound Shapes, `V-HACD`, `TriMesh`) and divide duties between **SAT** and **GJK + EPA (Minkowski Difference)**.
 
 ---
 
-## Taming Shape Combinations: Unified Dispatch & Zero-`unsafe` Pair Queries
+## Step 1: Unified Shape Dispatch & `DynamicBoxBundle`
 
-Look at what every collision solver actually does. Once narrowphase geometry hands us a unit normal $\mathbf{n}$, a penetration depth $d$, and contact lever arms $\mathbf{r}_A, \mathbf{r}_B$, **the constraint projection math is identical regardless of whether Body A and Body B are circles, boxes, dynamic, or static**. Only contact generation depends on shape types.
+Notice one simplifying truth about collision response: whether a pair involves two spheres, a sphere and a crate, or two crates, **once geometry hands us a unit `normal` (pointing A $\to$ B) and a positive `depth`, the inverse-mass positional push is identical**! Only narrowphase contact detection cares about shapes.
 
-### 1. Flexible Collider Components via `Collider::resolve`
+### 1. Hand-Code `Collider` & `DynamicBoxBundle`
 
-In `src/components.rs`, entities can attach `CircleCollider`, `BoxCollider`, or the unified `Collider` enum interchangeably. `Collider::resolve` normalizes all three representations at query time:
+So entities can either keep attaching `CircleCollider` / `BoxCollider` from Chapters 01–02 or attach a single `Collider` enum, add `Collider::resolve` and `DynamicBoxBundle` to your components module:
 
 ```rust
-/// Unified collider enum supporting both circles and oriented boxes.
-///
-/// Entities may attach [`CircleCollider`], [`BoxCollider`], or [`Collider`] interchangeably.
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
+/// Unified collider enum: attachable directly, or normalized from CircleCollider / BoxCollider.
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub enum Collider {
     Circle { radius: f32 },
     Box { size: Vec2 },
@@ -48,222 +49,250 @@ impl Collider {
         }
     }
 }
-```
 
-### 2. `ContactManifold` & Symmetric `collide_shapes` Dispatch
+/// Marker and bundle for dynamic crates (translation-only (x, y) for now; rotation arrives in Ch 05!).
+#[derive(Component, Debug, Default, Clone, Copy)]
+pub struct DynamicBody;
 
-Every narrowphase test in `src/collision.rs` returns `Option<ContactManifold>` carrying one consistent normal and 1–2 `ContactPoint`s:
-
-```rust
-/// Single contact point on a [`ContactManifold`].
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct ContactPoint {
-    /// World-space contact location.
-    pub point: Vec2,
-    /// Lever arm from Body A's center of mass (`point - pos_a`).
-    pub r_a: Vec2,
-    /// Lever arm from Body B's center of mass (`point - pos_b`).
-    pub r_b: Vec2,
-    /// Positive overlap depth along `normal`.
-    pub penetration: f32,
+#[derive(Bundle, Debug, Default, Clone)]
+pub struct DynamicBoxBundle {
+    pub marker: DynamicBody,
+    pub pos: Pos,
+    pub prev_pos: PrevPos,
+    pub vel: Vel,
+    pub pre_solve_vel: PreSolveVel,
+    pub mass: Mass,
+    pub collider: BoxCollider,
+    pub restitution: Restitution,
+    pub aabb: Aabb,
 }
 
-/// Narrowphase collision manifold between Body A and Body B.
-///
-/// Convention: **`normal` always points from Body A toward Body B**.
-/// Resolving overlap pushes Body A along `-normal` and Body B along `+normal`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ContactManifold {
-    pub normal: Vec2,
-    pub points: Vec<ContactPoint>,
-}
-```
-
-With `ContactManifold` standardized, `collide_shapes` dispatches all four shape pairings in one `match` expression:
-
-```rust
-/// Unified narrowphase dispatch across all [`Collider`] shape pairs.
-///
-/// Always returns a manifold whose `normal` points from Body A toward Body B.
-pub fn collide_shapes(
-    pos_a: Vec2,
-    rot_a: Rot,
-    shape_a: Collider,
-    pos_b: Vec2,
-    rot_b: Rot,
-    shape_b: Collider,
-) -> Option<ContactManifold> {
-    match (shape_a, shape_b) {
-        (Collider::Circle { radius: r_a }, Collider::Circle { radius: r_b }) => {
-            collide_circle_circle(pos_a, r_a, pos_b, r_b)
-        }
-        (Collider::Circle { radius }, Collider::Box { size }) => {
-            collide_circle_box(pos_a, radius, pos_b, rot_b, size)
-        }
-        (Collider::Box { size }, Collider::Circle { radius }) => {
-            let mut manifold = collide_circle_box(pos_b, radius, pos_a, rot_a, size)?;
-            manifold.normal = -manifold.normal;
-            for pt in &mut manifold.points {
-                std::mem::swap(&mut pt.r_a, &mut pt.r_b);
-            }
-            Some(manifold)
-        }
-        (Collider::Box { size: size_a }, Collider::Box { size: size_b }) => {
-            collide_box_box(pos_a, rot_a, size_a, pos_b, rot_b, size_b)
+impl DynamicBoxBundle {
+    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+        Self {
+            pos: Pos(pos),
+            // Chapter 03 substep invariant: step PrevPos back by one substep DEFAULT_SUB_DT!
+            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+            vel: Vel(vel),
+            pre_solve_vel: PreSolveVel(vel),
+            ..Default::default()
         }
     }
 }
 ```
 
-```admonish warning title="The #1 Physics Engine Bug: Flipped Normals & Unswapped Lever Arms"
-Look closely at the `(Collider::Box, Collider::Circle)` arm above. Reusing `collide_circle_box(pos_b, radius, pos_a, rot_a, size)` passes Circle B as the first argument and Box A as the second, so the returned manifold's normal points **B $\to$ A** and `r_a` / `r_b` belong to B and A respectively!
-Forgetting either `manifold.normal = -manifold.normal` or `std::mem::swap(&mut pt.r_a, &mut pt.r_b)` causes catastrophic bugs:
-1. `solve_positions` pulls the overlapping box and circle **deeper into each other** on every substep, launching them to infinity at hundreds of meters per second;
-2. Rotational torque (Chapter 05) applies the box's corner lever arm to the circle and vice versa.
-**Invariant across `bevy_newton`: `normal` always points strictly from `entity_a` toward `entity_b`, pushing A along `-normal` and B along `+normal`.**
+Update `update_aabbs` and `collect_collision_pairs` from Chapter 03 to call `Collider::resolve(col, circle, rbox)` so entities carrying `Collider::Box { size }` get broadphase AABBs automatically.
+
+### 2. First-Pass Dispatcher `collide_shapes` & the Normal-Sign Invariant
+
+Collapse all four shape pairings into a single pure function `collide_shapes`. In our first iteration, keep Chapter 03's minimal return type `Option<(Vec2, f32)>` (`(normal, depth)`):
+
+```rust
+/// Unified narrowphase dispatch (v1): returned `normal` always points strictly from Body A to Body B!
+pub fn collide_shapes(
+    pos_a: Vec2,
+    shape_a: Collider,
+    pos_b: Vec2,
+    shape_b: Collider,
+) -> Option<(Vec2, f32)> {
+    match (shape_a, shape_b) {
+        (Collider::Circle { radius: rad_a }, Collider::Circle { radius: rad_b }) => {
+            collide_circle_circle(pos_a, rad_a, pos_b, rad_b)
+        }
+        (Collider::Circle { radius }, Collider::Box { size }) => {
+            collide_circle_aabb(pos_a, radius, pos_b, size)
+        }
+        (Collider::Box { size }, Collider::Circle { radius }) => {
+            // <-- Critical sign flip: swapping (B, A) into collide_circle_aabb returns B -> A!
+            let (normal_b_to_a, depth) = collide_circle_aabb(pos_b, radius, pos_a, size)?;
+            Some((-normal_b_to_a, depth))
+        }
+        (Collider::Box { size: size_a }, Collider::Box { size: size_b }) => {
+            // <-- NEW: 4-axis SAT box-vs-box check we are about to write in Step 2!
+            collide_box_box(
+                pos_a, Vec2::X, Vec2::Y, size_a,
+                pos_b, Vec2::X, Vec2::Y, size_b,
+            )
+        }
+    }
+}
 ```
 
-### 3. Safe Pair Mutation with `get_many_mut` & Unified Static Mass
+```admonish warning title="The #1 Physics Engine Bug: Forgetting to Negate the Swapped Normal"
+Stare hard at `-normal_b_to_a` in the `(Collider::Box, Collider::Circle)` arm above!
+`collide_circle_aabb(circle_pos, radius, box_pos, size)` treats its first argument (the circle) as Body A and its second argument (the box) as Body B. When Entity A is a box and Entity B is a circle, passing `(pos_b, ..., pos_a, ...)` produces a normal pointing **Circle B $\to$ Box A**!
+Downstream, `solve_positions` unconditionally executes `a.pos -= w_a * impulse; b.pos += w_b * impulse;`. Omit that minus sign and the solver **sucks overlapping boxes and balls deeper into each other** across all 12 substeps, firing them off-screen at hundreds of meters per second!
+**Engine-wide invariant: `normal` always points strictly from `entity_a` toward `entity_b`.**
+```
 
-In 2022, Bevy 0.6 lacked safe multi-entity mutable borrows, forcing Johan Helsing's Part 4 to wrap `unsafe { self.get_unchecked(a) }` in a custom `QueryExt::get_pair_mut` trait and maintain separate `solve_pos` vs. `solve_pos_statics` systems.
-
-In Bevy `0.20`, both disappear:
-- `let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b])` validates `entity_a != entity_b` in 100% safe Rust—`bevy_newton` contains **zero `unsafe` blocks** anywhere in the crate.
-- Static bodies (`StaticBody` or `Mass::STATIC`) simply evaluate to `(inv_mass, inv_inertia) = (0.0, 0.0)` inside `effective_inv_mass_inertia`, so `a.0.0 -= 0.0 * impulse` leaves static walls immovable inside the exact same solver loop as dynamic pairs.
-
----
-
-## Geometry Foundations Across Engines: Convexity, Concave Shapes & SAT vs. GJK + EPA
-
-Before diving into rectangle projection equations, let's answer two foundational questions every newcomer to physics engines wonders about: **Why does every physics engine manual insist that dynamic polygon colliders must be *convex*? And how does our Separating Axis Theorem (SAT) relate to the famous `GJK / EPA` algorithms inside `Bullet`, `PhysX`, `Jolt`, and `Rapier`?**
-
-### 1. Convex vs. Concave Shapes: Why Core Collision Solvers Demand Convexity
-
-You don't need a textbook topology course to tell convex and concave apart—two everyday visual tests settle it immediately:
-- **The Rubber-Band Test**: Hammer pegs around a shape's outer perimeter and stretch an elastic rubber band around them. If the band hugs every edge snugly without bridging over any hollow dent (circles, rectangles, triangles, hexagons), the shape is **convex**. If the band bridges across an inward bay or cave (an `L`-shaped Tetris piece, crescent moon, hollow bowl, or sword hilt), the shape is **concave**.
-- **The Line-of-Sight Test**: Pick any two points inside the shape and connect them with a straight line segment. If that segment never steps outside the shape for *every* pair of interior points, it is convex; if a line between two interior points crosses empty air (like the two tips of a `U`-shaped horseshoe magnet), it is concave.
-
-Why do **`Box2D`, `Rapier`, `PhysX`, `Jolt`, and `Bullet`** restrict their core narrowphase math strictly to convex primitives? Because when two convex shapes overlap, their shadow along any axis forms **one unbroken interval**, their intersection region is a single connected piece, and a well-defined shortest pushout vector exists. Drop a concave `U`-shaped bowl onto a wooden plank, by contrast, and its left and right rims pierce the plank at two disconnected locations simultaneously—shattering single-interval assumptions and trapping local hill-climbing solvers in false minima.
-
-How, then, do real games collide concave chairs, car chassis, doughnut rings, and canyon terrain? Every production engine relies on three standard pipelines:
-1. **Compound Shapes (preferred for dynamic props)**: Build a concave chair by attaching 6 simple convex primitives ("1 seat box + 1 backrest box + 4 capsule legs") to a single rigid-body entity sharing one center of mass and moment of inertia. Designers in Unity, Unreal, Godot, `Jolt`, and `Rapier` favor compound primitives because analytic primitives run fastest and yield clean, jitter-free contact normals.
-2. **Automated Convex Decomposition (`V-HACD`)**: For intricate dynamic meshes (shattered rock chunks or ornate weapons), asset pipelines run **V-HACD (Volumetric Hierarchical Approximate Convex Decomposition)** offline at import time, slicing the concave mesh into a cluster of fitted convex hulls.
-3. **Static Triangle Meshes & Heightfields (`TriMesh` / `Heightfield`)**: Immovable world terrain keeps thousands of raw triangles—even though the whole canyon is concave, **each individual triangle is convex**! Spatial trees (`BVH`) prune the terrain down to the 2–3 triangles touching a moving body and test each convex triangle individually.
-
-### 2. The Two Pillars of Narrowphase: SAT vs. GJK + EPA (Minkowski Difference)
-
-Once primitives are convex, virtually every rigid-body engine on Earth builds narrowphase detection on two classic geometric pillars:
-
-![The two pillars of narrowphase collision: SAT flashlight axis projections vs GJK Minkowski Difference origin test](images/svg/ch04-sat-vs-gjk-minkowski.svg)
-
-1. **The Separating Axis Theorem (SAT, our focus here)**:
-   Cast parallel shadows onto candidate edge-normal walls. Finding even one gap proves non-intersection; when all candidate walls overlap, the shallowest overlap gives the exact separating normal and penetration depth. For low-face-count shapes like 2D oriented boxes (**4 axes**) or 3D boxes ($3 + 3 + 3\times 3 = \mathbf{15}$ axes), specialized SAT is pure straight-line dot products—zero iterative loops, zero convergence edge cases, and rock-solid even under deep overlap.
-2. **Minkowski Difference & GJK + EPA (the universal convex workhorse)**:
-   What if your 3D engine supports spheres, capsules, cylinders, cones, *and* 64-vertex convex hulls? Writing pairwise axis formulas for every shape pair would explode. In 1988, Gilbert, Johnson, and Keerthi (**GJK**) reframed collision around one clever observation:
-   *"Shape $A$ and Shape $B$ touch if and only if they share at least one point $\mathbf{p}$—which means $\mathbf{p} - \mathbf{p} = (0, 0)$ lies inside the subtracted point cloud $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$!"*
-   That combined convex shape $A \ominus B$ is the **Minkowski Difference** (geometrically equivalent to shrinking $B$ to a point while inflating $A$ by $B$'s dimensions). Better still, GJK never constructs all of $A \ominus B$: it only asks each shape for a three-line **Support Function** (*"return your furthest point along direction $\mathbf{d}$"*) and iteratively updates a tiny triangle (or 3D tetrahedron) stepping toward the origin $(0,0)$ in 3–5 iterations!
-   There is one catch: once two bodies *already penetrate* (the origin sits strictly inside $A \ominus B$), GJK only reports *"hit"* without knowing the shortest exit normal. Engines must then run a second pass called **EPA (Expanding Polytope Algorithm)**, inflating the inner triangle outward like a balloon until it touches the closest boundary wall of $A \ominus B$.
-
-Open the source code of **`Bullet`, `PhysX`, `Jolt Physics`, or `Rapier`'s `Parry` geometry library** and you will find a **hybrid dispatch table**: dedicated analytic solvers and specialized **SAT** handle `Sphere`, `Capsule`, and `Box-Box` pairs (which make up over $80\%$ of real game contacts, avoiding EPA's iterative cost and grazing-margin quirks), while **GJK + EPA** handles general convex polyhedra and swept shape casts. Writing 4-axis SAT in `bevy_newton` puts you face to face with the exact fast path used in production engines.
+Notice the parameters on `collide_box_box` in that fourth arm: even though our crates currently sit upright (`Vec2::X` and `Vec2::Y`), passing arbitrary orthonormal local axes `(u_a, v_a)` and `(u_b, v_b)` right from the start means our 4-axis SAT kernel will handle rotated boxes in Chapter 05 **without rewriting a single line of SAT geometry**!
 
 ---
 
-## The 2D Separating Axis Theorem (SAT), Derived Step by Step
+## Step 2: Hand-Code `collide_box_box` v1 — The 4-Axis Separating Axis Theorem (SAT)
 
-Given two arbitrary oriented rectangles in world space—Box A $(\mathbf{p}_A, \theta_A, \mathbf{s}_A)$ and Box B $(\mathbf{p}_B, \theta_B, \mathbf{s}_B)$—how do we determine whether they intersect and find the **Minimum Translation Vector (MTV)** that separates them?
+Now let's fill in `collide_box_box`: given two 2D boxes centered at $\mathbf{p}_A, \mathbf{p}_B$ with orthonormal local axes $(\mathbf{u}_A, \mathbf{v}_A)$, $(\mathbf{u}_B, \mathbf{v}_B)$ and full sizes $\mathbf{s}_A, \mathbf{s}_B$, how do we test whether they overlap and find the shortest pushout vector?
 
-### 1. The Flashlight Shadow Intuition & Candidate Axes
+### 1. Convex Shapes & the Flashlight Shadow Intuition
 
-Picture holding a parallel-beam flashlight in a dark room and casting shadows of two convex wooden blocks onto a flat wall:
-- **If you can find even a single wall angle where a gap of light appears between the two shadows**, the two blocks cannot possibly touch in 2D space. That wall line is a **separating axis**.
-- **Conversely, if their shadows overlap along every candidate axis**, convexity guarantees the two shapes intersect—and the axis with the **smallest shadow overlap** is the shortest path to push them apart!
+Circles and rectangles share a geometric property that makes fast collision math possible: both are **convex shapes**. Stretch a rubber band around the outer corners of a rectangle and the band hugs all four edges without bridging across any inward dent (whereas an `L`-shaped Tetris block or `U`-shaped horseshoe has an inward bay, making it **concave**).
 
-For general curved shapes you would have infinitely many angles to check, **but for two convex polygons you only ever need to test the face normals of their edges**. A rectangle has four edges arranged in two parallel pairs, giving Box A two orthonormal local axes $(\mathbf{u}_A, \mathbf{v}_A)$ and Box B two orthonormal local axes $(\mathbf{u}_B, \mathbf{v}_B)$. **Testing two 2D oriented boxes therefore requires checking at most 4 unit axes!**
+Project a convex polygon onto any line and its shadow is always **one unbroken interval**. Picture holding a parallel-beam flashlight in a dark room and casting shadows of two floating wooden rectangles onto a wall at various angles:
+- **If you find even a single angle where a gap of light separates the two shadows on the wall**, the two rectangles cannot touch anywhere in 2D space! That wall line is a **separating axis**.
+- **Conversely, if their shadows overlap along every candidate direction**, convexity guarantees the two boxes intersect—and the axis with the **smallest shadow overlap** is the shortest path to push them apart!
+
+Do we need to sweep the flashlight through infinitely many angles? For convex polygons, geometry proves **we only ever need to test the edge normals of the two polygons**. Each rectangle has two pairs of parallel edges, giving Box A two local axes $(\mathbf{u}_A, \mathbf{v}_A)$ and Box B two local axes $(\mathbf{u}_B, \mathbf{v}_B)$. **Any 2D box-vs-box collision comes down to checking at most 4 unit axes!**
 
 ![4-axis OBB Separating Axis Theorem projection intervals and minimum overlap normal](images/svg/sat-box-box-contact.svg)
 
-### 2. Projecting an Oriented Box onto Any Unit Axis $\mathbf{L}$
+### 2. Three Lines of Algebra for Axis Overlap
 
-For box $X$ centered at $\mathbf{p}_X$ with half-extents $\mathbf{h}_X = (h_{X,x}, h_{X,y}) = \frac{1}{2}\mathbf{s}_X$ and local unit axes
+Let box $X$ have half-extents $\mathbf{h}_X = (h_{X,x}, h_{X,y}) = \frac{1}{2}\mathbf{s}_X$. Its four corners sit at offsets $\pm h_{X,x}\mathbf{u}_X \pm h_{X,y}\mathbf{v}_X$ from center $\mathbf{p}_X$.
 
-$$
-\mathbf{u}_X = (\cos\theta_X,\; \sin\theta_X), \qquad \mathbf{v}_X = (-\sin\theta_X,\; \cos\theta_X),
-$$
-
-its four corners sit at offsets $\pm h_{X,x}\mathbf{u}_X \pm h_{X,y}\mathbf{v}_X$ from $\mathbf{p}_X$. Taking the dot product against any unit test axis $\mathbf{L}$ ($\|\mathbf{L}\| = 1$), the maximum projected half-width $r_X(\mathbf{L})$ occurs when both terms add positively:
+Dotting those four offsets against any unit test axis $\mathbf{L}$ ($\|\mathbf{L}\| = 1$), the corner reaching furthest along $\mathbf{L}$ is the one where both signs add positively, giving the box's **projected half-width (shadow radius)**:
 
 $$
 r_X(\mathbf{L}) = h_{X,x} |\mathbf{u}_X \cdot \mathbf{L}| + h_{X,y} |\mathbf{v}_X \cdot \mathbf{L}|
 $$
 
-Sanity-check the formula on two familiar cases:
-- When $\mathbf{L} = \mathbf{u}_X$ (one of the box's own axes), $|\mathbf{u}_X \cdot \mathbf{u}_X| = 1$ and $|\mathbf{v}_X \cdot \mathbf{u}_X| = 0$, so $r_X(\mathbf{u}_X) = h_{X,x}$ immediately.
-- When neither box is rotated ($\theta_A = \theta_B = 0$), the 4 axes collapse onto world $X$ and $Y$, reducing directly to standard AABB overlap `(half_a + half_b) - (pos_b - pos_a).abs()`.
+Sanity-check two familiar cases:
+- When $\mathbf{L} = \mathbf{u}_X$ (the box's own horizontal axis), $|\mathbf{u}_X \cdot \mathbf{u}_X| = 1$ and $|\mathbf{v}_X \cdot \mathbf{u}_X| = 0$, reducing immediately to $r_X(\mathbf{u}_X) = h_{X,x}$.
+- When neither box is rotated ($\mathbf{u} = (1,0),\; \mathbf{v} = (0,1)$), the 4 axes collapse onto world $X$ and $Y$, reducing to standard AABB interval overlap!
 
-Let $\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A$ be the center-to-center vector. The projected center separation on $\mathbf{L}$ is $|\mathbf{d} \cdot \mathbf{L}|$, so the signed interval overlap along $\mathbf{L}$ is:
+With center-to-center vector $\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A$, the projected distance between centers along $\mathbf{L}$ is $|\mathbf{d} \cdot \mathbf{L}|$, so the signed shadow overlap is simply:
 
 $$
 \text{overlap}(\mathbf{L}) = r_A(\mathbf{L}) + r_B(\mathbf{L}) - |\mathbf{d} \cdot \mathbf{L}|
 $$
 
-Testing $\mathbf{L} \in \{\mathbf{u}_A, \mathbf{v}_A, \mathbf{u}_B, \mathbf{v}_B\}$ in sequence:
-1. **Early exit**: If any axis yields $\text{overlap}(\mathbf{L}) \le 0$, a separating gap exists—return `None` immediately!
-2. **Minimum overlap selection**: If all four overlaps are strictly positive, pick the axis $\mathbf{L}_{\min}$ with the smallest overlap $d_{\min}$ (with a tiny `1e-5` tie-breaking bias toward Box A so parallel stacked faces don't alternate reference ownership on floating-point noise).
-3. **Consistent A $\to$ B normal sign**: Ensure $\mathbf{n}$ points from Box A toward Box B by checking its dot product against $\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A$:
-   $$
-   \mathbf{n} = \begin{cases} \mathbf{L}_{\min}, & \text{if } \mathbf{d} \cdot \mathbf{L}_{\min} \ge 0 \\ -\mathbf{L}_{\min}, & \text{if } \mathbf{d} \cdot \mathbf{L}_{\min} < 0 \end{cases}
-   $$
+### 3. Type & Unpack `collide_box_box` v1 (4-Axis SAT Only)
+
+Translate those two equations straight into Rust:
+
+```rust
+/// Box-vs-Box narrowphase (v1): 4-axis SAT returning `(normal, min_overlap)`.
+pub fn collide_box_box(
+    pos_a: Vec2,
+    u_a: Vec2,
+    v_a: Vec2,
+    size_a: Vec2,
+    pos_b: Vec2,
+    u_b: Vec2,
+    v_b: Vec2,
+    size_b: Vec2,
+) -> Option<(Vec2, f32)> {
+    let half_a = size_a * 0.5;
+    let half_b = size_b * 0.5;
+    let d = pos_b - pos_a;
+
+    // All 4 candidate separating axes: (unit_axis, belongs_to_a)
+    let axes = [
+        (u_a, true),
+        (v_a, true),
+        (u_b, false),
+        (v_b, false),
+    ];
+
+    let mut min_overlap = f32::MAX;
+    let mut best_axis = u_a;
+
+    for (axis, is_a) in axes {
+        let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
+        let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
+        let dist = d.dot(axis).abs();
+        let overlap = proj_a + proj_b - dist;
+
+        // Any gap (overlap <= 0) proves a separating axis exists — exit immediately!
+        if overlap <= 0.0 {
+            return None;
+        }
+
+        // Coherence bias (1e-5): prefer Box A on ties so parallel stacks don't flip-flop
+        let bias = if is_a { 0.0 } else { 1e-5 };
+        if overlap < min_overlap - bias {
+            min_overlap = overlap;
+            best_axis = axis;
+        }
+    }
+
+    // Orient normal consistently from Body A toward Body B
+    let mut normal = best_axis;
+    if d.dot(normal) < 0.0 {
+        normal = -normal;
+    }
+
+    Some((normal, min_overlap))
+}
+```
+
+Let's walk line by line through the **three subtle guards** inside those 35 lines:
+
+1. **Why can `if overlap <= 0.0 { return None; }` return on the very first miss?**
+   When two nearby rotated boxes pass diagonally inside overlapping broadphase AABBs without actually touching, Axis 1 or Axis 2 typically spots `overlap <= 0.0` right away, skipping the remaining projections altogether.
+2. **What bug does `let bias = if is_a { 0.0 } else { 1e-5 };` prevent?**
+   Stack two upright boxes flat on top of each other: `v_a = (0, 1)` and `v_b = (0, 1)` point along the exact same vertical line, so their mathematical overlaps are equal! With raw `overlap < min_overlap`, tiny `1e-7` floating-point rounding jitter can pick `v_a` on Substep 1 and `v_b` on Substep 2. Requiring Box B's axis to beat Box A's by at least `1e-5` ($10\,\mu\text{m}$) locks axis ownership steady across substeps—setting up flicker-free reference face selection in Step 3.
+3. **Why check `if d.dot(normal) < 0.0 { normal = -normal; }` at the bottom?**
+   Local axis `u_a = (1, 0)` always points right. When Box B sits to the right of Box A, $\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A$ also points right (`d.dot(normal) > 0`), so `(+1, 0)` already points A $\to$ B. **When Box B approaches from the left**, $\mathbf{d}$ points left (`d.dot(normal) < 0`); without flipping `normal` to `(-1, 0)`, `solve_positions` pulls both boxes backward through each other!
+
+Plug `collide_shapes` into `solve_positions` and drop a pile of `DynamicBoxBundle` crates onto a static floor right now—**they land, bounce, collide with marbles, and stack without tunneling!**
+
+### 4. Hitting v1's Limitation: Knowing *Which Way* to Push, Not *Where* We Hit
+
+If crates already collide and stack, why iterate to v2?
+
+Look at what `(normal, min_overlap)` threw away: **it has no idea *where* on the box boundary the contact happened!**
+- When a tilted crate's **sharp corner pokes into** another crate's side, contact happens at **that 1 penetrating corner**—an off-center point whose distance from the center of mass determines which way the crate should spin in Chapter 05!
+- When a flat crate **rests squarely on** a table or lower crate, contact spans an entire shared base segment bounded by **2 corner contact points**. Emit only a single imaginary center point and, the instant rotation turns on in Chapter 05, every flat crate balances precariously on a pinhead fulcrum like a seesaw!
+
+Let's upgrade our narrowphase return type from `(Vec2, f32)` to a 1- or 2-point **`ContactManifold`**.
 
 ---
 
-## Contact Manifold Generation: Sutherland-Hodgman Edge Clipping
+## Step 3: Iterate to `ContactManifold` — Sutherland-Hodgman Edge Clipping
 
-SAT tells us *which direction* to push ($\mathbf{n}$) and *how far* ($d_{\min}$), **not *where* the boxes touch**:
-- When a tilted crate's **corner pokes into** another crate's side, contact occurs at **1 point** (that penetrating vertex), creating an off-center lever arm that spins both crates (Chapter 05).
-- When a flat crate **rests squarely atop** another flat crate, contact spans an entire shared line segment. Emitting only a single midpoint turns the contact into a frictionless pinhead pivot that rocks back and forth; clipping the shared segment emits **2 contact points** at the segment endpoints, locking flat stacks dead level.
+Start by defining `ContactPoint` and `ContactManifold` in your collision module (following strict information hiding, we include only `point` and `penetration` right now—no premature lever-arm fields until Chapter 05 needs them):
 
-```admonish info title="Why 2 Points in 2D (and 4 in 3D)? Support Polygons, Feature IDs & 2×2 Block Solvers"
-Set a flat brick on a table. If your narrowphase emits only **1 contact point** at the center of the bottom face, the brick balances on a single seesaw fulcrum—any slight asymmetry tips it left, then right. In 2D, the **2 endpoints** of the clipped contact segment span the entire support base.
+```rust
+/// Single contact point on a manifold (v1: world-space position and normal penetration depth).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ContactPoint {
+    pub point: Vec2,
+    pub penetration: f32,
+}
 
-In **3D engines (`PhysX`, `Bullet`, `Jolt`, `Rapier3D`)**, clipping one cube face against another can produce an 8-vertex polygon. Solving all 8 points wastes cycles, so 3D engines run **manifold reduction**: keeping the deepest penetrating point plus the 3 points that enclose the **largest quad support area**, reducing every 3D face contact to a stable **4-point manifold**. Production solvers (`Box2D`, `Rapier`, `Jolt`) also tag each clipped point with its **Feature ID** (which reference edge clipped which incident vertex) to match warm-started impulses across frames (Chapter 03), and solve the two corners of a 2D flat face *together* via a **$2\times 2$ simultaneous Block Solver** (Chapter 05) so symmetric stacks never rock!
+/// Narrowphase contact manifold between Body A and Body B (`normal` points A -> B, 1 or 2 points).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ContactManifold {
+    pub normal: Vec2,
+    pub points: Vec<ContactPoint>,
+}
+
+impl ContactManifold {
+    /// Deepest contact point (used by Chapter 04's translation-only positional push).
+    #[inline]
+    pub fn deepest(&self) -> ContactPoint {
+        self.points
+            .iter()
+            .copied()
+            .max_by(|a, b| a.penetration.total_cmp(&b.penetration))
+            .expect("ContactManifold always contains at least one ContactPoint")
+    }
+}
 ```
 
-Where Johan Helsing's 2022 Part 5 outsourced contact-point generation to `parry2d` + `nalgebra`, `bevy_newton` implements complete 2D **Sutherland-Hodgman reference/incident face clipping** directly in `src/collision.rs`:
+Wrapping `collide_circle_circle` and `collide_circle_aabb` in `ContactManifold` takes two lines each (placing `point` halfway across the overlap along `normal`). The real geometric craft lies in **finding the 1 or 2 shared contact points of two overlapping boxes** using 2D **Sutherland-Hodgman Reference / Incident Face Clipping**. Rather than dumping a 100-line block on the page, let's build it cleanly in two bite-sized pieces: **Step 3a** (a 22-line segment clipper) and **Step 3b** (reference/incident face assembly).
 
 ![Reference vs incident face selection and Sutherland-Hodgman side-plane clipping for 1-point and 2-point manifolds](images/svg/sutherland-hodgman-clipping.svg)
 
-The clipping pipeline runs in four geometric stages:
+### Step 3a: Hand-Code & Trace `clip_segment_to_line` (22 Lines)
 
-1. **Identify the Reference Face**:
-   Whichever box owns the winning SAT axis becomes the **Reference Box**; the other is the **Incident Box**. On the reference box, pick the face whose outward normal $\mathbf{n}_{\text{face}}$ points toward the incident box, recording its center $\mathbf{c}_{\text{face}}$, tangent direction $\mathbf{t}_{\text{side}}$, and half-length $e_{\text{side}}$.
-2. **Select the Incident Edge**:
-   Which of the incident box's four edges is facing into the collision? The edge whose outward normal is **most anti-parallel** to $\mathbf{n}_{\text{face}}$ (most negative dot product)! Comparing $|\mathbf{u}_{\text{inc}} \cdot \mathbf{n}_{\text{face}}|$ against $|\mathbf{v}_{\text{inc}} \cdot \mathbf{n}_{\text{face}}|$ immediately gives the incident segment $[\mathbf{v}_0, \mathbf{v}_1]$.
-3. **Clip Against Both Side Planes**:
-   Trim $[\mathbf{v}_0, \mathbf{v}_1]$ against the two side walls bounding the reference face ($\mathbf{p} \cdot \mathbf{t}_{\text{side}} \le \mathbf{p}_{\text{ref}} \cdot \mathbf{t}_{\text{side}} + e_{\text{side}}$ and $\mathbf{p} \cdot (-\mathbf{t}_{\text{side}}) \le \mathbf{p}_{\text{ref}} \cdot (-\mathbf{t}_{\text{side}}) + e_{\text{side}}$) using `clip_segment_to_line`.
-4. **Filter by Front-Plane Penetration Depth**:
-   Keep every clipped vertex that lies on or behind the reference face ($\text{depth} = (\mathbf{c}_{\text{face}} - \mathbf{v}) \cdot \mathbf{n}_{\text{face}} \ge 0$). A corner impact leaves one vertex behind the face and one in front (**1 contact point**); a flat face-on-face contact keeps both clipped endpoints (**2 contact points**).
+Suppose a boundary wall defines the valid half-space $\mathbf{p} \cdot \mathbf{n}_{\text{plane}} \le \text{max\_offset}$ (points $\le \text{max\_offset}$ lie inside; points $> \text{max\_offset}$ stick out past the wall). Given a line segment `segment = [v0, v1]`, how do we chop off whatever sticks past the wall?
 
-```mermaid
-flowchart TD
-    subgraph SAT["Stage 1: 4-Axis Separating Axis Test (SAT Minimum Overlap)"]
-        direction LR
-        Axes["4 unit axes<br/>u_a, v_a, u_b, v_b"] --> Loop["Axis overlap<br/>r_A + r_B - |d·L|"]
-        Loop -->|"Any <= 0"| Miss["Gap found<br/>return None"]
-        Loop -->|"All > 0"| Flip["Pick min axis<br/>orient normal A -> B"]
-    end
-    subgraph Clip["Stage 2: Sutherland-Hodgman Reference / Incident Clipping"]
-        direction LR
-        RefInc["Pick Reference Face<br/>& Incident Edge"] --> Side["Clip against<br/>±side_dir planes"]
-        Side --> Depth["Depth filter<br/>keep depth >= 0"]
-        Depth --> Out["ContactManifold<br/>1 or 2 points"]
-    end
-    SAT --> Clip
-```
-
-Here is the exact implementation from `src/collision.rs`:
+Type this 22-line helper first, then trace every branch:
 
 ```rust
-/// Clip a 2D line segment `[v0, v1]` against the half-space `p · plane_normal <= max_offset`.
+/// Clip a 2D line segment `[v0, v1]` against the half-space `p · plane_normal <= max_offset`,
+/// returning up to 2 kept endpoints and the valid vertex count (`0`, `1`, or `2`).
 fn clip_segment_to_line(
     segment: [Vec2; 2],
     plane_normal: Vec2,
@@ -272,9 +301,11 @@ fn clip_segment_to_line(
     let mut out = [Vec2::ZERO; 2];
     let mut count = 0;
 
+    // 1. Signed distances to the boundary plane (<= 0 means inside, > 0 means outside)
     let d0 = segment[0].dot(plane_normal) - max_offset;
     let d1 = segment[1].dot(plane_normal) - max_offset;
 
+    // 2. Keep any endpoint that already lies inside (or right on) the boundary plane
     if d0 <= 0.0 {
         out[count] = segment[0];
         count += 1;
@@ -284,6 +315,7 @@ fn clip_segment_to_line(
         count += 1;
     }
 
+    // 3. If the segment straddles the plane (d0 and d1 have opposite signs), intersect the plane!
     if d0 * d1 < 0.0 && count < 2 {
         let t = d0 / (d0 - d1);
         out[count] = segment[0] + (segment[1] - segment[0]) * t;
@@ -292,30 +324,59 @@ fn clip_segment_to_line(
 
     (out, count)
 }
+```
 
-/// Narrowphase Oriented Box A vs. Oriented Box B collision test using 4-axis SAT
-/// and Sutherland-Hodgman reference/incident face clipping (1 or 2 contact points).
-///
-/// Returned `normal` consistently points from Body A toward Body B.
+Unpack the two lines of math that do all the work:
+- **Why does `d0 * d1 < 0.0` isolate straddling segments?**
+  - Both inside ($d_0 \le 0,\; d_1 \le 0$): the first two `if`s keep both endpoints (`count == 2`), leaving the segment untouched.
+  - Both outside ($d_0 > 0,\; d_1 > 0$): neither `if` fires and $d_0 \cdot d_1 > 0$, returning `count == 0` (clipped away completely).
+  - Strictly one inside ($< 0$) and one outside ($> 0$): their product is strictly negative ($d_0 \cdot d_1 < 0$), so we compute the exact boundary crossing as our second output vertex!
+- **Where does `let t = d0 / (d0 - d1);` come from?**
+  Walking along $\mathbf{p}(t) = \mathbf{v}_0 + t(\mathbf{v}_1 - \mathbf{v}_0)$ for $t \in [0, 1]$, signed distance varies linearly: $d(t) = d_0 + t(d_1 - d_0)$. Setting $d(t) = 0$ at the boundary plane solves directly for $t$:
+  $$
+  d_0 + t(d_1 - d_0) = 0 \implies t(d_0 - d_1) = d_0 \implies t = \frac{d_0}{d_0 - d_1}
+  $$
+  Test it with numbers: clip from `x = 0.6` ($d_0 = -0.4$, inside $x \le 1.0$) to `x = 1.4` ($d_1 = +0.4$, outside). Then $t = \frac{-0.4}{-0.4 - 0.4} = \frac{-0.4}{-0.8} = 0.5$, landing right on $x = 1.0$ regardless of which endpoint was inside!
+
+### Step 3b: Append Reference & Incident Clipping onto `collide_box_box`
+
+Now bolt four clean clipping steps right onto the bottom of Step 2's 4-axis SAT function:
+
+```mermaid
+flowchart TD
+    subgraph SAT["Stage 1: 4-Axis Separating Axis Test (Built in Step 2)"]
+        direction LR
+        Axes["① 4 unit axes<br/>u_a, v_a, u_b, v_b"] --> Loop["② Axis overlap<br/>r_A + r_B - |d·L|"]
+        Loop -->|"Any <= 0"| Miss["Gap found<br/>return None"]
+        Loop -->|"All > 0"| Flip["③ Pick min axis<br/>orient normal A -> B"]
+    end
+    subgraph Clip["Stage 2: Sutherland-Hodgman Clipping (Added in Step 3b)"]
+        direction LR
+        RefInc["① Reference Face<br/>& Incident Edge"] --> Side["② Side-plane clips<br/>±side_dir bounds"]
+        Side --> Depth["③ Front depth filter<br/>keep depth >= 0"]
+        Depth --> Out["④ ContactManifold<br/>1 or 2 points"]
+    end
+    SAT --> Clip
+```
+
+Here is `collide_box_box` v2 with `// <-- NEW:` markers showing every addition onto Step 2:
+
+```rust
 pub fn collide_box_box(
     pos_a: Vec2,
-    rot_a: Rot,
+    u_a: Vec2,
+    v_a: Vec2,
     size_a: Vec2,
     pos_b: Vec2,
-    rot_b: Rot,
+    u_b: Vec2,
+    v_b: Vec2,
     size_b: Vec2,
 ) -> Option<ContactManifold> {
     let half_a = size_a * 0.5;
     let half_b = size_b * 0.5;
-
-    let u_a = rot_a.rotate_vec(Vec2::X);
-    let v_a = rot_a.rotate_vec(Vec2::Y);
-    let u_b = rot_b.rotate_vec(Vec2::X);
-    let v_b = rot_b.rotate_vec(Vec2::Y);
-
     let d = pos_b - pos_a;
 
-    // Test all 4 candidate separating axes: A's 2 local axes and B's 2 local axes.
+    // <-- NEW third tuple slot `local_idx` (0 = local u-axis, 1 = local v-axis)
     let axes = [
         (u_a, true, 0usize),
         (v_a, true, 1usize),
@@ -325,8 +386,8 @@ pub fn collide_box_box(
 
     let mut min_overlap = f32::MAX;
     let mut best_axis = u_a;
-    let mut ref_is_a = true;
-    let mut best_local_idx = 0usize;
+    let mut ref_is_a = true;         // <-- NEW: did Box A or Box B own the winning axis?
+    let mut best_local_idx = 0usize; // <-- NEW: was it that box's u-axis (0) or v-axis (1)?
 
     for (axis, is_a, local_idx) in axes {
         let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
@@ -338,7 +399,6 @@ pub fn collide_box_box(
             return None;
         }
 
-        // Small coherence bias (`1e-5`) avoids axis flip-flopping on symmetric face contacts.
         let bias = if is_a { 0.0 } else { 1e-5 };
         if overlap < min_overlap - bias {
             min_overlap = overlap;
@@ -348,13 +408,15 @@ pub fn collide_box_box(
         }
     }
 
-    // Orient normal consistently from Body A toward Body B.
     let mut normal = best_axis;
     if d.dot(normal) < 0.0 {
         normal = -normal;
     }
 
-    // Select reference box face and incident box edge.
+    // ==================== NEW IN STEP 3b: EDGE CLIPPING ====================
+
+    // ① Assign Reference Box (owner of winning SAT axis) vs. Incident Box (the other box).
+    // Note `ref_outward_dir`: if A is Reference, outward toward B is `+normal`; if B is Reference, outward toward A is `-normal`!
     let (ref_pos, ref_u, ref_v, ref_half, ref_outward_dir, inc_pos, inc_u, inc_v, inc_half) =
         if ref_is_a {
             (pos_a, u_a, v_a, half_a, normal, pos_b, u_b, v_b, half_b)
@@ -362,6 +424,7 @@ pub fn collide_box_box(
             (pos_b, u_b, v_b, half_b, -normal, pos_a, u_a, v_a, half_a)
         };
 
+    // Extract the Reference Face: outward `face_normal`, `face_center`, tangent `side_dir`, half-length `side_extent`
     let (face_normal, face_center, side_dir, side_extent) = if best_local_idx == 0 {
         let sign = if ref_u.dot(ref_outward_dir) >= 0.0 { 1.0 } else { -1.0 };
         let fn_vec = ref_u * sign;
@@ -372,7 +435,7 @@ pub fn collide_box_box(
         (fn_vec, ref_pos + fn_vec * ref_half.y, ref_u, ref_half.x)
     };
 
-    // Find the incident face most anti-parallel to `face_normal`.
+    // ② Find the Incident Edge on the incident box most anti-parallel (most negative dot) to `face_normal`
     let du = inc_u.dot(face_normal);
     let dv = inc_v.dot(face_normal);
     let incident_edge = if du.abs() >= dv.abs() {
@@ -385,89 +448,154 @@ pub fn collide_box_box(
         [c - inc_u * inc_half.x, c + inc_u * inc_half.x]
     };
 
-    // Clip incident edge against the two side planes of the reference face.
+    // ③ Clip the incident segment against the two perpendicular side walls (+side_dir and -side_dir)
     let max_pos_side = ref_pos.dot(side_dir) + side_extent;
     let (clipped1, count1) = clip_segment_to_line(incident_edge, side_dir, max_pos_side);
     if count1 < 2 {
         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
         return Some(ContactManifold {
             normal,
-            points: vec![ContactPoint {
-                point: fallback_pt,
-                r_a: fallback_pt - pos_a,
-                r_b: fallback_pt - pos_b,
-                penetration: min_overlap,
-            }],
+            points: vec![ContactPoint { point: fallback_pt, penetration: min_overlap }],
         });
     }
 
     let max_neg_side = ref_pos.dot(-side_dir) + side_extent;
     let (clipped2, count2) = clip_segment_to_line(clipped1, -side_dir, max_neg_side);
 
+    // ④ Front-plane depth filter: keep only clipped vertices that actually poked behind the reference face!
     let front_offset = face_center.dot(face_normal);
     let mut points = Vec::with_capacity(2);
     for v in clipped2.iter().take(count2) {
         let depth = front_offset - v.dot(face_normal);
         if depth >= -1e-6 {
             let clamped_depth = depth.max(0.0);
+            // Midpoint between penetrating vertex `*v` and the reference face plane
             let contact_pt = *v + face_normal * (0.5 * clamped_depth);
             points.push(ContactPoint {
                 point: contact_pt,
-                r_a: contact_pt - pos_a,
-                r_b: contact_pt - pos_b,
                 penetration: if clamped_depth > 0.0 { clamped_depth } else { min_overlap },
             });
         }
     }
-    // ...
+
+    if points.is_empty() {
+        let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
+        points.push(ContactPoint { point: fallback_pt, penetration: min_overlap });
+    }
+
     Some(ContactManifold { normal, points })
 }
 ```
 
+Walk carefully through the **three geometric subtleties** in Stages ①–④:
+
+1. **Why does Stage ② invert the sign in `let s = if du > 0.0 { -1.0 } else { 1.0 };`?**
+   `face_normal` points *out* of the reference box toward the incident box. The face of the incident box crashing *into* the reference face must point **back against** `face_normal` (negative dot product)! So when `inc_u.dot(face_normal) > 0.0`, the `+inc_u` face points away from the collision, meaning the `-inc_u` face (`s = -1.0`) is the one facing into impact. Stepping `s * inc_half.x` reaches that edge's midpoint `c`, and `±inc_v * inc_half.y` expands its two corners!
+2. **Why does Stage ③ clip against `±side_dir` walls instead of `face_normal`?**
+   Picture a wide wooden plank resting atop a narrow stone pillar: the plank's bottom edge overhangs empty air on both left and right, so only the segment bracketed between the pillar's left wall (`-side_dir`) and right wall (`+side_dir`) actually touches stone! `clip_segment_to_line` trims those overhanging wings flush to the reference face's width.
+3. **How does Stage ④'s `let depth = front_offset - v.dot(face_normal);` automatically distinguish 1-point corner hits from 2-point flat stacks?**
+   `front_offset` is the plane offset of the reference surface along `face_normal`.
+   - Any vertex `v` poked *inside* the reference box has `v.dot(face_normal) < front_offset`, yielding `depth > 0`!
+   - In a corner-into-face impact, one clipped endpoint sits behind the face (`depth > 0`, kept) while the other floats outside in open air (`depth < 0`, discarded)—naturally emitting **1 contact point**!
+   - In a flat face-on-face stack, both trimmed endpoints lie behind the reference face (`depth >= 0`, both kept)—naturally emitting **2 symmetric corner support points**!
+
+### Wire `ContactManifold` into `solve_positions` & Spot the Shelf-Ledge Mystery
+
+Update `collide_shapes` to return `Option<ContactManifold>` and resolve `manifold.deepest()` inside `solve_positions`:
+
+```rust
+#[allow(clippy::type_complexity)]
+pub fn solve_positions(
+    pairs: Res<CollisionPairs>,
+    mut contacts: ResMut<Contacts>,
+    mut bodies: Query<(
+        &mut Pos,
+        Option<&Mass>,
+        Option<&StaticBody>,
+        Option<&Collider>,       // <-- NEW: unified Collider support
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+) {
+    contacts.0.clear();
+
+    for &(entity_a, entity_b) in &pairs.0 {
+        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+            continue;
+        };
+        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else { continue; };
+        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else { continue; };
+
+        let w_a = if a.2.is_some() { 0.0 } else { a.1.map_or(0.0, |m| m.inv()) };
+        let w_b = if b.2.is_some() { 0.0 } else { b.1.map_or(0.0, |m| m.inv()) };
+        let w_sum = w_a + w_b;
+        if w_sum <= 0.0 {
+            continue;
+        }
+
+        // <-- NEW: handles Circle-Circle, Circle-Box, Box-Circle, and Box-Box in one call!
+        let Some(manifold) = collide_shapes(a.0.0, shape_a, b.0.0, shape_b) else {
+            continue;
+        };
+
+        // Translation-only push using deepest point (looping both points would push flat boxes 2×!)
+        let deepest = manifold.deepest();
+        let impulse = (deepest.penetration / w_sum) * manifold.normal;
+        a.0.0 -= w_a * impulse;
+        b.0.0 += w_b * impulse;
+
+        contacts.0.push((entity_a, entity_b, manifold.normal));
+    }
+}
+```
+
+Note why translation-only `solve_positions` pushes once with `manifold.deepest()` instead of looping over `manifold.points`: when a flat crate sinks $1\,\text{mm}$ into the floor at both left and right corners, translating the crate upward by $1\,\text{mm}$ clears *both* corners at once—pushing $1\,\text{mm}$ per point would overshoot to $2\,\text{mm}$!
+
+Now try a quick experiment in your scene: place a narrow static shelf (`width = 3.0` centered at `x = 0.0`) and drop a `1.0 m`-wide `DynamicBoxBundle` from `x = 1.7`—so only $0.3\,\text{m}$ of its left base catches the shelf ledge while **$70\%$ of the crate overhangs thin air**!
+
+Run `cargo run` and watch the comedy unfold: **the crate hits the shelf corner and perches dead-level in mid-air like an upright "ice-hockey brick," refusing to tip! Nudge it past `x = 2.0` and it slides straight down off the ledge like a frozen elevator without tilting a single degree!**
+
+Why? Because our bodies still have only two translational degrees of freedom $(x, y)$—they cannot rotate yet! And those exact world-space `ContactPoint` coordinates we just clipped in Step 3b are the exact lever-arm anchors that will make overhanging crates tip and tumble in Chapter 05.
+
+```admonish note title="Mapping to Companion Repo Files (bevy_newton)"
+In the complete `bevy_newton` crate, the code we just built maps directly to:
+- **`src/components.rs`**: `Collider` and `Collider::resolve`;
+- **`src/collision.rs`**: `ContactPoint`, `ContactManifold`, `clip_segment_to_line`, `collide_box_box`, and `collide_shapes` (where Chapter 05 adds `Rot` orientation arguments and `r_a, r_b` lever arms).
+
+Run the mixed crate-and-marble funnel demo (to reproduce our translation-only "frozen ice-hockey bricks" inside the finished repo, temporarily pass `inertia: MomentOfInertia::LOCKED` on `DynamicBoxBundle` in `examples/part4_dynamic_boxes.rs`):
+`cargo run --example part4_dynamic_boxes`
+```
+
 ---
 
-## Worked Numerical Example: 4-Axis SAT, Clipping & Positional Correction
+## Step 4: Worked Numerical Trace — 4-Axis SAT, Clipping & Positional Push
 
-Let's walk two concrete overlapping boxes through every line of `collide_box_box` by hand. Choosing the classic $3:4:5$ rotation angle ($\cos\theta = 0.8,\; \sin\theta = 0.6$) makes every dot product and clipping intersection an **exact two-decimal number** with zero rounding fuzz.
+Let's trace two concrete overlapping boxes through every dot product and clip ratio of `collide_box_box` by hand. Using the classic $3:4:5$ right-triangle angle ($\cos\theta = 0.8,\; \sin\theta = 0.6$) makes every intermediate value an **exact two-decimal number** with zero square-root rounding.
 
 ### Input Geometry & Masses
 
-- **Box A (heavy axis-aligned crate)**:
+- **Box A (heavy upright crate)**:
   - Center $\mathbf{p}_A = (0.00, 0.00)\,\text{m}$, size $\mathbf{s}_A = (2.00, 1.00)\,\text{m} \implies$ half-extents $\mathbf{h}_A = (1.00, 0.50)\,\text{m}$;
-  - Angle $\theta_A = 0^\circ \implies \mathbf{u}_A = (1.0, 0.0),\; \mathbf{v}_A = (0.0, 1.0)$;
-  - Mass $m_A = 3.0\,\text{kg} \implies$ inverse mass $w_A = \frac{1}{3}\,\text{kg}^{-1}$.
+  - Axes $\mathbf{u}_A = (1.0, 0.0),\; \mathbf{v}_A = (0.0, 1.0)$; mass $m_A = 3.0\,\text{kg} \implies w_A = \frac{1}{3}\,\text{kg}^{-1}$.
 - **Box B (lighter tilted crate)**:
   - Center $\mathbf{p}_B = (1.50, 0.30)\,\text{m}$, size $\mathbf{s}_B = (1.60, 1.00)\,\text{m} \implies$ half-extents $\mathbf{h}_B = (0.80, 0.50)\,\text{m}$;
-  - Rotation $\cos\theta_B = 0.8,\; \sin\theta_B = 0.6$ ($\theta_B \approx 36.87^\circ$) $\implies \mathbf{u}_B = (0.8, 0.6),\; \mathbf{v}_B = (-0.6, 0.8)$;
-  - Mass $m_B = 1.0\,\text{kg} \implies$ inverse mass $w_B = 1.0\,\text{kg}^{-1}$.
+  - Tilted $\approx 36.87^\circ$ with $\mathbf{u}_B = (0.8, 0.6),\; \mathbf{v}_B = (-0.6, 0.8)$; mass $m_B = 1.0\,\text{kg} \implies w_B = 1.0\,\text{kg}^{-1}$.
 - **Center offset**: $\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A = (1.50, 0.30)\,\text{m}$.
 
----
-
-### Step 1: Project Onto All 4 Candidate Axes
+### 1. Project Onto All 4 Candidate Axes
 
 1. **Axis 1: $\mathbf{L}_1 = \mathbf{u}_A = (1.0, 0.0)$**
-   - $r_A = 1.00(1) + 0.50(0) = 1.00\,\text{m}$
-   - $r_B = 0.80|0.8| + 0.50|-0.6| = 0.64 + 0.30 = 0.94\,\text{m}$
-   - $|\mathbf{d} \cdot \mathbf{u}_A| = |1.50| = 1.50\,\text{m}$
-   - $\text{overlap}(\mathbf{u}_A) = (1.00 + 0.94) - 1.50 = \mathbf{0.44\,\text{m}} > 0$
+   - $r_A = 1.00(1) + 0.50(0) = 1.00\,\text{m}$, $r_B = 0.80|0.8| + 0.50|-0.6| = 0.64 + 0.30 = 0.94\,\text{m}$
+   - $|\mathbf{d} \cdot \mathbf{u}_A| = 1.50\,\text{m} \implies \text{overlap}(\mathbf{u}_A) = (1.00 + 0.94) - 1.50 = \mathbf{0.44\,\text{m}} > 0$
 2. **Axis 2: $\mathbf{L}_2 = \mathbf{v}_A = (0.0, 1.0)$**
-   - $r_A = 0.50\,\text{m}$
-   - $r_B = 0.80|0.6| + 0.50|0.8| = 0.48 + 0.40 = 0.88\,\text{m}$
-   - $|\mathbf{d} \cdot \mathbf{v}_A| = |0.30| = 0.30\,\text{m}$
-   - $\text{overlap}(\mathbf{v}_A) = (0.50 + 0.88) - 0.30 = \mathbf{1.08\,\text{m}} > 0$
+   - $r_A = 0.50\,\text{m}$, $r_B = 0.80|0.6| + 0.50|0.8| = 0.48 + 0.40 = 0.88\,\text{m}$
+   - $|\mathbf{d} \cdot \mathbf{v}_A| = 0.30\,\text{m} \implies \text{overlap}(\mathbf{v}_A) = (0.50 + 0.88) - 0.30 = \mathbf{1.08\,\text{m}} > 0$
 3. **Axis 3: $\mathbf{L}_3 = \mathbf{u}_B = (0.8, 0.6)$**
-   - $r_A = 1.00|0.8| + 0.50|0.6| = 0.80 + 0.30 = 1.10\,\text{m}$
-   - $r_B = 0.80\,\text{m}$
-   - $|\mathbf{d} \cdot \mathbf{u}_B| = |1.50(0.8) + 0.30(0.6)| = |1.20 + 0.18| = 1.38\,\text{m}$
-   - $\text{overlap}(\mathbf{u}_B) = (1.10 + 0.80) - 1.38 = \mathbf{0.52\,\text{m}} > 0$
+   - $r_A = 1.00|0.8| + 0.50|0.6| = 1.10\,\text{m}$, $r_B = 0.80\,\text{m}$
+   - $|\mathbf{d} \cdot \mathbf{u}_B| = |1.50(0.8) + 0.30(0.6)| = 1.38\,\text{m} \implies \text{overlap}(\mathbf{u}_B) = (1.10 + 0.80) - 1.38 = \mathbf{0.52\,\text{m}} > 0$
 4. **Axis 4: $\mathbf{L}_4 = \mathbf{v}_B = (-0.6, 0.8)$**
-   - $r_A = 1.00|-0.6| + 0.50|0.8| = 0.60 + 0.40 = 1.00\,\text{m}$
-   - $r_B = 0.50\,\text{m}$
-   - Raw dot product: $\mathbf{d} \cdot \mathbf{v}_B = 1.50(-0.6) + 0.30(0.8) = -0.90 + 0.24 = \mathbf{-0.66}$ (negative sign reveals $\mathbf{v}_B$ points B $\to$ A; $|\mathbf{d} \cdot \mathbf{v}_B| = 0.66\,\text{m}$)
-   - $\text{overlap}(\mathbf{v}_B) = (1.00 + 0.50) - 0.66 = \mathbf{0.84\,\text{m}} > 0$
-
-Summary across all four axes:
+   - $r_A = 1.00|-0.6| + 0.50|0.8| = 1.00\,\text{m}$, $r_B = 0.50\,\text{m}$
+   - Raw dot $\mathbf{d} \cdot \mathbf{v}_B = 1.50(-0.6) + 0.30(0.8) = \mathbf{-0.66}$ (points B $\to$ A!), $\text{overlap}(\mathbf{v}_B) = 1.50 - 0.66 = \mathbf{0.84\,\text{m}} > 0$
 
 | Candidate Axis $\mathbf{L}$ | $r_A(\mathbf{L})$ | $r_B(\mathbf{L})$ | $|\mathbf{d} \cdot \mathbf{L}|$ | $\text{overlap}(\mathbf{L})$ | Verdict |
 | :--- | :---: | :---: | :---: | :---: | :--- |
@@ -476,95 +604,59 @@ Summary across all four axes:
 | $\mathbf{u}_B = (0.8, 0.6)$ | $1.10\,\text{m}$ | $0.80\,\text{m}$ | $1.38\,\text{m}$ | $0.52\,\text{m}$ | Runner-up ($+0.08\,\text{m}$ larger) |
 | $\mathbf{v}_B = (-0.6, 0.8)$ | $1.00\,\text{m}$ | $0.50\,\text{m}$ | $0.66\,\text{m}$ | $0.84\,\text{m}$ | Deeper (would flip to $(0.6, -0.8)$) |
 
-### Step 2: Reference Face, Incident Edge & Side-Plane Clipping
+### 2. Edge Clipping & Translational Position Correction
 
-- **Winning normal & depth**: $\mathbf{u}_A = (1.0, 0.0)$ wins with $d_{\min} = 0.44\,\text{m}$. Since $\mathbf{d} \cdot \mathbf{u}_A = +1.50 > 0$, $\mathbf{n} = (+1.0, 0.0)$ already points A $\to$ B.
-- **Reference face (Box A's right face)**: $\mathbf{n}_{\text{face}} = (1, 0)$, $\mathbf{c}_{\text{face}} = (1.00, 0.00)$, $\mathbf{t}_{\text{side}} = (0, 1)$, spanning $y \in [-0.50, +0.50]$ at $x = 1.00$.
-- **Incident edge (Box B's $-\mathbf{u}_B$ left face)**:
-  Since $\mathbf{u}_B \cdot \mathbf{n}_{\text{face}} = +0.80$ beats $|\mathbf{v}_B \cdot \mathbf{n}_{\text{face}}| = 0.60$, we select the $-\mathbf{u}_B$ edge centered at $(1.50, 0.30) - 0.80(0.8, 0.6) = (0.86, -0.18)$ and extending $\pm 0.50\mathbf{v}_B = \pm(-0.30, 0.40)$:
-  $$
-  \mathbf{v}_0 = (1.16, -0.58), \qquad \mathbf{v}_1 = (0.56, 0.22)
-  $$
-- **Side-plane clips**:
-  1. Top plane $y \le +0.50$: both $-0.58$ and $0.22$ lie inside $\implies$ keeps $[\mathbf{v}_0, \mathbf{v}_1]$.
-  2. Bottom plane $y \ge -0.50$ ($-y \le 0.50$): $\mathbf{v}_0$ has $d_0 = 0.58 - 0.50 = +0.08 > 0$ (outside) while $\mathbf{v}_1$ has $d_1 = -0.22 - 0.50 = -0.72 \le 0$ (inside). Interpolation ratio:
-     $$t = \frac{d_0}{d_0 - d_1} = \frac{0.08}{0.08 - (-0.72)} = \frac{0.08}{0.80} = 0.10$$
-     Intersection with $y = -0.50$: $\mathbf{v}_0' = (1.16, -0.58) + 0.10(-0.60, 0.80) = \mathbf{(1.10, -0.50)}$.
+- **Normal & Reference Face**: $\mathbf{u}_A = (1.0, 0.0)$ wins with $d_{\min} = 0.44\,\text{m}$ and $\mathbf{d} \cdot \mathbf{u}_A = +1.50 > 0 \implies \mathbf{n} = (+1.0, 0.0)$. Reference face is **Box A's right face**: $\mathbf{n}_{\text{face}} = (1, 0)$, $\mathbf{c}_{\text{face}} = (1.00, 0.00)$, $\mathbf{t}_{\text{side}} = (0, 1)$, spanning $y \in [-0.50, +0.50]$.
+- **Incident Edge**: $\mathbf{u}_B \cdot \mathbf{n}_{\text{face}} = +0.80$ beats $|\mathbf{v}_B \cdot \mathbf{n}_{\text{face}}| = 0.60$ with `du > 0`, picking `s = -1.0` (Box B's $-\mathbf{u}_B$ edge) centered at $(1.50, 0.30) - 0.80(0.8, 0.6) = (0.86, -0.18)$ and extending $\pm 0.50\mathbf{v}_B = \pm(-0.30, 0.40)$:
+  $$\mathbf{v}_0 = (1.16, -0.58), \qquad \mathbf{v}_1 = (0.56, 0.22)$$
+- **Two side-plane clips**:
+  1. Top wall $y \le +0.50$: both endpoints lie inside, kept unchanged.
+  2. Bottom wall $-y \le +0.50$ ($y \ge -0.50$): $\mathbf{v}_0$ has $d_0 = 0.58 - 0.50 = +0.08 > 0$ (outside) while $\mathbf{v}_1$ has $d_1 = -0.22 - 0.50 = -0.72 \le 0$ (inside). `clip_segment_to_line` computes:
+     $$t = \frac{d_0}{d_0 - d_1} = \frac{0.08}{0.08 - (-0.72)} = \frac{0.08}{0.80} = 0.10 \implies \mathbf{v}_0' = (1.16, -0.58) + 0.10(-0.60, 0.80) = \mathbf{(1.10, -0.50)}$$
 - **Front-plane depth filter ($x \le 1.00$)**:
-  - Vertex $\mathbf{v}_1 = (0.56, 0.22)$: penetration $\text{depth} = 1.00 - 0.56 = \mathbf{+0.44\,\text{m}} \ge 0$ $\implies$ **kept!** Box B's top-left corner has poked $0.44\,\text{m}$ inside Box A's right face, producing midpoint contact $\mathbf{c} = (0.56 + 0.22,\; 0.22) = \mathbf{(0.78, 0.22)\,\text{m}}$.
-  - Clipped point $\mathbf{v}_0' = (1.10, -0.50)$: $\text{depth} = 1.00 - 1.10 = -0.10\,\text{m} < 0$ (outside Box A) $\implies$ **discarded**.
-
-### Step 3: Translational Positional Correction (Rotation Locked)
-
-With rotation locked ($I^{-1} = 0$), total inverse mass is $w_A + w_B = \frac{1}{3} + 1 = \frac{4}{3}\,\text{kg}^{-1}$, giving mass shares $\frac{w_A}{w_A + w_B} = 0.25$ and $\frac{w_B}{w_A + w_B} = 0.75$:
-
-$$
-\begin{aligned}
-\Delta \mathbf{p}_A &= -0.25 \times 0.44 \times (1.0, 0.0) = \mathbf{(-0.11, 0.00)\,\text{m}} \\
-\Delta \mathbf{p}_B &= +0.75 \times 0.44 \times (1.0, 0.0) = \mathbf{(+0.33, 0.00)\,\text{m}}
-\end{aligned}
-$$
-
-Geometric check: Box A's right face shifts left from $x = 1.00$ to $x = 0.89\,\text{m}$, while Box B's penetrating corner shifts right from $x = 0.56$ to $0.56 + 0.33 = \mathbf{0.89\,\text{m}}$—touching flush at $x = 0.89\,\text{m}$ with zero remaining overlap!
+  - $\mathbf{v}_1 = (0.56, 0.22)$: $\text{depth} = 1.00 - 0.56 = \mathbf{+0.44\,\text{m}} \ge 0$ $\implies$ **kept!** Midpoint contact $\mathbf{c} = (0.56 + 0.22,\; 0.22) = \mathbf{(0.78, 0.22)\,\text{m}}$.
+  - $\mathbf{v}_0' = (1.10, -0.50)$: $\text{depth} = 1.00 - 1.10 = -0.10\,\text{m} < 0$ (outside Box A) $\implies$ **discarded**.
+- **Translational shift**: $w_A + w_B = \frac{1}{3} + 1 = \frac{4}{3}\,\text{kg}^{-1}$ splits $0.44\,\text{m}$ in a $0.25 : 0.75$ ratio:
+  $$\Delta \mathbf{p}_A = -0.25 \times 0.44 \times (1, 0) = \mathbf{(-0.11, 0.00)\,\text{m}}, \qquad \Delta \mathbf{p}_B = +0.75 \times 0.44 \times (1, 0) = \mathbf{(+0.33, 0.00)\,\text{m}}$$
+  Box A's right face moves to $x = 0.89\,\text{m}$ and Box B's leftmost corner moves to $0.56 + 0.33 = \mathbf{0.89\,\text{m}}$—flush with zero overlap!
 
 ---
 
-## Running `examples/part4_dynamic_boxes.rs`
+## How Production Engines Do It: Concave Meshes, SAT vs. GJK + EPA & 3D Manifolds
 
-Run the mixed crate-and-marble pour demo to watch all three narrowphase paths (`Circle-Circle`, `Circle-Box`, and `Box-Box` SAT) work side by side:
+Now that our 4-axis SAT clipper is up and running, let's see how commercial engines (`Box2D`, `Rapier`, `PhysX`, `Jolt`, `Bullet`) scale narrowphase geometry to arbitrary game worlds.
 
-```bash
-cargo run --example part4_dynamic_boxes
+### 1. Colliding Concave Shapes (Chairs, Rings & Canyon Terrain)
+
+Core narrowphase solvers reject concave polygons because a `U`-shaped bowl dropped across a beam pierces the beam in two disconnected places at once, shattering single-interval assumptions. Production games handle concave art through three standard pipelines:
+1. **Compound Shapes (preferred for dynamic props)**: Assemble a concave chair out of 6 simple convex primitives ("1 seat box + 1 backrest box + 4 capsule legs") attached to one rigid body. Designers in Unity, Unreal, Godot, `Jolt`, and `Rapier` prefer compound shapes because analytic primitives run fastest and produce jitter-free contact normals.
+2. **Offline Convex Decomposition (`V-HACD`)**: For intricate dynamic meshes (fractured rock chunks or ornate weapons), asset pipelines run **V-HACD (Volumetric Hierarchical Approximate Convex Decomposition)** at import time, slicing concave meshes into fitted clusters of convex hulls.
+3. **Static Triangle Meshes & Heightfields (`TriMesh` / `Heightfield`)**: Immovable world terrain keeps thousands of raw triangles indexed in a `BVH` tree—even though the canyon as a whole is concave, **each individual triangle is convex**, so moving bodies simply test the 2–3 nearby convex triangles!
+
+### 2. The Two Narrowphase Pillars: SAT vs. GJK + EPA (Minkowski Difference)
+
+Inside convex narrowphase, open `Bullet`, `PhysX`, `Jolt`, or `Rapier`'s `Parry` library and you will find SAT working side-by-side with **GJK + EPA**:
+
+![The two pillars of narrowphase collision: SAT flashlight axis projections vs GJK Minkowski Difference origin test](images/svg/ch04-sat-vs-gjk-minkowski.svg)
+
+- **Separating Axis Theorem (SAT)**: For low-face-count primitives like 2D boxes (**4 axes**) or 3D boxes ($3 + 3 + 3\times 3 = \mathbf{15}$ axes), specialized SAT is branch-light straight-line dot products—zero iteration loops, immune to deep-penetration convergence failures, and directly paired with face clipping for clean multi-point manifolds.
+- **Minkowski Difference & GJK + EPA (the general convex workhorse)**: When a 3D engine pairs cones, cylinders, capsules, and 64-vertex convex hulls, writing pairwise axis tables explodes. The 1988 **GJK (Gilbert-Johnson-Keerthi)** algorithm reframes overlap around one equivalence: *"Shapes $A$ and $B$ share a point $\mathbf{p}$ if and only if the origin $(0,0) = \mathbf{p} - \mathbf{p}$ lies inside their **Minkowski Difference** $A \ominus B = \{\mathbf{a} - \mathbf{b} \mid \mathbf{a} \in A, \mathbf{b} \in B\}$!"* Asking each shape only for a 3-line **Support Function** (*"furthest point along direction $\mathbf{d}$"*), GJK walks a tiny triangle/tetrahedron toward $(0,0)$ in 3–5 steps; if $(0,0)$ lies strictly inside $A \ominus B$, **EPA (Expanding Polytope Algorithm)** inflates that simplex outward to find the closest exit wall.
+
+Virtually every production engine therefore uses **hybrid dispatch**: analytic formulas and specialized **SAT** handle `Sphere`, `Capsule`, and `Box-Box` contacts (over $80\%$ of gameplay collisions), while **GJK + EPA** covers arbitrary convex hulls and swept shape casts.
+
+```admonish info title="From 2D 2-Point Clipping to 3D 4-Point Manifold Reduction"
+In 2D, **2 clipped endpoints** span an entire flat contact segment. In **3D engines (`PhysX`, `Bullet`, `Jolt`, `Rapier3D`)**, clipping one cube face against another can yield up to an 8-vertex polygon; 3D solvers run **manifold reduction**—keeping the deepest point plus the 3 vertices enclosing the **largest quad support area**—to distill every 3D face contact down to a stable **4-point manifold**, tagged with **Feature IDs** for cross-frame warm starting (Chapter 03).
 ```
-
-Every $0.14\,\text{s}$, the spawner alternates between dropping spheres (`ParticleBundle`) and dynamic crates (`DynamicBoxBundle`) onto two $\pm 18^\circ$ angled funnel shelves:
-
-```rust
-    if spawner.count.is_multiple_of(2) {
-        commands.spawn((
-            Mesh2d(spawner.box_mesh.clone()),
-            MeshMaterial2d(spawner.box_mat.clone()),
-            Transform::from_translation(pos.extend(0.0)),
-            DynamicBoxBundle {
-                collider: BoxCollider::new(0.65, 0.65),
-                restitution: Restitution(0.2),
-                friction: Friction::coefficient(0.45),
-                ..DynamicBoxBundle::new_with_pos_and_vel(pos, vel)
-            },
-        ));
-    } else {
-        commands.spawn((
-            Mesh2d(spawner.ball_mesh.clone()),
-            MeshMaterial2d(spawner.ball_mat.clone()),
-            Transform::from_translation(pos.extend(0.0)),
-            ParticleBundle {
-                collider: CircleCollider::new(0.32),
-                restitution: Restitution(0.4),
-                friction: Friction::coefficient(0.3),
-                ..ParticleBundle::new_with_pos_and_vel(pos, vel)
-            },
-        ));
-    }
-```
-
-````admonish tip title="Why Boxes Without Torque Look Like 'Ice-Hockey Bricks'"
-Because `DynamicBoxBundle::default()` in `bevy_newton` already populates `MomentOfInertia::for_box(...)`, the crates in `part4_dynamic_boxes` tumble naturally off the funnel edges.
-To witness the funny "ice-hockey brick" artifact from the end of Johan Helsing's Part 4, temporarily add one line to `DynamicBoxBundle` in `examples/part4_dynamic_boxes.rs`:
-```rust
-inertia: MomentOfInertia::LOCKED,
-```
-Re-run the demo: every crate freezes upright while sliding down the $18^\circ$ ramps, and crates overhanging $80\%$ past the edge of a lower crate hover stiffly in mid-air instead of tipping over! That uncanny stiffness is exactly what happens when collisions push centers of mass without applying rotational torque.
-````
 
 ---
 
 ## Hands-On Experiments
 
-1. **Compare locked-rotation "ice-hockey bricks" vs. tumbling crates**:
-   Add `inertia: MomentOfInertia::LOCKED` to `DynamicBoxBundle` in `examples/part4_dynamic_boxes.rs`, watch overhanging crates refuse to tip over ledges, then remove the override to see rotational lever arms bring the pile back to life.
-2. **Pour long wooden planks (`1.60 × 0.25`)**:
-   Change both the rectangle mesh and `BoxCollider::new(0.65, 0.65)` to slender planks `(1.60, 0.25)`. Watch planks jam and bridge across the narrow funnel throat before collapsing under the weight of incoming marbles—testing 4-axis SAT and 2-point edge clipping on high-aspect-ratio bodies.
-3. **Trace a deliberately broken SAT normal sign**:
-   Inspect the normal-orientation check `if d.dot(normal) < 0.0 { normal = -normal; }` inside `collide_box_box` in `src/collision.rs`. Work out on paper (or in a unit test) what happens when Box B approaches Box A from the **left** ($\mathbf{p}_B = (-1.5, 0.0)$, $\mathbf{d} \cdot \mathbf{u}_A = -1.5 < 0$) if that sign flip is omitted: `solve_positions` pushes left-hand Box B rightward and right-hand Box A leftward, swallowing them through each other in a single frame!
+1. **Witness "ice-hockey bricks" vs. tumbling crates**:
+   Run `cargo run --example part4_dynamic_boxes`; then open `examples/part4_dynamic_boxes.rs` and temporarily add `inertia: MomentOfInertia::LOCKED` to `DynamicBoxBundle` to reproduce our translation-only overhanging bricks side by side with full rotation!
+2. **Jamming & arching with slender planks (`1.60 × 0.25`)**:
+   Change both the rectangle mesh and `BoxCollider::new(0.65, 0.65)` in `part4_dynamic_boxes.rs` to `(1.60, 0.25)`. Watch long planks interlock into temporary arches across the narrow funnel throat before collapsing under incoming marbles.
+3. **Break the SAT normal sign flip on purpose**:
+   Temporarily comment out `if d.dot(normal) < 0.0 { normal = -normal; }` inside `collide_box_box` and send one crate into another from the **left**—watching the inverted normal pull both crates violently through each other within a single frame (then restore the line!).
 
-Our narrowphase manifold now delivers exact contact points and lever arms `r_a` and `r_b`. Next, in Chapter 05, we put those lever arms to work—deriving **2D Rotational Dynamics, unit-circle rotors `Rot { cos, sin }`, generalized inverse mass, and modern Bevy body builders**!
+Our `ContactManifold` now pinpoints exact world-space contact coordinates `point` for every collision. Next, in Chapter 05, we add the third degree of freedom of 2D rigid-body physics—hand-coding **unit-circle rotors `Rot { cos, sin }`, moment of inertia, generalized inverse mass, and Bevy `0.20` body builders** so overhanging crates tip, spin, and tumble!

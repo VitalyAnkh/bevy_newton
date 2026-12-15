@@ -49,6 +49,48 @@ echo "==> Building English book (book/en -> book/dist/en)..."
 (cd "${BOOK_DIR}/en" && mdbook build)
 copy_theme_assets "${DIST_DIR}/en"
 
+echo "==> Syncing KaTeX-protected heading HTML into mdbook-toc links..."
+python3 - "${DIST_DIR}" <<'PY'
+import re
+import sys
+from pathlib import Path
+from urllib.parse import unquote
+
+dist_dir = Path(sys.argv[1])
+heading_re = re.compile(
+    r'<h[1-6]\s+id="([^"]+)"[^>]*>\s*<a\s+class="header"\s+href="#[^"]*"[^>]*>([\s\S]*?)</a>\s*</h[1-6]>'
+)
+link_re = re.compile(r'(<li[^>]*>\s*<a\s+href="#([^"]+)"[^>]*>)([\s\S]*?)(</a>)')
+
+for html_file in sorted(dist_dir.glob("*/*.html")):
+    text = html_file.read_text(encoding="utf-8")
+    if "<main>" not in text or "katex-inline-wrap" not in text:
+        continue
+    before_main, rest = text.split("<main>", 1)
+    main_body, after_main = rest.split("</main>", 1)
+
+    rich_headings = {}
+    for m in heading_re.finditer(main_body):
+        hid, inner = m.group(1), m.group(2)
+        if "katex-inline-wrap" in inner:
+            rich_headings[hid] = inner
+
+    if not rich_headings:
+        continue
+
+    def repl_toc_link(m):
+        prefix, raw_slug, cur_inner, suffix = m.group(1), m.group(2), m.group(3), m.group(4)
+        slug = unquote(raw_slug)
+        rich = rich_headings.get(slug) or rich_headings.get(raw_slug)
+        if rich and "katex-inline-wrap" not in cur_inner:
+            return f"{prefix}{rich}{suffix}"
+        return m.group(0)
+
+    new_main = link_re.sub(repl_toc_link, main_body)
+    if new_main != main_body:
+        html_file.write_text(f"{before_main}<main>{new_main}</main>{after_main}", encoding="utf-8")
+PY
+
 echo "==> Writing .nojekyll and bilingual root index.html..."
 touch "${DIST_DIR}/.nojekyll"
 

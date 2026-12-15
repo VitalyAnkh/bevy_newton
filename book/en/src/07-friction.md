@@ -2,53 +2,37 @@
 
 <!-- toc -->
 
-Run any rigid-body simulation built up to Chapter 5 for ten seconds and something feels immediately off: the entire world behaves as if it were coated in industrial grease. Stack five crates slightly off-center and they drift sideways forever until the tower collapses. Rest a wooden block on a gentle $5^\circ$ ramp and it glides all the way to the bottom like a curling stone on freshly pebble-sprayed ice. Toss a ball diagonally onto the floor and it skids horizontally without ever picking up spin.
+Open the `part6_debugging` sandbox we just built in Chapter 6, left-click fling a ball diagonally across the floor—or drop a crate onto the `-16°` angled wedge—and watch the lime-green `Gizmos` wireframes for two seconds. Something immediately feels off: the entire world behaves as if it were coated in industrial grease! Crates glide all the way down gentle slopes like curling stones, slightly off-center stacks drift sideways until they topple, and the **orientation spoke** inside every circle stays frozen horizontally—balls skid flat across the floor without ever picking up spin!
 
-Without friction, our contacts only push and bounce along the surface normal $\mathbf{n}$. Nothing resists sliding along the surface tangent $\mathbf{t}$. And without a tangential force acting at the rim of a wheel or sphere, the ground can never exert a torque around the center of mass to make anything roll.
+Why? Up through Chapter 6, our contact solver only pushes and bounces along the surface normal $\mathbf{n}$. Nothing resists sliding along the surface tangent $\mathbf{t}$. Without tangential friction, ramps cannot hold resting blocks still, and floors cannot tug on the bottom rim of a ball to apply rotational torque.
+
+In Part 7 of Johan Helsing's original 2022 tutorial series, he began sketching an "infinite friction" model—unconditionally zeroing out tangential contact slip—before the draft ended midway. Infinite friction takes five lines of code, yet glues crates motionless even onto an $89^\circ$ cliff face. Following Matthias Müller et al.'s 2020 rigid-body XPBD paper, let's hand-code true **position-level static friction** and **velocity-level dynamic Coulomb friction** step by step.
+
+### Chapter Build Roadmap
+
+We will weave Coulomb friction into our engine in four progressive steps:
+1. **Step 1 — The Coulomb Friction Cone & `Friction` Component**: Build intuition for static breakaway vs. kinetic sliding and hand-code `Friction` + `Friction::combine` in `src/components.rs`.
+2. **Step 2 — Position-Level Static Friction: Iterating from Infinite "Velcro" (v1) to Coulomb's Cone (v2)**: Create `src/friction.rs`, test an unconditional slip-zeroing v1 prototype (watching it glue crates onto an $85^\circ$ cliff), then recover Chapter 1 & 5's discarded normal impulse `dl` (`SolvedContact::normal_lambda`) to build `solve_static_friction`.
+3. **Step 3 — Velocity-Level Dynamic Friction (`solve_dynamic_friction`, v3) & Solver Wiring**: Fix the half-finished v2 behavior where broken-free blocks slide as fast as ice, wire both passes into `src/solver.rs`, and verify the numbers by hand on a $30^\circ$ ramp.
+4. **Step 4 — Building the 3-Ramp Comparison Lab (`examples/part7_friction.rs`)**: Run icy ($\mu = 0.0$), brushed-metal ($\mu = 0.25$), and rubberized ($\mu = 0.80$ two-box angled stack) ramps side by side—and plant our final clue for Chapter 8's soft constraints!
 
 ![Coulomb friction comparison across icy, brushed-metal, and high-grip rubber ramps](images/ch07-coulomb-friction.png)
 
-In Part 7 of Johan Helsing's original 2022 `bevy_xpbd` blog series, he began sketching an "infinite friction" model—unconditionally zeroing out tangential contact displacement—before the post ended midway as an unfinished draft. Infinite friction takes barely five lines of code, yet its physics feel like industrial Velcro: a crate will stick motionless even to an $89^\circ$ cliff face.
-
-Real surfaces obey **Coulomb's Law of Friction**, where the maximum tangential resistance scales directly with the normal force pressing the two bodies together. Following Matthias Müller et al.'s 2020 paper *Detailed Rigid Body Simulation with Extended Position Based Dynamics*, we will implement both **position-level static friction** and **velocity-level dynamic friction** in `bevy_newton`.
-
 ---
 
-## Why Infinite Friction Falls Short: The Coulomb Friction Cone
+## Step 1: From Coulomb's Cone to Hand-Coding `Friction` (`src/components.rs`)
 
-Recall the two empirical laws of dry friction between two contacting surfaces pressed together by a normal force $F_n \ge 0$:
+Put a magnifying glass up to the seam between two wooden planks and dry friction makes immediate physical sense: even sanded lumber is covered in microscopic jagged ridges. At rest, upper ridges settle deep into lower valleys and interlock; push hard enough to lift or snap past those peaks and the upper plank starts "surfing" across the ridge tips, dropping resistance from the static breakaway peak down to a lower kinetic sliding plateau.
 
-1. **Static regime (no relative slip)**: As long as external shear forces trying to slide the contact stay below the static threshold $\mu_s F_n$, microscopic surface asperities interlock and hold the contact point stationary with zero slip:
-   $$|F_t| \le \mu_s F_n$$
-2. **Dynamic / kinetic regime (active sliding)**: Once shear demand exceeds $\mu_s F_n$, the static lock breaks and the surfaces slide past one another, experiencing an opposing kinetic friction force proportional to $F_n$:
-   $$|F_t| = \mu_d F_n$$
+Pressed together by normal force $F_n \ge 0$, two dry surfaces obey Coulomb's two bounds:
+1. **Static regime (zero relative slip)**: Tangential resistance matches external shear up to $|F_t| \le \mu_s F_n$;
+2. **Dynamic / kinetic regime (active sliding)**: Interlocking breaks, producing an opposing force $|F_t| = \mu_d F_n$ opposite to relative sliding velocity (typically $\mu_s \ge \mu_d$).
 
-Most physical materials satisfy $\mu_s \ge \mu_d$: breaking a heavy crate loose from rest takes a harder shove than keeping it sliding across the warehouse floor. Plotting the total contact reaction vector $\mathbf{F} = F_n \mathbf{n} + F_t \mathbf{t}$ geometrically forms a cone of half-angle $\arctan \mu_s$ around the contact normal—known across physics engine literature as the **Coulomb Friction Cone**.
+Plotting total contact reaction $\mathbf{F} = F_n \mathbf{n} + F_t \mathbf{t}$ forms a cone of half-angle $\arctan \mu_s$ around the contact normal—the **Coulomb Friction Cone**. XPBD gives us two natural advantages here: pinning static contacts directly in **position space** eliminates the slow downhill "creep" that plagues pure velocity-damping solvers, and our normal solver's Lagrange multiplier $\lambda_n$ already measures normal contact force for free!
 
 ![Coulomb friction cone and static vs. dynamic clamping geometry](images/svg/coulomb-friction-cone.svg)
 
-Put a magnifying glass up to the seam between two wooden planks and the switch from static to dynamic friction makes immediate physical sense. Even sanded wood is covered in microscopic jagged ridges. At rest, upper ridges settle deep into lower valleys and interlock—resisting sideways shoves through elastic micro-deformation. Push hard enough to snap or ride up over those ridge peaks and the upper plank starts "surfing" across the tips, never giving the peaks time to drop back into valleys; resistance drops from the static breakaway peak $\mu_s F_n$ down to the lower kinetic sliding plateau $\mu_d F_n$.
-
-In force-based or pure velocity-damping engines, static friction is notoriously tricky: pure velocity damping can only generate resistance *after* a body starts moving, leaving tiny downhill velocities so blocks parked on a slope slowly creep downward over several minutes. XPBD gives us two built-in superpowers here:
-- We solve constraints directly in **position space**, pinning a locked contact point back to its exact pre-substep coordinates with **zero numerical creep**.
-- Our normal penetration solver already computes the normal Lagrange multiplier $\lambda_n$ on every substep—handing us an exact ruler for normal contact pressure at zero extra cost.
-
-### From 2D Segments to 3D Cones: Circular Cones vs. 4-Sided Friction Pyramids
-
-In a 2D engine (`bevy_newton` or `Box2D`), a contact surface has only a single tangent line (sliding left versus right along a slope), so the cross-section of the friction cone reduces to a simple 1D interval: $F_t \in [-\mu F_n, +\mu F_n]$.
-
-Step into a 3D engine—picture a crate sliding across a flat warehouse floor—and the tangent plane spans two perpendicular axes $\mathbf{t}_1$ and $\mathbf{t}_2$. The crate can slide in any $360^\circ$ compass direction! True Coulomb friction bounds the combined 2D shear vector inside a circle:
-$$\sqrt{F_{t,1}^2 + F_{t,2}^2} \le \mu F_n$$
-
-Together with the vertical normal axis $F_n$, that circle sweeps out a true **circular cone**. Classic 3D engines such as **Bullet** and early **PhysX** formulated contact solving as a **Linear Complementarity Problem (LCP)**—plainly speaking, an algebraic solver that only accepts *flat linear inequalities* and cannot directly handle a curved square-root circle. Their classic workaround approximated the circular cone as a **4-Sided Friction Pyramid**, clamping $|F_{t,1}| \le \mu F_n$ and $|F_{t,2}| \le \mu F_n$ independently along the two tangent axes.
-
-That square approximation produces a famous gameplay quirk: when a crate or drifting race car slides at a $45^\circ$ diagonal to the tangent axes, the corner of the square reaches $\sqrt{(\mu F_n)^2 + (\mu F_n)^2} = \sqrt{2}\,\mu F_n \approx 1.414\,\mu F_n$—giving **$41\%$ extra diagonal grip** compared to sliding due north or east (**anisotropy**)! Modern iterative engines (**Jolt Physics**, **Rapier**, **Box2D v3**, and 3D XPBD / **Avian3D**) clamp the full tangent vector radially ($\|\mathbf{j}_t\| \le \mu j_n$) at the cost of one fast square root, preserving uniform $360^\circ$ isotropic sliding.
-
----
-
-## Modeling Surface Friction & Material Combination
-
-Let's start with the `Friction` component in `src/components.rs`:
+Open `src/components.rs` and hand-code the `Friction` component (adding `Friction` to `DynamicBody` and `StaticBody`'s `#[require(..., Friction, ...)]` attributes so every body defaults to $\mu_s = 0.5, \mu_d = 0.4$, and adding `pub friction: Friction` to Chapter 6's `BodySnapshot` in `src/debug.rs` so `K`/`L` snapshots preserve friction too):
 
 ```rust
 /// Static (`μ_s`) and dynamic/kinetic (`μ_d`) Coulomb friction coefficients.
@@ -92,254 +76,48 @@ impl Friction {
         }
     }
 }
+
+impl Default for Friction {
+    fn default() -> Self {
+        Self {
+            static_coeff: 0.5,
+            dynamic_coeff: 0.4,
+        }
+    }
+}
 ```
 
-Friction belongs to a *pair* of interacting surfaces rather than a single body in isolation. When body `a` contacts floor `b`, `Friction::combine(a, b)` takes their non-negative arithmetic mean. Through Bevy 0.20 Required Components (`#[require(..., Friction, ...)]`), every `DynamicBody` and `StaticBody` automatically carries `Friction::default()` ($\mu_s = 0.5, \mu_d = 0.4$) unless overridden.
-
-### What Happens When Wet Ice Hits Racing Rubber? Material Combine Rules Across Engines
-
-Pause and test arithmetic averaging against an extreme physical pairing: drop a melting block of wet ice ($\mu_{\text{ice}} = 0.02$) onto high-grip racing tire rubber ($\mu_{\text{rubber}} = 0.98$). Arithmetic averaging yields `(0.02 + 0.98) / 2 = 0.50`—letting wet ice grip a $26^\circ$ rubber slope like dry lumber! Physically, the meltwater film on the ice lubricates the entire boundary; grip is bottlenecked by the *slipperiest* surface in the pair.
-
-Production physics engines solve material mixing in two standard ways:
-
-1. **Box2D's Geometric Mean ($\mu = \sqrt{\mu_a \mu_b}$)**:
-   Erin Catto's **Box2D** combines friction coefficients via square-root multiplication by default. Two identical surfaces preserve their coefficient ($\sqrt{0.6 \times 0.6} = 0.6$), yet the moment *either* surface is frictionless ice ($\mu_a = 0$), $\sqrt{0 \times 0.98} = 0$ automatically makes the contact frictionless without needing special flags!
-2. **Four-Mode Priority Rules in PhysX, Unity, Rapier, Jolt & Avian**:
-   **NVIDIA PhysX**, Unity (`PhysicsMaterialCombine`), **Rapier** (`CoefficientCombineRule`), and **Avian** let each collider choose a combine rule enum (resolving conflicts via priority order `Max > Multiply > Min > Average`):
-   - `Average` ($\frac{\mu_a + \mu_b}{2}$): sensible everyday default for wood, brick, stone, and metal props;
-   - `Min` ($\min(\mu_a, \mu_b)$): essential for ice rinks, oil slicks, and Teflon slides so rubber boots still slip on ice;
-   - `Multiply` ($\mu_a \cdot \mu_b$): useful when damp surfaces scale down partner traction proportionally;
-   - `Max` ($\max(\mu_a, \mu_b)$): handy for gameplay Velcro, sticky slime traps, or climbing gloves that grip anything they touch.
-
-If your own game features icy levels, swapping `0.5 * (a + b)` inside `Friction::combine` for `a.min(b)` or `(a * b).sqrt()` takes two tokens of Rust.
+Friction belongs to a pair of touching surfaces, so `Friction::combine(a, b)` starts with a clean arithmetic average (we will compare ice-vs-rubber combine modes across commercial engines right after our demo runs).
 
 ---
 
-## Stage 1: Position-Level Static Friction (`solve_positions`)
+## Step 2: Hand-Coding Position-Level Static Friction (`solve_static_friction` in `src/friction.rs`)
 
-Our goal during position solving is straightforward: **if two touching material points slipped tangentially during the current substep, check whether pulling them completely back together fits inside the static friction cone—and if it does, undo that tangential slip completely.**
+Static friction runs right inside `solve_positions` immediately after normal non-penetration: **measure how far the two touching material points slipped tangentially during this substep; if pulling them completely back together fits inside the static cone, undo that tangential slip right on the spot.**
 
-### 1. Reconstructing True Material-Point Slip $\Delta \mathbf{p}_t$
+### 1. Geometry Derivation: Rewinding Rotating Material Points to Find $\Delta \mathbf{p}_t$
 
-For non-rotating particles, relative movement over a substep is just $(\mathbf{p}_a - \mathbf{p}_{a,\text{prev}}) - (\mathbf{p}_b - \mathbf{p}_{b,\text{prev}})$. For rotating 2D rigid bodies, **zero center-of-mass motion does not imply zero contact-point slip**! Picture a wheel spinning rapidly in mid-air and dropping straight onto asphalt: its center of mass has zero horizontal displacement, yet its bottom rim scrapes fiercely against the road.
+For non-rotating particles, substep movement is just $(\mathbf{p}_a - \mathbf{p}_{a,\text{prev}}) - (\mathbf{p}_b - \mathbf{p}_{b,\text{prev}})$. For rotating rigid bodies, **zero center-of-mass motion does not mean zero contact slip**! Drop a rapidly spinning wheel straight onto asphalt: its center $\mathbf{p}_a = \mathbf{p}_{a,\text{prev}}$ has zero horizontal motion, yet its bottom rubber rim scrapes fiercely across the road.
 
-To capture both translation and rotation, we track **where the currently touching material points were located at the start of the substep**.
+How do we find where that exact speck of rubber sat at the beginning of the substep? Rewind in two quick steps:
+1. Given current world lever arm $\mathbf{r}_a$ (from Body $A$'s center to the contact point) and current orientation $\mathbf{q}_a$ (`Rot`), un-rotate $\mathbf{r}_a$ back into Body $A$'s local frame via $\mathbf{q}_a^{-1}$:
+   $$\mathbf{r}_{a,\text{local}} = \mathbf{q}_a^{-1} \mathbf{r}_a$$
+2. Because a rigid body never deforms, that speck sat at the exact same local coordinates $\mathbf{r}_{a,\text{local}}$ at the start of the substep! Rotate it by pre-substep orientation $\mathbf{q}_{a,\text{prev}}$ (`PrevRot`) and add pre-substep center $\mathbf{p}_{a,\text{prev}}$ (`PrevPos`):
+   $$\mathbf{c}_{a,\text{prev}} = \mathbf{p}_{a,\text{prev}} + \mathbf{q}_{a,\text{prev}} \mathbf{r}_{a,\text{local}}, \qquad \mathbf{c}_a = \mathbf{p}_a + \mathbf{r}_a$$
 
-Suppose narrowphase collision detection gives world-space contact anchors:
-$$\mathbf{c}_a = \mathbf{p}_a + \mathbf{r}_a, \qquad \mathbf{c}_b = \mathbf{p}_b + \mathbf{r}_b$$
-where $\mathbf{r}_a, \mathbf{r}_b$ are the current world-space lever arms from each body's center of mass to the contact point, and $\mathbf{q}_a, \mathbf{q}_b$ (`Rot { cos, sin }`) are the current orientations.
-
-First, un-rotate $\mathbf{r}_a$ into Body A's local body frame using the inverse rotation $\mathbf{q}_a^{-1}$:
-$$\mathbf{r}_{a,\text{local}} = \mathbf{q}_a^{-1} \mathbf{r}_a$$
-Because a rigid body does not deform, that exact material point sat at the same local coordinates $\mathbf{r}_{a,\text{local}}$ at the beginning of the substep. Transforming it into world space using the pre-substep position $\mathbf{p}_{a,\text{prev}}$ (`PrevPos`) and pre-substep orientation $\mathbf{q}_{a,\text{prev}}$ (`PrevRot`) reveals where Body A's contact point started the substep:
-$$\mathbf{c}_{a,\text{prev}} = \mathbf{p}_{a,\text{prev}} + \mathbf{q}_{a,\text{prev}} \mathbf{r}_{a,\text{local}}$$
-Doing the exact same reconstruction for Body B:
-$$\mathbf{r}_{b,\text{local}} = \mathbf{q}_b^{-1} \mathbf{r}_b, \qquad \mathbf{c}_{b,\text{prev}} = \mathbf{p}_{b,\text{prev}} + \mathbf{q}_{b,\text{prev}} \mathbf{r}_{b,\text{local}}$$
-
-Subtracting the two displacements gives the true relative movement of the contact points across the substep:
-$$\Delta \mathbf{p} = (\mathbf{c}_a - \mathbf{c}_{a,\text{prev}}) - (\mathbf{c}_b - \mathbf{c}_{b,\text{prev}})$$
-
-Stripping out any motion along the contact normal $\mathbf{n}$ isolates the **tangential slip vector** $\Delta \mathbf{p}_t$:
-$$\Delta \mathbf{p}_t = \Delta \mathbf{p} - (\Delta \mathbf{p} \cdot \mathbf{n})\,\mathbf{n}$$
-
-If the slip distance $s = \|\Delta \mathbf{p}_t\| \le 10^{-8}\,\text{m}$, there is nothing to correct. Otherwise we define the unit slip tangent:
-$$\mathbf{t} = \frac{\Delta \mathbf{p}_t}{\|\Delta \mathbf{p}_t\|}$$
+Rewinding Body $B$ the exact same way gives true relative contact displacement and tangential slip $\Delta \mathbf{p}_t$:
+$$\Delta \mathbf{p} = (\mathbf{c}_a - \mathbf{c}_{a,\text{prev}}) - (\mathbf{c}_b - \mathbf{c}_{b,\text{prev}}), \qquad \Delta \mathbf{p}_t = \Delta \mathbf{p} - (\Delta \mathbf{p} \cdot \mathbf{n})\,\mathbf{n}$$
 
 ![Reconstructing material-point pre-substep positions and decomposing tangential slip](images/svg/ch07-material-point-slip.svg)
 
-### 2. Tangential Generalized Inverse Mass & the Static Cone Check
-
-Just like normal collision solving in Chapter 5, pulling an off-center contact point along $\mathbf{t}$ both translates the center of mass and twists the body. Each body's **generalized inverse mass** along $\mathbf{t}$ is:
+Whenever slip length $s = \|\Delta \mathbf{p}_t\| > 10^{-8}\,\text{m}$, define unit slip direction $\mathbf{t} = \Delta \mathbf{p}_t / s$. Pulling off-center anchors along $\mathbf{t}$ twists both bodies, giving generalized tangential inverse masses:
 $$w_{a,t} = m_a^{-1} + I_a^{-1} (\mathbf{r}_a \times \mathbf{t})^2, \qquad w_{b,t} = m_b^{-1} + I_b^{-1} (\mathbf{r}_b \times \mathbf{t})^2$$
-using the 2D scalar cross product $\mathbf{r} \times \mathbf{t} = r_x t_y - r_y t_x$.
 
-To pull the tangential slip $s = \|\Delta \mathbf{p}_t\|$ all the way back to zero (hard constraint with compliance $\alpha = 0$), the required tangential Lagrange multiplier increment is:
-$$\Delta \lambda_t = \frac{\|\Delta \mathbf{p}_t\|}{w_{a,t} + w_{b,t}}$$
+Zeroing out $s$ completely requires tangential multiplier $\Delta \lambda_t = \frac{s}{w_{a,t} + w_{b,t}}$.
 
-Now comes the physical gatekeeper: **can static friction sustain $\Delta \lambda_t$?**
+### 2. First Attempt (v1): Unconditional Slip Pullback ("Infinite Velcro Friction")
 
-In XPBD, any positional Lagrange multiplier $\lambda$ relates to its physical constraint force $F$ via $F = \lambda / \Delta t_{\text{sub}}^2$. During the normal non-penetration step right before friction, the solver already obtained the normal multiplier $\lambda_n \ge 0$ (representing $F_n = \lambda_n / \Delta t_{\text{sub}}^2$). Multiplying Coulomb's static threshold $|F_t| \le \mu_s F_n$ by $\Delta t_{\text{sub}}^2$ on both sides cancels the substep duration out completely:
-$$\Delta \lambda_t \le \mu_s \lambda_n$$
-
-Both $\Delta \lambda_t$ and $\lambda_n$ share identical positional-impulse units ($\text{kg}\cdot\text{m}$), so we compare them directly without touching $\Delta t_{\text{sub}}$:
-
-- **If $\Delta \lambda_t \le \mu_s \lambda_n$ (inside the static cone)**: Static friction holds! Applying positional impulse $\mathbf{P}_t = \Delta \lambda_t \mathbf{t}$ pins the contact points together in both position and angle:
-  $$\mathbf{p}_a \leftarrow \mathbf{p}_a - m_a^{-1} \mathbf{P}_t, \qquad \mathbf{p}_b \leftarrow \mathbf{p}_b + m_b^{-1} \mathbf{P}_t$$
-  $$\theta_a \leftarrow \theta_a - I_a^{-1} (\mathbf{r}_a \times \mathbf{P}_t), \qquad \theta_b \leftarrow \theta_b + I_b^{-1} (\mathbf{r}_b \times \mathbf{P}_t)$$
-- **If $\Delta \lambda_t > \mu_s \lambda_n$ (outside the static cone)**: Static interlocking breaks! We apply **zero positional correction** (`return 0.0`) and let `solve_velocities` apply dynamic friction $\mu_d$ in velocity space.
-
-```admonish warning title="Why Return 0.0 Instead of Clamping in Position Space When Static Friction Breaks?"
-A classic bug when implementing XPBD friction is writing `let clamped = delta_lambda_t.min(mu_s * lambda_n)` inside `solve_positions` *and* also running dynamic friction inside `solve_velocities`.
-
-Trace what happens if you do both: right after `solve_positions`, `update_velocities` sets $\mathbf{v} = (\mathbf{p} - \mathbf{p}_{\text{prev}}) / \Delta t_{\text{sub}}$. A partial position shift of $\mu_s \lambda_n$ automatically subtracts $\mu_s \lambda_n / \Delta t_{\text{sub}}$ of velocity impulse from the sliding body. When `solve_velocities` then subtracts *another* $\mu_d \lambda_n / \Delta t_{\text{sub}}$, the sliding body suffers an effective friction coefficient of $\mu_s + \mu_d$—nearly double what you asked for!
-
-Following Müller et al. (2020), keeping position-level static lock all-or-nothing prevents double-counting: locked contacts stay 100% creep-free in position space, while sliding contacts are decelerated purely by $\mu_d$ in velocity space.
-```
-
----
-
-## Stage 2: Velocity-Level Dynamic Friction (`solve_velocities`)
-
-Whenever static friction breaks—or a fast-moving crate is already skidding across a floor—the substep proceeds past `update_velocities` into `solve_velocities`. Here kinetic friction opposes relative tangential velocity using $\mu_d$.
-
-First, compute each body's world velocity at the contact anchor using $\mathbf{r}^\perp = (-r_y, r_x)$:
-$$\mathbf{v}_{c,a} = \mathbf{v}_a + \omega_a \mathbf{r}_a^\perp, \qquad \mathbf{v}_{c,b} = \mathbf{v}_b + \omega_b \mathbf{r}_b^\perp$$
-
-Extract the relative tangential velocity $\mathbf{v}_t$:
-$$\mathbf{v}_{\text{rel}} = \mathbf{v}_{c,a} - \mathbf{v}_{c,b}, \qquad \mathbf{v}_t = \mathbf{v}_{\text{rel}} - (\mathbf{v}_{\text{rel}} \cdot \mathbf{n})\,\mathbf{n}$$
-
-If $v_t = \|\mathbf{v}_t\| \le 10^{-7}\,\text{m/s}$ (for example, because `solve_static_friction` already locked the contact point motionless!), we return early. Otherwise, let $\mathbf{t}_v = \mathbf{v}_t / v_t$ and evaluate the generalized inverse mass sum $w_{\Sigma} = w_{a,t} + w_{b,t}$ along $\mathbf{t}_v$.
-
-Next, convert our position-level normal multiplier $\lambda_n$ into a velocity-level normal impulse $j_n$:
-- Positional multiplier: $\lambda_n = F_n \Delta t_{\text{sub}}^2$;
-- Velocity impulse ($\text{N}\cdot\text{s}$): $j_n = F_n \Delta t_{\text{sub}}$;
-- Dividing by one factor of $\Delta t_{\text{sub}}$ gives $j_n = \frac{\lambda_n}{\Delta t_{\text{sub}}}$.
-
-Coulomb's kinetic law caps the tangential velocity impulse at:
-$$j_{t,\max} = \mu_d \, j_n = \mu_d \frac{\lambda_n}{\Delta t_{\text{sub}}}$$
-
-Meanwhile, the exact impulse required to bring tangential sliding to a complete halt is:
-$$j_{t,\text{stop}} = \frac{\|\mathbf{v}_t\|}{w_{a,t} + w_{b,t}}$$
-
-Friction dissipates kinetic energy—it can **never overshoot zero and fling a rightward-sliding box backward to the left**! Clamping $j_t$ to the minimum of the two guarantees passivity:
-$$j_t = \min\!\left(\frac{\|\mathbf{v}_t\|}{w_{a,t} + w_{b,t}}, \; \mu_d \frac{\lambda_n}{\Delta t_{\text{sub}}}\right)$$
-
-Finally, apply $-j_t \mathbf{t}_v$ and $+j_t \mathbf{t}_v$ to linear and angular velocities:
-$$\mathbf{v}_a \leftarrow \mathbf{v}_a - m_a^{-1} (j_t \mathbf{t}_v), \qquad \mathbf{v}_b \leftarrow \mathbf{v}_b + m_b^{-1} (j_t \mathbf{t}_v)$$
-$$\omega_a \leftarrow \omega_a - I_a^{-1} (\mathbf{r}_a \times j_t \mathbf{t}_v), \qquad \omega_b \leftarrow \omega_b + I_b^{-1} (\mathbf{r}_b \times j_t \mathbf{t}_v)$$
-
-Look at the angular updates in the last line: when an unspun ball skids across a rough floor, $\mathbf{r}_a \times \mathbf{t}_v \neq 0$, so kinetic friction simultaneously slows the ball's forward skid *and* spins up $\omega_a$ until rim speed matches forward speed ($\mathbf{v}_t = \mathbf{0}$)—transitioning into pure rolling!
-
-Here is how normal contact solving, position-level static friction, and velocity-level dynamic friction fit together inside each XPBD substep:
-
-```mermaid
-flowchart TB
-    subgraph PosStage["① Position-Space Pass (integrate -> solve_positions)"]
-        direction LR
-        A["integrate<br/>PrevPos / PrevRot"] --> B["Normal solve<br/>λ_n & r_a, r_b"]
-        B --> D["Anchor slip<br/>Tangent Δp_t"]
-        D --> E{"Δλ_t <= μ_s λ_n?"}
-        E -- "Yes" --> F["Pull back Pos/Rot<br/>(zero-creep lock)"]
-        E -- "No" --> G["Return 0.0<br/>(no double-count)"]
-    end
-    subgraph VelStage["② Velocity-Space Pass (update_velocities -> solve_velocities)"]
-        direction LR
-        H["update_velocities<br/>Derive Vel/AngVel"] --> I["Tangential<br/>speed v_t"]
-        I --> J["Clamped kinetic j_t<br/>min(|v_t|/w_t, μ_d λ_n/h)"]
-        J --> K["Restitution<br/>bounce"]
-    end
-    PosStage --> VelStage
-```
-
-### How Velocity-Impulse Engines (`Box2D`, `Rapier`, `Jolt`) Fight Slope Creep
-
-A sharp question naturally comes up here: *"If pure velocity damping creeps downhill, how do velocity-impulse engines like `Box2D`, `Rapier`, and `Jolt Physics` keep stacked crates motionless on a $20^\circ$ ramp without solving static friction in position space?"*
-
-They rely on **Persistent Contact Anchors & Warm-Started Accumulated Tangential Impulses**:
-- Solving tangential velocity from zero on every frame would indeed allow tiny residual drift;
-- Instead, `Box2D` and `Rapier` tag each contact point with a geometric **Contact Feature ID** (for instance, *"Bottom-left vertex #2 of Crate A resting against Top edge #1 of Ramp B"*), remember the local anchor coordinates where static contact began, and **warm-start** Frame $k$ by re-applying Frame $k-1$'s cached tangential impulse $\lambda_t$ right at the start of the frame—clamping the **total accumulated impulse** $|\lambda_t + \Delta j_t| \le \mu j_n$ rather than each single-frame increment!
-- Physically, warm-started tangent accumulation acts like a stiff microscopic horizontal spring pinned to the initial touch point, pushing back against gravity before the crate even begins to accelerate; only when total accumulated shear exceeds $\mu j_n$ does the anchor break loose and slide.
-
-Comparing both architectures side by side clarifies the trade-off: `Box2D` and `Rapier` maintain cross-frame Contact Feature ID caches so resting stacks hold steady even at 1 step per frame, whereas XPBD achieves exact zero-creep static locking inside every substep directly from `(Pos, PrevPos)`—zero cross-frame feature-matching caches required.
-
----
-
-## Worked Numerical Example: A $2\,\text{kg}$ Block & Ball on a $30^\circ$ Ramp
-
-Let's plug concrete numbers into one single substep and watch Coulomb's critical angle $\tan \theta$ and rolling torque emerge directly from the arithmetic.
-
-![30° inclined ramp comparison: flat block static cone vs. rolling ball torque](images/svg/ch07-inclined-ramp-block-vs-ball.svg)
-
-### Scene Setup
-
-- Static ramp inclined at $\theta = 30^\circ$ rising to the right ($\sin 30^\circ = 0.5$, $\cos 30^\circ \approx 0.866025$, $\tan 30^\circ \approx 0.577350$):
-  - Outward ramp normal: $\mathbf{n} = (-\sin 30^\circ, \cos 30^\circ) = (-0.5, 0.866025)$;
-  - Downhill unit tangent: $\mathbf{t}_{\text{down}} = (-\cos 30^\circ, -\sin 30^\circ) = (-0.866025, -0.5)$.
-- Gravity $\mathbf{g} = (0, -9.81)\,\text{m/s}^2$.
-- Fixed step $\Delta t = 1/60\,\text{s}$ with $N = 12$ substeps, giving substep duration:
-  $$h = \Delta t_{\text{sub}} = \frac{1}{720}\,\text{s} \approx 1.38889 \times 10^{-3}\,\text{s}, \qquad h^2 \approx 1.92901 \times 10^{-6}\,\text{s}^2$$
-- Immovable ramp (`StaticBody`: $m_{\text{ramp}}^{-1} = 0, I_{\text{ramp}}^{-1} = 0$).
-
-### Case A: $2\,\text{kg}$ Flat Block — Static Lock vs. Kinetic Slide
-
-Place a $m = 2\,\text{kg}$ block ($w = m^{-1} = 0.5\,\text{kg}^{-1}$) at rest ($\mathbf{v} = \mathbf{0}, \omega = 0$) flush against the $30^\circ$ slope (isolating pure translational contact without tipping torque):
-
-1. **Gravity prediction (`integrate`)**:
-   Starting from rest over one substep $h$, gravity displaces the block straight downward by:
-   $$\Delta \mathbf{p}_{\text{grav}} = \mathbf{g} h^2 = (0,\; -9.81 \times 1.92901 \times 10^{-6}) = (0,\; -1.89236 \times 10^{-5})\,\text{m}$$
-
-2. **Normal penetration solve (`solve_positions`)**:
-   Projecting $\Delta \mathbf{p}_{\text{grav}}$ onto $\mathbf{n}$ yields a penetration depth into the ramp of:
-   $$d = -\Delta \mathbf{p}_{\text{grav}} \cdot \mathbf{n} = 9.81 \cos 30^\circ \, h^2 = 9.81 \times 0.866025 \times 1.92901 \times 10^{-6} \approx 1.63883 \times 10^{-5}\,\text{m}$$
-   Because the ramp is static ($w_{\text{ramp}} = 0$), the normal Lagrange multiplier is:
-   $$\lambda_n = \frac{d}{w} = \frac{1.63883 \times 10^{-5}}{0.5} \approx 3.27767 \times 10^{-5}\,\text{kg}\cdot\text{m}$$
-   Pushing the block outward by $d \mathbf{n}$ clears the overlap.
-
-3. **Tangential slip & full-stick demand**:
-   Projecting $\Delta \mathbf{p}_{\text{grav}}$ onto the downhill tangent $\mathbf{t}_{\text{down}}$ gives the tangential slip:
-   $$\|\Delta \mathbf{p}_t\| = \Delta \mathbf{p}_{\text{grav}} \cdot \mathbf{t}_{\text{down}} = 9.81 \sin 30^\circ \, h^2 = 9.81 \times 0.5 \times 1.92901 \times 10^{-6} \approx 9.46181 \times 10^{-6}\,\text{m}$$
-   Pulling that slip completely back to zero requires:
-   $$\Delta \lambda_t = \frac{\|\Delta \mathbf{p}_t\|}{w} = \frac{9.46181 \times 10^{-6}}{0.5} \approx 1.89236 \times 10^{-5}\,\text{kg}\cdot\text{m}$$
-   Take the ratio of tangential demand to normal multiplier:
-   $$\frac{\Delta \lambda_t}{\lambda_n} = \frac{1.89236 \times 10^{-5}}{3.27767 \times 10^{-5}} = 0.577350 = \tan 30^\circ$$
-   The classical inclined-plane critical ratio $\tan \theta$ drops right out of the discrete XPBD multipliers!
-
-4. **Comparing two surface friction values**:
-   - **High-grip rubber ramp ($\mu_s = 0.7 > \tan 30^\circ \approx 0.5774$)**:
-     The static cone budget is $\mu_s \lambda_n = 0.7 \times 3.27767 \times 10^{-5} \approx 2.29437 \times 10^{-5}\,\text{kg}\cdot\text{m}$.
-     Since $\Delta \lambda_t = 1.89236 \times 10^{-5} \le 2.29437 \times 10^{-5}$, `solve_static_friction` shifts the block uphill by $w \Delta \lambda_t = 9.46181 \times 10^{-6}\,\text{m}$, restoring its exact initial coordinates! `update_velocities` then computes $\mathbf{v} = \mathbf{0} / h = \mathbf{0}$. Leave the app running overnight and total downhill drift stays `0.000000 m`.
-   - **Brushed-metal ramp ($\mu_s = 0.3, \mu_d = 0.3 < \tan 30^\circ$)**:
-     Here $\mu_s \lambda_n = 0.3 \times 3.27767 \times 10^{-5} \approx 9.83300 \times 10^{-6}\,\text{kg}\cdot\text{m} < \Delta \lambda_t$.
-     Static friction breaks and returns `0.0`. Next, `update_velocities` derives the unbraked downhill speed:
-     $$v_t = \frac{\|\Delta \mathbf{p}_t\|}{h} = \frac{9.46181 \times 10^{-6}}{1/720} = 6.81250 \times 10^{-3}\,\text{m/s}$$
-     Inside `solve_velocities`, `solve_dynamic_friction` computes:
-     - Normal velocity impulse: $j_n = \frac{\lambda_n}{h} = 3.27767 \times 10^{-5} \times 720 \approx 2.35992 \times 10^{-2}\,\text{N}\cdot\text{s}$;
-     - Kinetic friction limit: $j_{t,\max} = \mu_d j_n = 0.3 \times 2.35992 \times 10^{-2} \approx 7.07976 \times 10^{-3}\,\text{N}\cdot\text{s}$;
-     - Full-stop impulse: $j_{t,\text{stop}} = \frac{v_t}{w} = \frac{6.81250 \times 10^{-3}}{0.5} = 1.36250 \times 10^{-2}\,\text{N}\cdot\text{s}$;
-     - Clamped impulse $j_t = 7.07976 \times 10^{-3}\,\text{N}\cdot\text{s}$, reducing downhill speed to:
-       $$v_{t,\text{after}} = 6.81250 \times 10^{-3} - 0.5 \times 7.07976 \times 10^{-3} = 3.27262 \times 10^{-3}\,\text{m/s}$$
-     Dividing by $h = 1/720\,\text{s}$ reveals the effective downhill acceleration:
-     $$a_{\text{eff}} = \frac{v_{t,\text{after}}}{h} = 3.27262 \times 10^{-3} \times 720 = 2.3563\,\text{m/s}^2$$
-     Compare against Newton's exact analytical formula: $g(\sin 30^\circ - \mu_d \cos 30^\circ) = 9.81 \times (0.5 - 0.3 \times 0.866025) = 2.3563\,\text{m/s}^2$—matching to all four decimal places!
-
-### Case B: Why Does a $2\,\text{kg}$ Ball Roll Purely on That Same $\mu_s = 0.3$ Ramp?
-
-Now swap the $2\,\text{kg}$ block for a solid ball of mass $m = 2\,\text{kg}$ and radius $r = 0.5\,\text{m}$ on the very same $\mu_s = 0.3$ metal ramp:
-- Disk moment of inertia: $I = \frac{1}{2} m r^2 = 0.5 \times 2 \times 0.5^2 = 0.25\,\text{kg}\cdot\text{m}^2$ ($I^{-1} = 4.0\,\text{kg}^{-1}\cdot\text{m}^{-2}$).
-- Contact lever arm from ball center to ramp surface: $\mathbf{r}_1 = -r \mathbf{n}$, so $|\mathbf{r}_1 \times \mathbf{t}_{\text{down}}| = r = 0.5\,\text{m}$.
-- Generalized inverse mass along the tangent $\mathbf{t}_{\text{down}}$ jumps to:
-  $$w_t = m^{-1} + I^{-1} r^2 = 0.5 + 4.0 \times 0.25 = 1.5\,\text{kg}^{-1}$$
-  Because pulling the ball's rim spins the ball in addition to shifting its center, $w_t = 1.5\,\text{kg}^{-1}$ is **three times larger** than $m^{-1} = 0.5\,\text{kg}^{-1}$!
-- Consequently, pinning the contact point for pure rolling requires only one-third as much tangential impulse:
-  $$\Delta \lambda_{t,\text{roll}} = \frac{\|\Delta \mathbf{p}_t\|}{w_t} = \frac{9.46181 \times 10^{-6}}{1.5} \approx 6.30787 \times 10^{-6}\,\text{kg}\cdot\text{m}$$
-- Its ratio against $\lambda_n$ is $\frac{1}{3} \tan 30^\circ \approx 0.19245 < \mu_s = 0.3$!
-- Even though a flat block slides on $\mu_s = 0.3$, the ball's contact point stays well inside the static cone! `solve_static_friction` holds back one-third of the center's downhill fall (producing textbook rolling acceleration $\frac{2}{3} g \sin 30^\circ = 3.2700\,\text{m/s}^2$) while applying an angular twist $\Delta \theta = I^{-1} r \Delta \lambda_{t,\text{roll}} \approx 1.26157 \times 10^{-5}\,\text{rad}$ ($\alpha = 6.5400\,\text{rad/s}^2$, satisfying $\alpha r = 3.2700\,\text{m/s}^2$) so the ball rolls cleanly down the slope!
-
----
-
-## Why Does an Ideal Rigid Sphere Roll Forever on Flat Ground? Rolling Friction & Angular Damping
-
-Before jumping into the Rust code, try a classic brain-teaser that trips up almost everyone building their first physics engine:
-
-> Roll an unspun bowling ball horizontally at $5\,\text{m/s}$ onto an infinitely long, **perfectly horizontal** rubber floor with high friction ($\mu_s = 1.0, \mu_d = 0.8$). Will the ball eventually stop?
-
-In **every ideal rigid-body dry-Coulomb solver**—including `Box2D`, `Rapier`, `PhysX`, and `bevy_newton` out of the box—the answer is **no: it rolls forever!**
-
-Trace the math to see why: during the first fraction of a second, the unspun ball skids across the rubber ($v_t \neq 0$), so dynamic friction decelerates forward speed $v$ while spinning up $\omega$. The instant forward speed drops to match rim speed ($v = \omega r$, at $\frac{5}{7}$ of initial launch velocity), **the bottom contact point's relative slip velocity hits exact zero ($v_t = 0$)**! On a horizontal floor, gravity has zero tangential component to disturb that rolling state, so Coulomb friction drops immediately to $F_t = 0$—and the rigid sphere coasts at constant speed to infinity!
-
-Why do real bowling balls, billiard balls, and car tires roll to a stop? Because real materials **deform slightly** under weight: a heavy ball flattens a tiny contact patch into the floor. As the ball rolls forward, the leading half of the patch actively compresses (pushing upward harder) while the trailing half rebounds (pushing upward weaker). That shifts the ground's net normal force $F_n$ slightly ahead of the ball's center by an offset $e_{\text{roll}}$, creating an opposing **Rolling Resistance Torque** $\tau_{\text{roll}} = -e_{\text{roll}} F_n$.
-
-Game and robotics engines model rolling resistance at two levels of fidelity:
-1. **Global Angular Damping (`AngularDamping` in `Box2D`, `Rapier`, `Avian`)**:
-   Decay angular velocity slightly on every step: $\omega \leftarrow \frac{\omega}{1 + c_{\text{damp}} h}$. Because static friction locks a rolling ball's forward speed to its spin ($v = \omega r$), damping $\omega$ automatically brakes linear rolling speed $v$ along with it! One line of code and zero contact cost, with the minor trade-off that objects spinning in mid-air also gradually lose spin.
-2. **Contact Rolling Friction Torque (`MuJoCo` multi-dimensional cones & `Bullet` `m_rollingFriction`)**:
-   Robotics simulator **MuJoCo** (which models full 5D/6D frictional cones including torsional and rolling resistance) and **Bullet** (`m_rollingFriction`) apply an opposing angular impulse clamped by $\mu_{\text{roll}} \lambda_n / h$ inside `solve_velocities` **only while the body is actively pressed against a surface ($\lambda_n > 0$)**—letting mid-air frisbees spin freely while billiard balls brake naturally on felt or sand.
-
----
-
-## Implementing Friction in `bevy_newton` (`src/friction.rs`)
-
-With every term derived, `src/friction.rs` reads directly off the equations. First, three compact helper functions handle 2D cross products, contact-point velocities, and generalized inverse mass:
+Instead of jumping straight to the final code, let's build intuition by writing the simplest 15-line prototype first—just like Johan Helsing's Part 7 draft. Create `src/friction.rs` (exporting `pub mod friction; pub use friction::*;` in `src/lib.rs`), add our 2D rigid-body helpers, and write **`solve_infinite_friction_v1`**, which unconditionally pulls every tangential slip back to zero:
 
 ```rust
 use bevy::prelude::*;
@@ -364,12 +142,8 @@ pub fn generalized_inverse_mass(inv_mass: f32, inv_inertia: f32, r: Vec2, dir: V
     let rn = cross_2d(r, dir);
     inv_mass + inv_inertia * rn * rn
 }
-```
 
-Next comes `solve_static_friction`. Notice how `rot.inv().rotate_vec(r_a)` and `prev_rot.rotate_vec(local_ra)` reconstruct the pre-substep world coordinates of each contact anchor, and how breaking `max_static_impulse` cleanly returns `0.0`:
-
-```rust
-/// State slice of one body passed into static/dynamic friction helpers.
+/// State slice of one body passed into position-level static friction helpers.
 #[derive(Debug, Clone, Copy)]
 pub struct FrictionBodyPos {
     pub pos: Vec2,
@@ -380,6 +154,84 @@ pub struct FrictionBodyPos {
     pub inv_inertia: f32,
 }
 
+/// First attempt (v1): unconditionally zero out tangential slip (Johan's Part 7 "infinite friction" draft).
+pub fn solve_infinite_friction_v1(
+    body_a: &mut FrictionBodyPos,
+    body_b: &mut FrictionBodyPos,
+    r_a: Vec2,
+    r_b: Vec2,
+    normal: Vec2,
+) {
+    let local_ra = body_a.rot.inv().rotate_vec(r_a);
+    let local_rb = body_b.rot.inv().rotate_vec(r_b);
+    let prev_contact_a = body_a.prev_pos + body_a.prev_rot.rotate_vec(local_ra);
+    let prev_contact_b = body_b.prev_pos + body_b.prev_rot.rotate_vec(local_rb);
+
+    let delta_p = ((body_a.pos + r_a) - prev_contact_a) - ((body_b.pos + r_b) - prev_contact_b);
+    let delta_p_tangent = delta_p - delta_p.dot(normal) * normal;
+    let slip_len = delta_p_tangent.length();
+    if slip_len <= 1e-8 {
+        return;
+    }
+
+    let tangent = delta_p_tangent / slip_len;
+    let w_sum = generalized_inverse_mass(body_a.inv_mass, body_a.inv_inertia, r_a, tangent)
+        + generalized_inverse_mass(body_b.inv_mass, body_b.inv_inertia, r_b, tangent);
+    if w_sum <= 1e-12 {
+        return;
+    }
+
+    // Flaw: applies full pullback regardless of how tiny the normal contact pressure is!
+    let impulse = (slip_len / w_sum) * tangent;
+    body_a.pos -= body_a.inv_mass * impulse;
+    body_b.pos += body_b.inv_mass * impulse;
+    if body_a.inv_inertia > 0.0 {
+        body_a.rot = body_a.rot.mul(Rot::from_angle(-body_a.inv_inertia * cross_2d(r_a, impulse))).normalize();
+    }
+    if body_b.inv_inertia > 0.0 {
+        body_b.rot = body_b.rot.mul(Rot::from_angle(body_b.inv_inertia * cross_2d(r_b, impulse))).normalize();
+    }
+}
+```
+
+Hook `solve_infinite_friction_v1` into `solve_positions` and test it: the good news is that crates finally stop sliding off our $-16^\circ$ wedge and rolling balls spin their green orientation spokes! **The bad news**: tilt that wedge to a nearly vertical **$-85^\circ$ cliff** and right-click drop a crate grazing the wall. As long as the crate touches the cliff with even $0.001\,\text{N}$ of normal contact, `v1` **glues the crate motionless in mid-air against an $85^\circ$ cliff face like industrial Velcro!**
+
+### 3. Cross-Chapter Payoff & Refactor (v2): Recovering Discarded `dl` for Coulomb's Cone
+
+Why did `v1` turn into Velcro? Because real static friction is bounded by normal pressure: $|F_t| \le \mu_s F_n$. Where do we get $F_n$ without running collision detection a second time?
+
+**Look back at `solve_positions` from Chapters 1 and 5**—the answer has been sitting right under our fingers the entire time, thrown away at the end of every loop! Whenever we pushed two overlapping bodies apart along `normal`, we computed:
+
+```rust
+let dl = depth / (w_a + w_b);
+let impulse = dl * normal;
+```
+
+Up through Chapter 6, we applied `dl * normal` and discarded `dl`. Yet in XPBD, that accumulated positional Lagrange multiplier $\lambda_n = \sum \text{dl}$ (units $\text{kg}\cdot\text{m} = \text{N}\cdot\text{s}^2$) relates to physical normal force via $F_n = \lambda_n / \Delta t_{\text{sub}}^2$! Multiply $|F_t| \le \mu_s F_n$ on both sides by $\Delta t_{\text{sub}}^2$ and timestep squared cancels out completely:
+$$\Delta \lambda_t \le \mu_s \lambda_n$$
+
+Zero extra collision math required! First open `src/solver.rs` and upgrade Chapter 6's `SolvedContact` with two `// <-- Ch 07 NEW` fields to retain the normal and tangential multipliers (deriving `Serialize, Deserialize` for debug inspection as well):
+
+```rust
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct SolvedContact {
+    pub entity_a: Entity,
+    pub entity_b: Entity,
+    pub point: Vec2,
+    pub r_a: Vec2,
+    pub r_b: Vec2,
+    pub normal: Vec2,
+    pub penetration: f32,
+    /// Normal positional Lagrange multiplier `λ_n` (in `kg·m`), where `F_n = λ_n / sub_dt²`.
+    pub normal_lambda: f32,   // <-- Ch 07 NEW: save the normal multiplier we used to discard!
+    /// Tangential static-friction Lagrange multiplier `λ_t` applied during `solve_positions`.
+    pub tangent_lambda: f32,  // <-- Ch 07 NEW: track consumed static friction budget
+}
+```
+
+Now refactor `v1` inside `src/friction.rs` into **`solve_static_friction` (v2)**—notice that the only structural change is accepting `max_static_impulse` ($\mu_s \lambda_n$) and gating the pullback behind **one `if` check**:
+
+```rust
 #[inline]
 pub fn solve_static_friction(
     body_a: &mut FrictionBodyPos,
@@ -387,13 +239,13 @@ pub fn solve_static_friction(
     r_a: Vec2,
     r_b: Vec2,
     normal: Vec2,
-    max_static_impulse: f32,
+    max_static_impulse: f32, // <-- Ch 07 v2 NEW: Coulomb static cone budget μ_s * λ_n
 ) -> f32 {
     if max_static_impulse <= 0.0 {
         return 0.0;
     }
 
-    // Reconstruct where the current material contact points were at the start of the substep.
+    // 1. Rewind where the currently touching material points sat at the start of the substep.
     let local_ra = body_a.rot.inv().rotate_vec(r_a);
     let local_rb = body_b.rot.inv().rotate_vec(r_b);
 
@@ -403,6 +255,7 @@ pub fn solve_static_friction(
     let prev_contact_b = body_b.prev_pos + body_b.prev_rot.rotate_vec(local_rb);
     let curr_contact_b = body_b.pos + r_b;
 
+    // 2. Project out normal motion to isolate tangential slip Δp_t.
     let delta_p = (curr_contact_a - prev_contact_a) - (curr_contact_b - prev_contact_b);
     let delta_p_tangent = delta_p - delta_p.dot(normal) * normal;
     let slip_len = delta_p_tangent.length();
@@ -410,6 +263,7 @@ pub fn solve_static_friction(
         return 0.0;
     }
 
+    // 3. Generalized inverse mass along the slip tangent & full-lock multiplier Δλ_t.
     let tangent = delta_p_tangent / slip_len;
     let w_a = generalized_inverse_mass(body_a.inv_mass, body_a.inv_inertia, r_a, tangent);
     let w_b = generalized_inverse_mass(body_b.inv_mass, body_b.inv_inertia, r_b, tangent);
@@ -420,7 +274,7 @@ pub fn solve_static_friction(
 
     let delta_lambda_t = slip_len / w_sum;
 
-    // Coulomb static friction cone check: only lock position when within static threshold!
+    // 4. <-- Ch 07 v2 NEW: Coulomb static cone check—lock position all-or-nothing within budget!
     if delta_lambda_t <= max_static_impulse {
         let impulse = delta_lambda_t * tangent;
         body_a.pos -= body_a.inv_mass * impulse;
@@ -441,7 +295,45 @@ pub fn solve_static_friction(
 }
 ```
 
-Finally, `solve_dynamic_friction` runs during `solve_velocities` for every `SolvedContact` recorded during the position pass (carrying `normal_lambda`):
+### Line-by-Line Walkthrough: Four Subtle Lines Inside `solve_static_friction`
+
+Pause and trace the four trickiest lines in `solve_static_friction` so nothing stays opaque:
+
+1. **`body_a.rot.inv().rotate_vec(r_a)` followed by `body_a.prev_rot.rotate_vec(local_ra)`**:
+   Suppose a ball of radius $0.5\,\text{m}$ finishes the substep at $30^\circ$, touching the floor at world lever arm `r_a = (0, -0.5)`. Using `prev_pos + r_a` directly would pretend the ball did not rotate during the substep! Un-rotating by `rot.inv()` ($-30^\circ$) finds the body-fixed speck `local_ra`, and rotating by `prev_rot` (say $28^\circ$) converts that $2^\circ$ spin delta directly into horizontal rim arc-length $0.5 \times \Delta\theta$!
+2. **Why `delta_p - delta_p.dot(normal) * normal` instead of `normal.perp()`?**
+   Using `.perp()` forces you to track left-handed versus right-handed $90^\circ$ sign conventions; Gram-Schmidt vector subtraction **automatically points `delta_p_tangent` along Body $A$'s exact slip direction relative to Body $B$**, and generalizes verbatim to 3D!
+3. **Why `-=` on `body_a` and `+=` on `body_b`?**
+   Because `delta_p = move_a - move_b`, unit vector `tangent` points in the direction **$A$ slipped away from $B$**. Pulling $A$ back requires `-impulse` (and opposing angular twist `-cross_2d(r_a, impulse)`), while Newton's third law applies `+impulse` to $B$. Calling `.normalize()` inside both angular-update branches prevents floating-point drift off the unit circle over thousands of substeps.
+4. **The critical `else { 0.0 }` — why not clamp to `max_static_impulse` in position space?**
+
+```admonish warning title="Why Return 0.0 Instead of Clamping in Position Space When Static Friction Breaks?"
+A tempting mistake is writing `let clamped = delta_lambda_t.min(max_static_impulse)` in `solve_positions` *and* also running dynamic friction in `solve_velocities`.
+
+Trace what happens if you do both: right after `solve_positions`, `update_velocities` computes $\mathbf{v} = (\mathbf{p} - \mathbf{p}_{\text{prev}}) / h$. A partial position pullback of $\mu_s \lambda_n$ already deducts $\mu_s \lambda_n / h$ of velocity impulse! When `solve_velocities` then subtracts *another* $\mu_d \lambda_n / h$, the sliding crate suffers a double-counted friction coefficient of $\mu_s + \mu_d$!
+
+Keeping position-level static lock all-or-nothing (Müller et al. 2020) keeps responsibilities clean: locked contacts get 100% zero-creep position pinning, while sliding contacts return `0.0` here and get decelerated purely by $\mu_d$ in Step 3.
+```
+
+Run `v2` by itself before moving on and watch what happens on screen: on the $85^\circ$ cliff, the Velcro bug is completely gone—the crate breaks free immediately! Yet on a moderately slick metal ramp ($25^\circ$ incline with $\mu_s = 0.25 < \tan 25^\circ \approx 0.466$), **once the crate breaks out of the static cone (`else { 0.0 }`), it races downhill at the exact same acceleration as a $\mu = 0.0$ frictionless ice block!**
+
+That visual gap tells us exactly what is still missing: once static interlocking breaks, velocity-space kinetic friction has to take over. Let's add `v3` in Step 3!
+
+---
+
+## Step 3: Completing the Puzzle (v3) — Dynamic Friction (`solve_dynamic_friction`) & Wiring `src/solver.rs`
+
+Whenever static friction breaks—or a fast box skids across a floor—the substep runs `update_velocities` and enters `solve_velocities`, where kinetic friction $\mu_d$ opposes tangential sliding speed.
+
+### 1. Derive & Hand-Code `solve_dynamic_friction`
+
+Evaluate relative tangential velocity at the contact anchors:
+$$\mathbf{v}_{\text{rel}} = (\mathbf{v}_a + \omega_a \mathbf{r}_a^\perp) - (\mathbf{v}_b + \omega_b \mathbf{r}_b^\perp), \qquad \mathbf{v}_t = \mathbf{v}_{\text{rel}} - (\mathbf{v}_{\text{rel}} \cdot \mathbf{n})\,\mathbf{n}$$
+
+Watch the unit conversion: our positional multiplier $\lambda_n = F_n h^2$ has units $\text{N}\cdot\text{s}^2$, whereas a velocity impulse $j_n = F_n h$ has units $\text{N}\cdot\text{s}$—so **normal velocity impulse is $j_n = \frac{\lambda_n}{h}$**! Coulomb caps kinetic impulse at $\mu_d \frac{\lambda_n}{h}$, while stopping tangential slip completely takes $\frac{\|\mathbf{v}_t\|}{w_{a,t} + w_{b,t}}$. Taking `.min(...)` ensures friction never overshoots zero and flings a sliding box backward:
+$$j_t = \min\!\left(\frac{\|\mathbf{v}_t\|}{w_{a,t} + w_{b,t}}, \; \mu_d \frac{\lambda_n}{h}\right)$$
+
+Append `FrictionBodyVel` and `solve_dynamic_friction` to `src/friction.rs`:
 
 ```rust
 /// Velocity state slice of one body passed into dynamic friction helpers.
@@ -497,40 +389,173 @@ pub fn solve_dynamic_friction(
 }
 ```
 
-```admonish tip title="Always Renormalize Rot After Incremental Angular Impulses"
-Notice `.normalize()` inside both angular-update branches of `solve_static_friction`! Even though `Rot::from_angle(dtheta)` starts on the unit circle, multiplying `Rot` hundreds of times per second across 12 substeps and multiple contact points accumulates floating-point drift ($\cos^2\theta + \sin^2\theta \neq 1$). Left unchecked, a non-unit `Rot` silently scales lever arms inside `rotate_vec`. Renormalizing with a fast reciprocal square root keeps `Rot` locked onto the unit circle indefinitely.
+Trace the last two `ang_vel` lines on an unspun ball ($\omega_a = 0$) skidding rightward across a floor: `r_a = (0, -r)` and `tangent = (1, 0)` give `cross_2d(r_a, impulse) = r * jt > 0`, so `body_a.ang_vel -= ...` immediately spins the ball clockwise! Forward skid slows while spin accelerates until rim velocity matches center velocity (`vt_speed == 0`)—transitioning cleanly into pure rolling.
+
+### 2. Wire Both Stages Into `src/solver.rs`
+
+Open `src/solver.rs` to hook both functions into our substep pipeline:
+- **Inside `solve_positions`**: Right after solving normal multipliers `point_normal_lambdas` (summing to `total_normal_lambda`), compute the normal-load-weighted contact centroid `weighted_lra` / `weighted_lrb` (so a symmetrically stacked flat crate receives static friction right through its center without asymmetric twist!) and call `solve_static_friction`:
+
+```rust
+            // Apply static friction at the normal-load-weighted centroid of the manifold
+            // so symmetric flat stacks stay centered without spurious twist.
+            if combined_friction.static_coeff > 0.0 && total_normal_lambda > 0.0 {
+                let remaining_cone = (combined_friction.static_coeff * total_normal_lambda
+                    - total_tangent_lambda)
+                    .max(0.0);
+                if remaining_cone > 0.0 {
+                    let mut weighted_lra = Vec2::ZERO;
+                    let mut weighted_lrb = Vec2::ZERO;
+                    for (idx, &(lra, lrb, _)) in local_anchors.iter().enumerate() {
+                        let w = point_normal_lambdas[idx] / total_normal_lambda;
+                        weighted_lra += lra * w;
+                        weighted_lrb += lrb * w;
+                    }
+                    let r_a_now = f_body_a.rot.rotate_vec(weighted_lra);
+                    let r_b_now = f_body_b.rot.rotate_vec(weighted_lrb);
+                    let applied = solve_static_friction(
+                        &mut f_body_a,
+                        &mut f_body_b,
+                        r_a_now,
+                        r_b_now,
+                        normal,
+                        remaining_cone,
+                    );
+                    total_tangent_lambda += applied;
+                }
+            }
+```
+
+- **Inside `solve_velocities`**: Loop over `contacts.0`, pass `contact.normal_lambda` and `combined_friction.dynamic_coeff` into `solve_dynamic_friction` first, and then run normal `Restitution` bounce:
+
+```mermaid
+flowchart TB
+    subgraph PosStage["① Position-Space Pass (integrate -> solve_positions)"]
+        direction LR
+        A["integrate<br/>PrevPos / PrevRot"] --> B["Normal solve<br/>λ_n & r_a, r_b"]
+        B --> D["Anchor slip<br/>Tangent Δp_t"]
+        D --> E{"Δλ_t <= μ_s λ_n?"}
+        E -- "Yes" --> F["Pull back Pos/Rot<br/>(zero-creep lock)"]
+        E -- "No" --> G["Return 0.0<br/>(no double-count)"]
+    end
+    subgraph VelStage["② Velocity-Space Pass (update_velocities -> solve_velocities)"]
+        direction LR
+        H["update_velocities<br/>Derive Vel/AngVel"] --> I["Tangential<br/>speed v_t"]
+        I --> J["Clamped kinetic j_t<br/>min(|v_t|/w_t, μ_d λ_n/h)"]
+        J --> K["Restitution<br/>bounce"]
+    end
+    PosStage --> VelStage
 ```
 
 ---
 
-## Running the Inclined Ramps Demo: `part7_friction`
+### Worked Numerical Trace: $2\,\text{kg}$ Block vs. $2\,\text{kg}$ Ball on a $30^\circ$ Ramp
 
-Launch the Chapter 7 comparison scene:
+Trace one single substep ($h = \frac{1}{720}\,\text{s} \approx 1.38889 \times 10^{-3}\,\text{s}$, $h^2 \approx 1.92901 \times 10^{-6}\,\text{s}^2$) through our new functions by hand:
+
+![30° inclined ramp comparison: flat block static cone vs. rolling ball torque](images/svg/ch07-inclined-ramp-block-vs-ball.svg)
+
+On a static $30^\circ$ ramp ($\sin 30^\circ = 0.5, \cos 30^\circ \approx 0.866025, \tan 30^\circ \approx 0.577350$) with outward normal $\mathbf{n} = (-0.5, 0.866025)$, downhill tangent $\mathbf{t}_{\text{down}} = (-0.866025, -0.5)$, and $\mathbf{g} = (0, -9.81)\,\text{m/s}^2$:
+
+1. **$2\,\text{kg}$ Flat Block ($w = 0.5\,\text{kg}^{-1}$, released from rest)**:
+   - `integrate` drops the block by $\Delta \mathbf{p}_{\text{grav}} = (0, -9.81 h^2) = (0, -1.89236 \times 10^{-5})\,\text{m}$;
+   - Normal overlap $d = 9.81 \cos 30^\circ h^2 \approx 1.63883 \times 10^{-5}\,\text{m}$ gives normal multiplier $\lambda_n = \frac{d}{0.5} \approx 3.27767 \times 10^{-5}\,\text{kg}\cdot\text{m}$;
+   - Downhill slip $s = 9.81 \sin 30^\circ h^2 \approx 9.46181 \times 10^{-6}\,\text{m}$ demands full-stick multiplier $\Delta \lambda_t = \frac{s}{0.5} \approx 1.89236 \times 10^{-5}\,\text{kg}\cdot\text{m}$. Their ratio is $\frac{\Delta \lambda_t}{\lambda_n} = 0.577350 = \tan 30^\circ$!
+   - **Rubber ramp ($\mu_s = 0.7 > \tan 30^\circ$)**: Budget $\mu_s \lambda_n \approx 2.29437 \times 10^{-5} \ge \Delta \lambda_t$; `solve_static_friction` pulls the block completely back to start, yielding `0.000000 m/s`!
+   - **Metal ramp ($\mu_s = \mu_d = 0.3 < \tan 30^\circ$)**: Static cone breaks and returns `0.0`; `update_velocities` derives $v_t = s / h = 6.81250 \times 10^{-3}\,\text{m/s}$; `solve_dynamic_friction` computes $j_n = \lambda_n / h \approx 2.35992 \times 10^{-2}\,\text{N}\cdot\text{s}$ and clamps $j_t = 0.3 j_n \approx 7.07976 \times 10^{-3}\,\text{N}\cdot\text{s}$, reducing speed to $v_{t,\text{after}} = 3.27262 \times 10^{-3}\,\text{m/s}$ $\implies$ $a_{\text{eff}} = v_{t,\text{after}} / h = \mathbf{2.3563\,\text{m/s}^2}$, matching $g(\sin 30^\circ - 0.3\cos 30^\circ) = 2.3563\,\text{m/s}^2$ to four decimal places!
+2. **Swap in a $2\,\text{kg}$, $r = 0.5\,\text{m}$ Solid Ball on that same $\mu_s = 0.3$ Metal Ramp**:
+   - Disk inertia $I = \frac{1}{2} m r^2 = 0.25\,\text{kg}\cdot\text{m}^2$ ($I^{-1} = 4.0$) with $|\mathbf{r}_1 \times \mathbf{t}_{\text{down}}| = 0.5\,\text{m}$ triples tangential generalized inverse mass: $w_t = m^{-1} + I^{-1} r^2 = 0.5 + 4.0 \times 0.25 = \mathbf{1.5\,\text{kg}^{-1}}$!
+   - Pure-rolling static demand drops by a factor of three to $\Delta \lambda_{t,\text{roll}} = \frac{s}{1.5} \approx 6.30787 \times 10^{-6}\,\text{kg}\cdot\text{m}$, whose ratio against $\lambda_n$ is $\frac{1}{3}\tan 30^\circ \approx \mathbf{0.19245} < 0.3$! While the flat block slides, the ball locks its bottom contact point inside the static cone and rolls cleanly downhill at $\frac{2}{3} g \sin 30^\circ = 3.2700\,\text{m/s}^2$!
+
+---
+
+## Step 4: Building the 3-Ramp Friction Lab (`examples/part7_friction.rs`)
+
+Create `examples/part7_friction.rs` to spawn three parallel $-25^\circ$ ramps ($\tan 25^\circ \approx 0.466$) with $\mu = 0.0$, $0.25$, and $0.80$:
+
+```rust
+    let slope_deg = -25.0f32;
+    let rot = Rot::from_degrees(slope_deg);
+    let normal = rot.rotate_vec(Vec2::Y);
+    let tangent = rot.rotate_vec(Vec2::X);
+    let ramp_size = Vec2::new(11.0, 0.5);
+    let block_size = Vec2::new(0.95, 0.55);
+
+    // Three parallel test lanes: (center_y, friction_mu, ramp_color, body_color)
+    for (center_y, mu, ramp_color, body_color) in lanes {
+        let ramp_center = Vec2::new(-0.5, center_y);
+        // 1. Spawn inclined static ramp
+        commands.spawn((
+            Mesh2d(ramp_mesh.clone()),
+            MeshMaterial2d(materials.add(ramp_color)),
+            Transform { translation: ramp_center.extend(0.0), rotation: Quat::from(rot), ..default() },
+            StaticBoxBuilder::new(ramp_size).pos(ramp_center).rot(rot).restitution(0.0).friction_coeff(mu).build(),
+        ));
+
+        // 2. Place dynamic block flush on the ramp surface along `normal`
+        let block_pos = ramp_center - tangent * 3.2 + normal * (ramp_size.y * 0.5 + block_size.y * 0.5);
+        commands.spawn((
+            Mesh2d(block_mesh.clone()),
+            MeshMaterial2d(materials.add(body_color)),
+            Transform { translation: block_pos.extend(0.0), rotation: Quat::from(rot), ..default() },
+            DynamicBoxBuilder::new(block_size).pos(block_pos).rot(rot).restitution(0.0).friction_coeff(mu).build(),
+        ));
+        // (Stack a second angled block when mu >= 0.7; otherwise spawn a sphere ahead of the block)
+    }
+```
+
+Run the lab:
 
 ```bash
 cargo run --example part7_friction
 ```
 
-In `examples/part7_friction.rs`, three parallel $25^\circ$ inclined ramps ($\tan 25^\circ \approx 0.466$) run side by side:
-1. **Top icy ramp ($\mu = 0.0$)**: Both the crate and the ball zip downhill at $g \sin 25^\circ$; the ball skids without picking up any angular velocity.
-2. **Middle brushed-metal ramp ($\mu = 0.25$)**: The flat crate breaks static lock and slides down at reduced acceleration $g(\sin 25^\circ - \mu \cos 25^\circ)$, while friction torque at the ball's bottom rim spins it into smooth downhill rolling.
-3. **Bottom rubberized ramp ($\mu = 0.80 > \tan 25^\circ$)**: With the slope well inside the static cone, Coulomb static friction locks an entire **two-box angled stack** motionless on the incline with zero creep!
+All three regimes appear side by side on screen:
+- **Top icy ramp ($\mu = 0.0$)**: Crate and ball zip down at $g \sin 25^\circ$; add `NewtonDebugPlugin` to `.add_plugins((DefaultPlugins, NewtonPlugin, NewtonDebugPlugin))` and watch the ball's green spoke stay dead horizontal!
+- **Middle metal ramp ($\mu = 0.25 < \tan 25^\circ$)**: The crate slides down under kinetic braking while rim torque spins the ball into brisk rolling.
+- **Bottom rubber ramp ($\mu = 0.80 > \tan 25^\circ$)**: Static friction holds a **two-story angled crate stack** completely motionless with zero creep!
 
-To inspect rotation spokes, contact normals, and single-step updates live, add `NewtonDebugPlugin` from Chapter 6 to `.add_plugins(...)` in `examples/part7_friction.rs`:
+### Clue for Chapter 8: Why Is Everything Infinitely Rigid—and Where Is the "X" in XPBD?
 
-```rust
-.add_plugins((DefaultPlugins, NewtonPlugin, NewtonDebugPlugin))
+Step back and look at what we have built across Chapters 1 through 7: broadphase AABBs, rotated polygon SAT manifolds, an interactive time-travel debugger, and full static + dynamic Coulomb friction. Yet notice a surprising secret: **we have been calling our engine XPBD for seven chapters, when in fact every single solver equation we have written so far is classic PBD (Position-Based Dynamics)—the "X" (eXtended) hasn't even entered the code yet!**
+
+Every collision and contact in our world is still **infinitely stiff** ($\alpha = 0$). What if you want a wooden suspension bridge that sags realistically under a falling boulder, or a vehicle suspension spring calibrated to $k = 500\,\text{N/m}$? If you try the old PBD hack—"just multiply the positional correction by `0.1`"—switching a player's monitor or substep count from `12` to `24` magically makes your spring **twice as stiff**!
+
+In Chapter 8, adding **one single physical compliance term $\tilde{\alpha} = \alpha / h^2$** to our Chapter 1/5 Lagrange multiplier formula will unify rigid links and calibrated Hookean springs into frame-rate-invariant **XPBD**!
+
+```admonish note title="Mapping to Companion Repo Files"
+- Friction component & combiner: `src/components.rs` (`Friction`)
+- Static & dynamic Coulomb solvers: `src/friction.rs` (`solve_static_friction`, `solve_dynamic_friction`) & `src/solver.rs`
+- Three-ramp comparison demo: `examples/part7_friction.rs` (`cargo run --example part7_friction`)
 ```
 
-With the debugger attached, press `Space` to pause, tap `S` to step frame by frame, or click-and-drag with your left/right mouse buttons to fling extra balls and crates onto the slopes.
+---
+
+## How Production Engines Do It: 3D Cones, Combine Rules, Warm-Started Anchors & Rolling Resistance
+
+With our 2D Coulomb solver working, let's see how **`Box2D`**, **`Rapier`**, **`Jolt Physics`**, **`PhysX`**, and **`MuJoCo`** handle four real-world friction subtleties.
+
+### 1. 3D Circular Cones vs. 4-Sided Friction Pyramids (`Bullet` & Early `PhysX`)
+In 2D, tangent motion lies on a single line ($[-\mu F_n, +\mu F_n]$). On a 3D warehouse floor, a crate can slide in $360^\circ$ of horizontal directions, turning Coulomb's limit into a true circular cone $\sqrt{F_{t,1}^2 + F_{t,2}^2} \le \mu F_n$. Classic 3D engines (**Bullet** and early **PhysX**) fed contacts into **Linear Complementarity Problem (LCP)** solvers—algebraic solvers restricted to flat linear inequalities that cannot express curved square-root circles. They approximated the cone with a **4-Sided Friction Pyramid** ($|F_{t,1}| \le \mu F_n$ and $|F_{t,2}| \le \mu F_n$ independently). Along a $45^\circ$ diagonal, the square's corner reaches $\sqrt{2}\,\mu F_n \approx 1.414\,\mu F_n$—giving drifting cars **$41\%$ extra diagonal grip** (**anisotropy**)! Modern iterative solvers (**Jolt**, **Rapier**, **Avian3D**) use radial vector clamping ($\|\mathbf{j}_t\| \le \mu j_n$) just like our `solve_dynamic_friction`, keeping 3D sliding isotropic.
+
+### 2. Wet Ice on Racing Rubber: Material Combine Rules
+Drop wet ice ($\mu = 0.02$) onto sticky tire rubber ($\mu = 0.98$): arithmetic averaging `(0.02 + 0.98) / 2 = 0.50` makes wet ice stick to a $26^\circ$ slope! Because meltwater lubricates the whole boundary, commercial engines use two smarter strategies:
+- **Box2D's geometric mean ($\mu = \sqrt{\mu_a \mu_b}$)**: preserves identical pairs ($\sqrt{0.6 \times 0.6} = 0.6$) while any zero-friction ice surface ($\mu_a = 0$) automatically drives $\sqrt{0 \times 0.98} = 0$!
+- **Four-mode priority enums in PhysX, Unity, Rapier, Jolt & Avian**: colliders select `Average`, `Min` (essential for ice/oil), `Multiply`, or `Max` (sticky slime/Velcro), resolving mixed pairs via `Max > Multiply > Min > Average`.
+
+### 3. How Velocity-Impulse Solvers (`Box2D`, `Rapier`, `Jolt`) Fight Slope Creep
+How do velocity-only impulse solvers keep crates parked on hills without position-space static friction? Erin Catto's **Persistent Contact Anchors + Warm-Started Tangential Impulses**: tagging contacts with geometric **Contact Feature IDs**, remembering initial touch anchors across frames, and warm-starting Frame $k$ with Frame $k-1$'s cached tangent impulse $\lambda_t$ while clamping the *running total* $|\lambda_t + \Delta j_t| \le \mu j_n$—acting like a stiff micro-spring tethered to the initial anchor. That trades cross-frame Feature-ID cache complexity for 1-step resting stability, whereas XPBD locks slopes statelessly from `(Pos, PrevPos)`.
+
+### 4. Why an Ideal Rigid Sphere Rolls Forever on Flat Ground: Rolling Resistance
+Roll a bowling ball across an **infinite horizontal rubber floor** ($\mu_s = 1.0$): once forward speed slows to match spin ($v = \omega r$ at $\frac{5}{7} v_0$), **bottom contact slip velocity hits exact zero ($v_t = 0$)**! With zero tangential gravity on level ground, Coulomb friction drops to $F_t = 0$ and every pure rigid-body engine (`Box2D`, `Rapier`, `PhysX`, `bevy_newton`) rolls the ball forever! Real balls stop because slight contact-patch compression shifts normal pressure $F_n$ ahead of center by $e_{\text{roll}}$, creating opposing **rolling resistance torque** $\tau_{\text{roll}} = -e_{\text{roll}} F_n$. Engines model this either cheaply via global **`AngularDamping`** ($\omega \leftarrow \frac{\omega}{1 + c h}$, braking forward roll via static coupling) or accurately via normal-load-gated contact rolling torque in **`MuJoCo`** and **`Bullet` (`m_rollingFriction`)** (applied only when $\lambda_n > 0$ so mid-air frisbees keep spinning).
 
 ---
 
 ## Hands-On Experiments
 
-1. **Pinpoint the Critical Angle of Repose**:
-   In `examples/part7_friction.rs`, attach `NewtonDebugPlugin` and set `mu` on one lane to `0.57735` ($\approx \tan 30^\circ$). Test `slope_deg = -29.8` versus `slope_deg = -30.2` while single-stepping with `Space` + `S`: verify that the angled stack locks motionless at $29.8^\circ$ and breaks into a clean slide at $30.2^\circ$.
-2. **Galileo's Ramp Race — Sliding Block vs. Rolling Sphere**:
-   Place two $25^\circ$ ramps side by side: make the first frictionless ($\mu = 0$) carrying a crate, and give the second $\mu = 0.5$ carrying a solid ball. Release both simultaneously. Which reaches the bottom first, and how does $a_{\text{ball}} = \frac{2}{3} g \sin 25^\circ$ versus $a_{\text{block}} = g \sin 25^\circ$ explain the winner?
+1. **Measure the Critical Angle of Repose**:
+   Attach `NewtonDebugPlugin` in `examples/part7_friction.rs` and set `mu = 0.57735` ($\approx \tan 30^\circ$) on one lane. Compare `slope_deg = -29.8` vs. `-30.2` while single-stepping with `Space` + `S` to watch the exact static-to-kinetic breakaway!
+2. **Galileo's Ramp Race — Frictionless Block vs. Rolling Sphere**:
+   Race a crate on a frictionless $25^\circ$ ramp ($\mu = 0$) against a solid ball on a grippy $25^\circ$ ramp ($\mu = 0.5$). Verify why the sliding block wins using $g \sin 25^\circ$ versus $\frac{2}{3} g \sin 25^\circ$.
 3. **Lateral Nudge Tower Test**:
-   Stack 8 boxes vertically on a flat floor (with `NewtonDebugPlugin` attached) and flick a small ball sideways against box #4 using left-click drag. Compare `Friction::ZERO` against `Friction::new(0.7, 0.5)`: notice how Coulomb shear coupling lets upper boxes ride horizontally with the boxes beneath them and settle back to rest instead of slipping out like oiled Jenga tiles.
+   Stack 8 boxes on a flat floor (with `NewtonDebugPlugin` attached) and flick a small ball sideways into box #4 using **left-click drag**. Contrast `Friction::ZERO` against `Friction::new(0.7, 0.5)` to see Coulomb shear carry upper boxes together instead of slipping apart.

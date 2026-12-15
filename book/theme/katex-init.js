@@ -1,8 +1,37 @@
 (function () {
   "use strict";
 
+  function syncTocMathFromHeadings() {
+    var main = document.querySelector("#content main") || document.querySelector("main");
+    if (!main) return;
+    var headingMap = Object.create(null);
+    var headings = main.querySelectorAll("h1[id], h2[id], h3[id], h4[id], h5[id], h6[id]");
+    for (var h = 0; h < headings.length; h++) {
+      var id = headings[h].getAttribute("id");
+      var hdrLink = headings[h].querySelector("a.header");
+      if (id && hdrLink && hdrLink.querySelector(".katex-inline-wrap")) {
+        headingMap[id] = hdrLink.innerHTML;
+      }
+    }
+    var tocLinks = main.querySelectorAll('ul a[href^="#"]');
+    for (var t = 0; t < tocLinks.length; t++) {
+      var a = tocLinks[t];
+      var rawHash = (a.getAttribute("href") || "").slice(1);
+      if (!rawHash) continue;
+      var decoded = rawHash;
+      try {
+        decoded = decodeURIComponent(rawHash);
+      } catch (_e) {}
+      var richHtml = headingMap[decoded] || headingMap[rawHash];
+      if (richHtml && !a.querySelector(".katex-inline-wrap")) {
+        a.innerHTML = richHtml;
+      }
+    }
+  }
+
   function renderProtectedMath() {
     if (typeof window.katex === "undefined") return;
+    syncTocMathFromHeadings();
 
     var inlineNodes = document.querySelectorAll(".katex-inline-wrap[data-tex]");
     for (var i = 0; i < inlineNodes.length; i++) {
