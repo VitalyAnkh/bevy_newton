@@ -6,23 +6,40 @@ At the end of Chapter 02, our hand-typed engine could bounce dynamic circles (`C
 
 ![Tower stacking contrast: single large-step compression collapse vs rock-solid substepped tower](images/ch03-tower-stacking.png)
 
-### Chapter Build Roadmap
+### Chapter Build Roadmap & Project Layout
 
-To turn that wobbly column into a rock-solid tower, we will upgrade our Chapter 02 engine step by step in four stages:
+To turn that wobbly column into a rock-solid tower—without letting Chapter 02's single-file `src/lib.rs` bloat into an unreadable monolith—we will split `my_xpbd` into four focused modules and upgrade the engine in four stages:
 
 1. **Step 1: Reproduce & Diagnose the 60 Hz Collapse** — Trace why a single Gauss-Seidel pass at $\Delta t = \frac{1}{60}\,\text{s}$ attenuates floor support upward by half at every layer and amplifies residual sag into spurious downward velocity via `(pos - prev_pos) / dt`.
-2. **Step 2: Hand-Code [Bevy `0.20`](https://bevyengine.org/)'s Nested `PhysicsSubstepSchedule`** — Add `SubstepCount(12)` and `SubstepDt`, write an exclusive driver system `run_substep_schedule(world: &mut World)` line by line, and subdivide every $\frac{1}{60}\,\text{s}$ tick into twelve $\frac{1}{720}\,\text{s}$ physics substeps.
-3. **Step 3: Hand-Code Velocity-Padded Broadphase (`Aabb` + `CollisionPairs`) & Safe `get_many_mut`** — Fix the 3 FPS performance cliff on 300-ball scenes by collecting candidate pairs once per frame with a `2.0 * dt * speed` safety margin and solving pairs inside the 720 Hz loop with zero `unsafe` code.
-4. **Step 4: Hand-Verify a 3-Ball Stack & Compare Production Engines** — Walk through exact millimeter numbers across $N = 1$, $10$, and $12$ substeps, test live substep controls in `part3_stacking`, and see how [`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), [`Jolt`](https://github.com/jrouwe/JoltPhysics), [`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX), and [`MuJoCo`](https://mujoco.org/) solve stacking and extreme mass ratios.
+2. **Step 2: Modularize `my_xpbd` & Hand-Code [Bevy `0.20`](https://bevyengine.org/)'s Nested `PhysicsSubstepSchedule`** — Split out `src/components.rs`, `src/solver.rs`, and `src/integrator.rs`, add `SubstepCount(12)` and `SubstepDt`, write `run_substep_schedule(world: &mut World)` line by line, and subdivide every $\frac{1}{60}\,\text{s}$ tick into twelve $\frac{1}{720}\,\text{s}$ physics substeps.
+3. **Step 3: Hand-Code Velocity-Padded Broadphase (`Aabb` + `CollisionPairs`), Safe `get_many_mut` & `part3_stacking`** — Create `src/collision.rs` to gather candidate pairs once per frame with a `2.0 * dt * speed` safety margin, solve pairs inside the 720 Hz loop with zero `unsafe` code, and wire up `src/lib.rs` and `examples/part3_stacking.rs`.
+4. **Step 4: Hand-Verify a 3-Ball Stack & Compare Production Engines** — Walk through exact millimeter numbers across $N = 1$, $10$, and $12$ substeps, and see how [`Box2D`](https://box2d.org/), [`Rapier`](https://rapier.rs/), [`Jolt`](https://github.com/jrouwe/JoltPhysics), [`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX), and [`MuJoCo`](https://mujoco.org/) solve stacking and extreme mass ratios.
+
+When we finish this chapter, your `my_xpbd/` workspace will move from a single file to a clean multi-module layout:
+
+```text
+my_xpbd/
+├── Cargo.toml                  # (Unchanged from Ch 02: depends only on bevy = "0.20")
+├── src/
+│   ├── lib.rs                  # [Rewritten] Module exports, timestep constants & dual-schedule NewtonPlugin
+│   ├── components.rs           # [New] Migrated Ch 02 components + SubstepCount, SubstepDt & Aabb
+│   ├── integrator.rs           # [New] SubstepDt-driven integrate, update_velocities & sync_transforms
+│   ├── collision.rs            # [New] Velocity-padded update_aabbs / collect_collision_pairs & narrowphase
+│   └── solver.rs               # [New] Outer/inner SystemSets, run_substep_schedule & zero-unsafe solvers
+└── examples/
+    ├── ball.rs .. marble_pour.rs
+    └── part3_stacking.rs       # [New] Four 10-ball guided columns + live [Up]/[Down] SubstepCount HUD
+```
 
 ---
 
 ## Step 1: Stack 10 Balls — Why Does a Single 60 Hz Step Collapse?
 
-Drop a quick 10-line loop into Chapter 02's `Startup` scene to stack ten $r = 0.5\,\text{m}$ spheres vertically above a static floor at $y = 0$ (centers at $y = 0.5, 1.5, \dots, 9.5$) and hit `cargo run`:
+Picture dropping a quick 10-line loop into Chapter 02's single-step `Startup` scene to stack ten $r = 0.5\,\text{m}$ spheres vertically above a static floor at $y = 0$ (centers at $y = 0.5, 1.5, \dots, 9.5$; we will build the full interactive `examples/part3_stacking.rs` demo at the end of Step 3):
 
+<!-- @step ignore -->
 ```rust
-// Stack 10 touching spheres in Chapter 02's single-step 60 Hz engine (spacing = 2r = 1.0 m)
+// Illustrative stress test: stack 10 touching spheres in Chapter 02's single-step 60 Hz engine
 for row in 0..10 {
     let y = 0.5 + row as f32 * 1.0;
     commands.spawn((
@@ -85,20 +102,170 @@ Simulate a 10-ball vertical column ($m = 1\,\text{kg}, r = 0.5\,\text{m}, e = 0$
 
 ---
 
-## Step 2: Hand-Code Bevy `0.20`'s Nested `PhysicsSubstepSchedule`
+## Step 2: Modularize `my_xpbd` & Hand-Code Bevy `0.20`'s Nested `PhysicsSubstepSchedule`
 
-Open your editor—let's upgrade our Chapter 02 schedule to run $N = 12$ substeps per 60 Hz `FixedUpdate` tick!
+Open your editor—let's split Chapter 02's 350-line `src/lib.rs` into four clean submodules (`components`, `solver`, `integrator`, and `collision`) while upgrading our schedule to run $N = 12$ substeps per 60 Hz `FixedUpdate` tick!
 
-### 1. Add `SubstepCount` and `SubstepDt` Resources
+### 1. Create `src/components.rs` with `SubstepCount` and `SubstepDt`
 
-First, add two small resources to our components file: `SubstepCount` (so scenes or hotkeys can tune $N$ at runtime) and `SubstepDt` (storing the active substep duration $h = \Delta t / N$ for inner systems):
+Create `my_xpbd/src/components.rs`. Move Chapter 02's components and bundles into it (adding `PartialEq` / `#[inline]` helpers and switching `ParticleBundle::new_with_pos_and_vel` to step `PrevPos` back by one substep `DEFAULT_SUB_DT`), then append two resources: `SubstepCount` (so scenes or hotkeys can tune $N$ at runtime) and `SubstepDt` (storing the active substep duration $h = \Delta t / N$ for inner systems):
 
+**📄 File: `my_xpbd/src/components.rs` (new file: migrate Chapter 02 components and add `DEFAULT_SUB_DT`, `SubstepCount`, and `SubstepDt`)**
+<!-- @step file="src/components.rs" action="write" -->
 ```rust
-pub const DELTA_TIME: f32 = 1.0 / 60.0;
-pub const DEFAULT_SUBSTEPS: u32 = 12;
+use bevy::prelude::*;
+
+use crate::{DEFAULT_SUBSTEPS, DELTA_TIME};
+
+/// Default duration of a single physics substep: `(1 / 60) / 12 = 1 / 720 s`.
+pub const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct Pos(pub Vec2);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct PrevPos(pub Vec2);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct Vel(pub Vec2);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct PreSolveVel(pub Vec2);
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Mass(pub f32);
+
+impl Mass {
+    pub const STATIC: Self = Self(0.0);
+
+    #[inline]
+    pub fn inv(self) -> f32 {
+        if self.0 > 0.0 && self.0.is_finite() {
+            1.0 / self.0
+        } else {
+            0.0
+        }
+    }
+}
+
+impl Default for Mass {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Restitution(pub f32);
+
+impl Restitution {
+    pub const ZERO: Self = Self(0.0);
+    pub const PERFECT: Self = Self(1.0);
+
+    #[inline]
+    pub fn combine(a: Self, b: Self) -> f32 {
+        0.5 * (a.0 + b.0)
+    }
+}
+
+impl Default for Restitution {
+    fn default() -> Self {
+        Self(0.3)
+    }
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct CircleCollider {
+    pub radius: f32,
+}
+
+impl CircleCollider {
+    #[inline]
+    pub const fn new(radius: f32) -> Self {
+        Self { radius }
+    }
+}
+
+impl Default for CircleCollider {
+    fn default() -> Self {
+        Self { radius: 0.5 }
+    }
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct BoxCollider {
+    pub size: Vec2,
+}
+
+impl BoxCollider {
+    #[inline]
+    pub const fn new(width: f32, height: f32) -> Self {
+        Self {
+            size: Vec2::new(width, height),
+        }
+    }
+
+    #[inline]
+    pub const fn from_size(size: Vec2) -> Self {
+        Self { size }
+    }
+
+    #[inline]
+    pub fn half_extents(self) -> Vec2 {
+        self.size * 0.5
+    }
+}
+
+impl Default for BoxCollider {
+    fn default() -> Self {
+        Self { size: Vec2::ONE }
+    }
+}
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StaticBody;
+
+#[derive(Bundle, Debug, Default, Clone)]
+pub struct ParticleBundle {
+    pub pos: Pos,
+    pub prev_pos: PrevPos,
+    pub vel: Vel,
+    pub pre_solve_vel: PreSolveVel,
+    pub mass: Mass,
+    pub collider: CircleCollider,
+    pub restitution: Restitution,
+}
+
+impl ParticleBundle {
+    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+        Self {
+            pos: Pos(pos),
+            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+            vel: Vel(vel),
+            pre_solve_vel: PreSolveVel(vel),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Bundle, Debug, Default, Clone)]
+pub struct StaticBoxBundle {
+    pub marker: StaticBody,
+    pub pos: Pos,
+    pub collider: BoxCollider,
+    pub restitution: Restitution,
+}
+
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct Gravity(pub Vec2);
+
+impl Default for Gravity {
+    fn default() -> Self {
+        Self(Vec2::new(0.0, -9.81))
+    }
+}
 
 /// Number of XPBD substeps executed per fixed timestep tick (defaults to 12).
-#[derive(Resource, Debug, Clone, Copy)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstepCount(pub u32);
 
 impl Default for SubstepCount {
@@ -120,24 +287,37 @@ impl SubstepCount {
 }
 
 /// Current substep duration `h = dt / N` updated automatically before each substep loop.
-#[derive(Resource, Debug, Clone, Copy)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SubstepDt(pub f32);
 
 impl Default for SubstepDt {
     fn default() -> Self {
-        Self(DELTA_TIME / (DEFAULT_SUBSTEPS as f32))
+        Self(DEFAULT_SUB_DT)
     }
 }
 ```
 
 Notice `self.0.max(1)` inside `SubstepCount::count`: even if gameplay code accidentally sets `SubstepCount(0)`, `sub_dt` will never divide by zero and poison your world with `NaN`.
 
-### 2. Create `PhysicsSubstepSchedule` & Exclusive Driver `run_substep_schedule`
+### 2. Create `src/solver.rs`: `PhysicsSubstepSchedule` & Exclusive Driver `run_substep_schedule`
 
-Back in Bevy 0.6/0.7, [Johan Helsing](https://johanhelsing.studio/posts/physics-03-substepping) had to bolt together `ShouldRun::YesAndCheckAgain` state machines to repeat a stage. In modern **Bevy `0.20`**, we declare an independent custom schedule label with `#[derive(ScheduleLabel)]` and drive it inside a plain `for _ in 0..n` loop from an **exclusive system**:
+Back in Bevy 0.6/0.7, [Johan Helsing](https://johanhelsing.studio/posts/physics-03-substepping) had to bolt together `ShouldRun::YesAndCheckAgain` state machines to repeat a stage. In modern **Bevy `0.20`**, we declare an independent custom schedule label with `#[derive(ScheduleLabel)]` and drive it inside a plain `for _ in 0..n` loop from an **exclusive system**.
 
+Create `my_xpbd/src/solver.rs` with our module imports (including `crate::collision`, which we will create in Step 3), schedule sets, `Contacts` resource, and `run_substep_schedule`:
+
+**📄 File: `my_xpbd/src/solver.rs` (new file: define outer/inner schedule sets, `Contacts`, and `run_substep_schedule`)**
+<!-- @step file="src/solver.rs" action="write" -->
 ```rust
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
+
+use crate::{
+    DELTA_TIME,
+    collision::{CollisionPairs, collide_circle_aabb, collide_circle_circle},
+    components::{
+        BoxCollider, CircleCollider, Gravity, Mass, Pos, PreSolveVel, Restitution, StaticBody,
+        SubstepCount, SubstepDt, Vel,
+    },
+};
 
 /// Outer `FixedUpdate` stages (each runs once per 60 Hz tick).
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
@@ -159,6 +339,10 @@ pub enum SubstepSet {
 /// Dedicated Bevy sub-schedule label for the inner XPBD loop.
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PhysicsSubstepSchedule;
+
+/// Active contact normals `(entity_a, entity_b, normal_a_to_b)` solved in the current substep.
+#[derive(Resource, Debug, Default, Clone)]
+pub struct Contacts(pub Vec<(Entity, Entity, Vec2)>);
 
 /// Exclusive system that refreshes `SubstepDt` and runs `PhysicsSubstepSchedule` N times.
 pub fn run_substep_schedule(world: &mut World) {
@@ -189,7 +373,7 @@ pub fn run_substep_schedule(world: &mut World) {
 }
 ```
 
-Let's unpack the three non-obvious Bevy `0.20` mechanics in those 30 lines:
+Let's unpack the three non-obvious Bevy `0.20` mechanics in those lines:
 
 1. **Why does `run_substep_schedule` take `world: &mut World` instead of `Res<...>` and `Query<...>`?**
    Ordinary Bevy systems declare narrow borrows (`Query<&mut Pos>`), letting Bevy's executor run disjoint systems in parallel. Calling `world.run_schedule(PhysicsSubstepSchedule)` from *inside* a system, however, needs permission to mutate *any* component or resource touched by the inner schedule! Taking `world: &mut World` tells Bevy this function is an **Exclusive System**: Bevy waits for prior systems to finish, hands exclusive world ownership to `run_substep_schedule`, and inside each `world.run_schedule(...)` call the inner schedule still runs with Bevy's full scheduler.
@@ -198,11 +382,18 @@ Let's unpack the three non-obvious Bevy `0.20` mechanics in those 30 lines:
 3. **Does Bevy ever run `PhysicsSubstepSchedule` behind our back?**
    **No.** Bevy's main loop only auto-triggers its own built-in schedules (`Startup`, `Update`, `FixedUpdate`, `PostUpdate`). A custom `ScheduleLabel` added via `app.add_schedule(...)` sits completely idle until our `for _ in 0..n` loop calls `world.run_schedule(PhysicsSubstepSchedule)`.
 
-### 3. Switch Inner Systems from `DELTA_TIME` to `Res<SubstepDt>`
+### 3. Create `src/integrator.rs` & Switch Inner Systems to `Res<SubstepDt>`
 
-Update `integrate`, `update_vel`, and `solve_vel` from Chapter 02 (renaming the latter two to `update_velocities` and `solve_velocities`) so every time step inside the inner schedule reads `sub_dt: Res<SubstepDt>`:
+Create `my_xpbd/src/integrator.rs` for `integrate`, `update_velocities` (renamed from Chapter 02's `update_vel`), and `sync_transforms`, switching every inner timestep read from `DELTA_TIME` to `sub_dt: Res<SubstepDt>`:
 
+**📄 File: `my_xpbd/src/integrator.rs` (new file: `SubstepDt`-driven `integrate`, `update_velocities`, and `sync_transforms`)**
+<!-- @step file="src/integrator.rs" action="write" -->
 ```rust
+use bevy::prelude::*;
+
+use crate::components::{Gravity, Mass, Pos, PreSolveVel, PrevPos, StaticBody, SubstepDt, Vel};
+
+#[allow(clippy::type_complexity)]
 pub fn integrate(
     sub_dt: Res<SubstepDt>, // <-- NEW: replace hardcoded DELTA_TIME with dynamic SubstepDt
     gravity: Res<Gravity>,
@@ -212,6 +403,9 @@ pub fn integrate(
     >,
 ) {
     let h = sub_dt.0; // <-- NEW: advance by dt / N per substep
+    if h <= 0.0 {
+        return;
+    }
     for (mut pos, mut prev_pos, mut vel, mut pre_vel, mass) in &mut bodies {
         if mass.inv() == 0.0 {
             continue;
@@ -224,19 +418,46 @@ pub fn integrate(
 }
 
 /// Renamed from Chapter 02's `update_vel` and switched to `Res<SubstepDt>`.
+#[allow(clippy::type_complexity)]
 pub fn update_velocities(
-    sub_dt: Res<SubstepDt>, // <-- NEW: divide positional shift by single substep h
-    mut bodies: Query<(&Pos, &PrevPos, &mut Vel, &Mass), Without<StaticBody>>,
+    sub_dt: Res<SubstepDt>,
+    mut bodies: Query<(&Pos, &PrevPos, &mut Vel, Option<&PreSolveVel>, &Mass), Without<StaticBody>>,
 ) {
-    let inv_h = 1.0 / sub_dt.0;
-    for (pos, prev_pos, mut vel, mass) in &mut bodies {
+    let h = sub_dt.0;
+    if h <= 0.0 {
+        return;
+    }
+    let inv_h = 1.0 / h;
+    for (pos, prev_pos, mut vel, pre_vel, mass) in &mut bodies {
         if mass.inv() == 0.0 {
             continue;
         }
-        vel.0 = (pos.0 - prev_pos.0) * inv_h;
+        // Keep exact `pv.0` when `solve_positions` left `pos` untouched, preventing 720 Hz float round-off drift
+        if let Some(pv) = pre_vel
+            && pos.0 == prev_pos.0 + pv.0 * h
+        {
+            vel.0 = pv.0;
+        } else {
+            vel.0 = (pos.0 - prev_pos.0) * inv_h;
+        }
     }
 }
 
+pub fn sync_transforms(mut query: Query<(&mut Transform, &Pos)>) {
+    for (mut transform, pos) in &mut query {
+        transform.translation.x = pos.0.x;
+        transform.translation.y = pos.0.y;
+    }
+}
+```
+
+Notice the Rust 2024 `if let ... && ...` guard inside `update_velocities`: when a free-flying body experiences zero positional shift during `solve_positions` (`pos.0 == prev_pos.0 + pv.0 * h`), keeping `pv.0` directly avoids accumulating 720 divisions per second of `f32` round-off drift.
+
+Now append `solve_velocities` (renamed from Chapter 02's `solve_vel`) to the bottom of `src/solver.rs`, scaling the resting micro-bounce cutoff by `sub_dt.0`:
+
+**📄 File: `my_xpbd/src/solver.rs` (append substep-scaled `solve_velocities` at the end of the file)**
+<!-- @step file="src/solver.rs" action="append" -->
+```rust
 /// Renamed from Chapter 02's `solve_vel`: scales resting bounce cutoff by `sub_dt.0`.
 #[allow(clippy::type_complexity)]
 pub fn solve_velocities(
@@ -304,10 +525,12 @@ pub fn solve_velocities(
 Notice `bounce_threshold` inside `solve_velocities` (`2.0 * gravity.0.length() * sub_dt.0`): at $h = \frac{1}{720}\,\text{s}$ it shrinks $12\times$ down to $0.027\,\text{m/s}$.
 
 ````admonish warning title="Build-Along Pitfall: Step PrevPos Back by DEFAULT_SUB_DT, Never DELTA_TIME!"
-Check any helper where you initialize `PrevPos` from an initial velocity `vel` (such as `ParticleBundle::new_with_pos_and_vel`). Before substepping we wrote `pos - vel * DELTA_TIME`; now it **must** use one substep's duration `DEFAULT_SUB_DT`:
+Double-check the line we updated inside `ParticleBundle::new_with_pos_and_vel` in `src/components.rs`. Before substepping we wrote `pos - vel * DELTA_TIME`; now it **must** use one substep's duration `DEFAULT_SUB_DT`:
 
+<!-- @step ignore -->
 ```rust
-const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
+// Already included in src/components.rs above — always step back by DEFAULT_SUB_DT!
+pub const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
 
 pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
     Self {
@@ -349,13 +572,12 @@ $$
 
 Here $\|\mathbf{v}\| \cdot \Delta t$ is the distance traveled across the full 60 Hz frame, and the factor `2.0` leaves headroom for mid-frame acceleration from gravity or neighboring hits. Resting balls in a tower have $\|\mathbf{v}\| \approx 0$, adding zero extra pairs!
 
-Type `Aabb`, `CollisionPairs`, `update_aabbs`, and `collect_collision_pairs` into your collision module:
+First, open `src/components.rs` to insert `Aabb` and attach `pub aabb: Aabb` onto `ParticleBundle` and `StaticBoxBundle`:
 
+**📄 File: `my_xpbd/src/components.rs` (insert broadphase `Aabb` right below `impl Default for BoxCollider`)**
+<!-- @step file="src/components.rs" action="insert_after_item" item="impl Default for BoxCollider" -->
 ```rust
-/// Velocity safety margin multiplier (`k = 2`) so fast pairs cannot miss across substeps.
-const AABB_VEL_MARGIN_FACTOR: f32 = 2.0;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub struct Aabb {
     pub min: Vec2,
     pub max: Vec2,
@@ -371,10 +593,12 @@ impl Aabb {
             && self.min.y <= other.max.y
     }
 }
+```
 
-// Add `pub aabb: Aabb` onto Chapter 01/02's ParticleBundle and StaticBoxBundle
-// so every spawned ball and static shelf matches `update_aabbs`'s `&mut Aabb` query!
-#[derive(Bundle, Default)]
+**📄 File: `my_xpbd/src/components.rs` (replace `ParticleBundle` to include `pub aabb: Aabb`)**
+<!-- @step file="src/components.rs" action="replace_item" item="struct ParticleBundle" -->
+```rust
+#[derive(Bundle, Debug, Default, Clone)]
 pub struct ParticleBundle {
     pub pos: Pos,
     pub prev_pos: PrevPos,
@@ -385,8 +609,12 @@ pub struct ParticleBundle {
     pub restitution: Restitution,
     pub aabb: Aabb, // <-- NEW: broadphase bounding-box component
 }
+```
 
-#[derive(Bundle, Default)]
+**📄 File: `my_xpbd/src/components.rs` (replace `StaticBoxBundle` to include `pub aabb: Aabb`)**
+<!-- @step file="src/components.rs" action="replace_item" item="struct StaticBoxBundle" -->
+```rust
+#[derive(Bundle, Debug, Default, Clone)]
 pub struct StaticBoxBundle {
     pub marker: StaticBody,
     pub pos: Pos,
@@ -394,11 +622,28 @@ pub struct StaticBoxBundle {
     pub restitution: Restitution,
     pub aabb: Aabb, // <-- NEW: broadphase bounding-box component
 }
+```
+
+Next, create `my_xpbd/src/collision.rs` with `CollisionPairs`, `update_aabbs`, and `collect_collision_pairs`:
+
+**📄 File: `my_xpbd/src/collision.rs` (new file: `CollisionPairs`, velocity-padded `update_aabbs`, and `collect_collision_pairs`)**
+<!-- @step file="src/collision.rs" action="write" -->
+```rust
+use bevy::prelude::*;
+
+use crate::{
+    DELTA_TIME,
+    components::{Aabb, BoxCollider, CircleCollider, Mass, Pos, StaticBody, Vel},
+};
+
+/// Velocity safety margin multiplier (`k = 2`) so fast pairs cannot miss across substeps.
+const AABB_VEL_MARGIN_FACTOR: f32 = 2.0;
 
 /// Candidate colliding entity pairs gathered once per `FixedUpdate` tick.
 #[derive(Resource, Debug, Default, Clone)]
 pub struct CollisionPairs(pub Vec<(Entity, Entity)>);
 
+#[allow(clippy::type_complexity)]
 pub fn update_aabbs(
     time: Option<Res<Time<Fixed>>>,
     mut query: Query<(
@@ -412,7 +657,11 @@ pub fn update_aabbs(
     let dt = time
         .map(|t| {
             let d = t.delta_secs();
-            if d > 0.0 { d } else { t.timestep().as_secs_f32() }
+            if d > 0.0 {
+                d
+            } else {
+                t.timestep().as_secs_f32()
+            }
         })
         .filter(|&d| d > 0.0)
         .unwrap_or(DELTA_TIME);
@@ -434,6 +683,7 @@ pub fn update_aabbs(
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub fn collect_collision_pairs(
     query: Query<(
         Entity,
@@ -480,6 +730,10 @@ Check two clean details in `collect_collision_pairs`:
 
 Extract Chapter 01/02's inline circle-vs-circle overlap check into a standalone `collide_circle_circle` helper, and replace Chapter 02's three separate systems (`clear_contacts`, `solve_pos_balls`, `solve_pos_static_boxes`) with one unified `solve_positions` loop over `pairs: Res<CollisionPairs>`. Given two `Entity` IDs, calling `bodies.get_mut(entity_a)` and `bodies.get_mut(entity_b)` back-to-back won't compile in Rust because the borrow checker cannot prove `entity_a != entity_b` at compile time. Where Bevy 0.6 tutorials reached for `unsafe { query.get_unchecked(...) }`, **Bevy `0.20`** gives us `bodies.get_many_mut([entity_a, entity_b])`—verifying distinctness safely and returning `[mut a, mut b]` with **zero `unsafe` blocks**:
 
+First, insert both narrowphase geometry helpers—`collide_circle_circle` and Chapter 02's `collide_circle_aabb`—into `src/collision.rs` right below `CollisionPairs`, then insert `solve_positions` into `src/solver.rs` right below `run_substep_schedule`:
+
+**📄 File: `my_xpbd/src/collision.rs` (insert `collide_circle_circle` and `collide_circle_aabb` right below `CollisionPairs`)**
+<!-- @step file="src/collision.rs" action="insert_after_item" item="struct CollisionPairs" -->
 ```rust
 /// Extracted from Chapter 01/02's `solve_pos_balls`: returns `(normal_a_to_b, depth)`.
 pub fn collide_circle_circle(
@@ -502,6 +756,42 @@ pub fn collide_circle_circle(
     }
 }
 
+/// Migrated from Chapter 02: circle-vs-AABB narrowphase returning `(normal_circle_to_box, depth)`.
+pub fn collide_circle_aabb(
+    circle_pos: Vec2,
+    circle_radius: f32,
+    box_pos: Vec2,
+    box_size: Vec2,
+) -> Option<(Vec2, f32)> {
+    let half = box_size * 0.5;
+    let local_c = circle_pos - box_pos;
+    let clamped = local_c.clamp(-half, half);
+    let delta = local_c - clamped;
+    let dist_sq = delta.length_squared();
+
+    if dist_sq > 1e-12 {
+        if dist_sq >= circle_radius * circle_radius {
+            return None;
+        }
+        let dist = dist_sq.sqrt();
+        Some((-delta / dist, circle_radius - dist))
+    } else {
+        let dx = half.x - local_c.x.abs();
+        let dy = half.y - local_c.y.abs();
+        if dx < dy {
+            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+            Some((Vec2::new(-out_x, 0.0), circle_radius + dx))
+        } else {
+            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+            Some((Vec2::new(0.0, -out_y), circle_radius + dy))
+        }
+    }
+}
+```
+
+**📄 File: `my_xpbd/src/solver.rs` (insert zero-`unsafe` `solve_positions` right below `run_substep_schedule`)**
+<!-- @step file="src/solver.rs" action="insert_after_item" item="fn run_substep_schedule" -->
+```rust
 #[allow(clippy::type_complexity)]
 pub fn solve_positions(
     pairs: Res<CollisionPairs>, // <-- NEW: iterate broadphase neighbor pairs instead of iter_combinations_mut
@@ -522,8 +812,16 @@ pub fn solve_positions(
             continue;
         };
 
-        let w_a = if a.2.is_some() { 0.0 } else { a.1.map_or(0.0, |m| m.inv()) };
-        let w_b = if b.2.is_some() { 0.0 } else { b.1.map_or(0.0, |m| m.inv()) };
+        let w_a = if a.2.is_some() {
+            0.0
+        } else {
+            a.1.map_or(0.0, |m| m.inv())
+        };
+        let w_b = if b.2.is_some() {
+            0.0
+        } else {
+            b.1.map_or(0.0, |m| m.inv())
+        };
         let w_sum = w_a + w_b;
         if w_sum <= 0.0 {
             continue;
@@ -539,8 +837,7 @@ pub fn solve_positions(
             }
             (None, Some(ba), Some(cb), _) => {
                 // Passing (Circle B, Box A) returns a B -> A normal; negate `-n` to restore A -> B!
-                collide_circle_aabb(b.0.0, cb.radius, a.0.0, ba.size)
-                    .map(|(n, depth)| (-n, depth))
+                collide_circle_aabb(b.0.0, cb.radius, a.0.0, ba.size).map(|(n, depth)| (-n, depth))
             }
             _ => None, // Box-vs-Box arrives in Chapter 04 with 4-axis SAT!
         };
@@ -577,7 +874,27 @@ flowchart TD
     Outer --> SubLoop
 ```
 
+**📄 File: `my_xpbd/src/lib.rs` (replace crate root: export the four modules and wire both schedules inside `NewtonPlugin`)**
+<!-- @step file="src/lib.rs" action="write" check="compile" -->
 ```rust
+use bevy::{ecs::schedule::ScheduleBuildSettings, prelude::*};
+
+pub mod collision;
+pub mod components;
+pub mod integrator;
+pub mod solver;
+
+pub use collision::*;
+pub use components::*;
+pub use integrator::*;
+pub use solver::*;
+
+pub const DELTA_TIME: f32 = 1.0 / 60.0;
+pub const DEFAULT_SUBSTEPS: u32 = 12;
+
+#[derive(Debug, Default)]
+pub struct NewtonPlugin;
+
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -589,6 +906,7 @@ impl Plugin for NewtonPlugin {
 
         // 1. Register the dedicated inner substep schedule (driven N times by run_substep_schedule)
         let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
+        substep_schedule.set_build_settings(ScheduleBuildSettings::default());
         substep_schedule.configure_sets(
             (
                 SubstepSet::Integrate,
@@ -620,24 +938,162 @@ impl Plugin for NewtonPlugin {
                 .chain()
                 .in_set(PhysicsSet::Broadphase),
         );
-        app.add_systems(FixedUpdate, run_substep_schedule.in_set(PhysicsSet::Substeps));
-        app.add_systems(FixedUpdate, sync_transforms.in_set(PhysicsSet::SyncTransforms));
+        app.add_systems(
+            FixedUpdate,
+            run_substep_schedule.in_set(PhysicsSet::Substeps),
+        );
+        app.add_systems(
+            FixedUpdate,
+            sync_transforms.in_set(PhysicsSet::SyncTransforms),
+        );
     }
 }
 ```
 
-Re-run 300 stacked balls now: buttery-smooth frame rate, zero accordion bounce, rock-solid columns!
+Save and run `cargo check --examples`—all four modules compile cleanly, and your Chapter 01–02 examples (`ball.rs`, `balls.rs`, `marble_pour.rs`) keep working automatically via `pub use ...::*;` on top of our new 720 Hz substepped core!
 
-```admonish note title="Mapping to Companion Repo Files (bevy_newton)"
-In the complete [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) repository, the progressive substep architecture we just typed maps directly to:
-- **`src/components.rs`**: `SubstepCount`, `SubstepDt`, and `Aabb` (plus `Reflect` and `Serialize/Deserialize` for Chapter 06 snapshots);
-- **`src/collision.rs`**: `update_aabbs` and `collect_collision_pairs`;
-- **`src/solver.rs` & `src/lib.rs`**: `PhysicsSet`, `SubstepSet`, `PhysicsSubstepSchedule`, `run_substep_schedule`, and `NewtonPlugin` (where later chapters also hook in `physics_should_run` and `solve_distance_joints`).
+### 4. Build the Interactive Tower Demo (`examples/part3_stacking.rs`)
 
-Launch the interactive companion demo (three 10-crate towers on the left + three 10-ball columns in guide rails on the right, with live **`[Up]`** / **`[Down]`** substep controls):
-`cargo run --example part3_stacking`
+Now create `my_xpbd/examples/part3_stacking.rs` to test live substep counts: four vertical guide-rail chutes holding 10 zero-restitution stacked balls apiece (40 stacked balls total), paired with a top-left HUD that adjusts `SubstepCount` on **`[Up]`** / **`[Down]`**:
 
-This chapter corresponds to Part 3 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 3: Stacking and substepping](https://johanhelsing.studio/posts/physics-03-substepping).
+**📄 File: `my_xpbd/examples/part3_stacking.rs` (new file: four 10-ball guided columns with live `[Up]` / `[Down]` `SubstepCount` HUD)**
+<!-- @step file="examples/part3_stacking.rs" action="write" check="compile" -->
+```rust
+use bevy::prelude::*;
+use my_xpbd::*;
+
+#[derive(Component)]
+struct SubstepBanner;
+
+fn main() {
+    App::new()
+        .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.14)))
+        .add_plugins((DefaultPlugins, NewtonPlugin))
+        .insert_resource(SubstepCount(12))
+        .add_systems(Startup, setup)
+        .add_systems(Update, control_substeps)
+        .run();
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    commands.spawn((
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection {
+            scale: 0.02,
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
+
+    // Rigid floor slab
+    let floor_size = Vec2::new(16.0, 1.0);
+    let floor_pos = Vec2::new(0.0, -5.0);
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(floor_size.x, floor_size.y))),
+        MeshMaterial2d(materials.add(Color::srgb(0.24, 0.29, 0.38))),
+        Transform::from_translation(floor_pos.extend(0.0)),
+        StaticBoxBundle {
+            pos: Pos(floor_pos),
+            collider: BoxCollider::from_size(floor_size),
+            restitution: Restitution::ZERO,
+            ..default()
+        },
+    ));
+
+    // 4 vertical guide chutes, each stacking 10 zero-restitution spheres
+    let radius = 0.28;
+    let ball_mesh = meshes.add(Circle::new(radius));
+    let rail_mat = materials.add(Color::srgb(0.20, 0.25, 0.33));
+    let rail_mesh = meshes.add(Rectangle::new(0.14, 6.2));
+
+    for col in 0..4 {
+        let cx = -3.0 + (col as f32) * 2.0;
+        for side in [-1.0f32, 1.0] {
+            let rail_pos = Vec2::new(cx + side * (radius + 0.08), -1.4);
+            commands.spawn((
+                Mesh2d(rail_mesh.clone()),
+                MeshMaterial2d(rail_mat.clone()),
+                Transform::from_translation(rail_pos.extend(0.0)),
+                StaticBoxBundle {
+                    pos: Pos(rail_pos),
+                    collider: BoxCollider::new(0.14, 6.2),
+                    restitution: Restitution::ZERO,
+                    ..default()
+                },
+            ));
+        }
+
+        for row in 0..10 {
+            let y = -4.5 + radius + (row as f32) * (2.0 * radius);
+            let t = row as f32 / 9.0;
+            let color = Color::srgb(0.98, 0.45 + 0.45 * t, 0.25);
+            let pos = Vec2::new(cx, y);
+            commands.spawn((
+                Mesh2d(ball_mesh.clone()),
+                MeshMaterial2d(materials.add(color)),
+                Transform::from_translation(pos.extend(0.0)),
+                ParticleBundle {
+                    collider: CircleCollider::new(radius),
+                    restitution: Restitution::ZERO,
+                    ..ParticleBundle::new_with_pos_and_vel(pos, Vec2::ZERO)
+                },
+            ));
+        }
+    }
+
+    // Top-left live substep HUD
+    commands.spawn((
+        SubstepBanner,
+        Text::new("Substeps: 12  (Press [Up] / [Down] to change SubstepCount)"),
+        TextFont {
+            font_size: FontSize::Px(16.0),
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            left: px(12),
+            ..default()
+        },
+    ));
+}
+
+fn control_substeps(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut substeps: ResMut<SubstepCount>,
+    mut label: Query<&mut Text, With<SubstepBanner>>,
+) {
+    let mut changed = false;
+    if keys.just_pressed(KeyCode::ArrowUp) {
+        substeps.0 = (substeps.0 + 1).min(32);
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::ArrowDown) {
+        substeps.0 = substeps.0.saturating_sub(1).max(1);
+        changed = true;
+    }
+    if changed
+        && let Ok(mut text) = label.single_mut()
+    {
+        **text = format!(
+            "Substeps: {}  (sub_dt = {:.5} s) — Press [Up] / [Down] to compare!",
+            substeps.count(),
+            substeps.sub_dt(DELTA_TIME)
+        );
+    }
+}
+```
+
+Run `cargo run --example part3_stacking` (or crank `col` and `row` up to 300 stacked balls): buttery-smooth frame rate, zero accordion bounce, rock-solid columns!
+
+```admonish note title="Complete Chapter Code & Verification"
+Typing through Steps 1–3 produces the exact standalone Chapter 03 reference crate in the repository:
+- **Standalone Chapter 03 Crate**: [**`chapters/ch03_stacking_substepping`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch03_stacking_substepping) (run `cargo run --example part3_stacking` directly inside that folder)
+- **Direct Source Links**: [`src/solver.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch03_stacking_substepping/src/solver.rs) · [`src/collision.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch03_stacking_substepping/src/collision.rs) · [`examples/part3_stacking.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch03_stacking_substepping/examples/part3_stacking.rs)
+- **Full 8-Chapter Integrated Crate**: Top-level [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) builds further on this foundation across Chapters 04–08 with rotating dynamic boxes, snapshot debugging, Coulomb friction, and compliant joints (where the top-level `examples/part3_stacking.rs` also displays crate towers alongside the ball chutes). This chapter corresponds to Part 3 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 3: Stacking and substepping](https://johanhelsing.studio/posts/physics-03-substepping).
 ```
 
 ---
@@ -717,9 +1173,9 @@ Check the inverse-mass split: $w_{\text{crate}} = 1.0,\; w_{\text{tank}} = 0.001
 ## Hands-On Experiments
 
 1. **Drop live from 12 substeps down to 1 (`part3_stacking`)**:
-   Run `cargo run --example part3_stacking` and press **`[Down]`** until the top-left HUD reads `Substeps: 1`. Watch the 10-ball columns visibly compress into the floor and the crate towers buckle; press **`[Up]`** back to `12` and watch the solver pump the columns back to full height.
-2. **Stress-test a 25-story tower & top-heavy mass ratio**:
-   In `examples/part3_stacking.rs`, change `for row in 0..10` to `0..25` (camera `scale: 0.035`), find the minimum stable `SubstepCount`, then add `.mass(30.0)` on the top crate (`row == 24`) to feel mass-ratio stress first-hand.
+   Run `cargo run --example part3_stacking` and press **`[Down]`** until the top-left HUD reads `Substeps: 1`. Watch the four 10-ball columns visibly compress into the floor and shudder; press **`[Up]`** back to `12` and watch the solver pump every column back to full height.
+2. **Stress-test a 25-story ball column & top-heavy mass ratio**:
+   In `examples/part3_stacking.rs`, extend the rail height to `15.0`, set camera `scale: 0.035`, and change `for row in 0..10` to `0..25` to find the minimum stable `SubstepCount`; then set `mass: Mass(30.0)` on the top ball (`row == 24`) to feel mass-ratio stress first-hand.
 3. **Trigger the missing-margin broadphase bug**:
    Temporarily set `AABB_VEL_MARGIN_FACTOR` to `0.0` in `src/collision.rs` and fire a ball from $y = 8.0\,\text{m}$ at `Vec2::new(0.0, -25.0)` into the stack to witness mid-frame substep tunneling and next-frame popping—then restore `2.0`.
 

@@ -41,6 +41,9 @@ jobs:
       - name: Check library, examples, and tests
         run: cargo test --all-targets
 
+      - name: Replay and runtime-verify all 9 progressive chapters (zh + en)
+        run: python3 book/scripts/verify_chapters.py --target-dir "${{ github.workspace }}/target"
+
   book:
     name: Bilingual mdBook Build Check
     runs-on: ubuntu-latest

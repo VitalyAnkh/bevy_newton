@@ -17,6 +17,17 @@ This book follows one unbroken thread: **starting from an empty `cargo new` dire
 3. **Step 3 (Three Generations of Contact Solvers)**: Work through the exact numbers of a 60 Hz penalty-spring `64×` energy blowup, then compare Erin Catto's Sequential Impulses (`Box2D`/`Rapier`/`Jolt`) against XPBD and modern `TGS` substepping (`PhysX 5` / `Box2D v3`).
 4. **Step 4 (Bevy 0.20 ECS Architecture & the 8-Chapter Blueprint)**: Preview how our 45-line seed grows across Chapters 01–08, review key Bevy `0.6 -> 0.20` modernizations, and verify the companion `bevy_newton` repository.
 
+After typing Step 1 of this chapter, your `my_xpbd/` workspace layout looks like this:
+
+```text
+my_xpbd/
+├── Cargo.toml        # <-- NEW: crate manifest & Bevy 0.20 dependency
+├── src/
+│   └── lib.rs        # <-- NEW: 45-line minimal physics core (Pos, PrevPos, Mass, Gravity, NewtonPlugin)
+└── examples/
+    └── ball.rs       # <-- NEW: our first parabolic falling-ball window demo
+```
+
 ---
 
 ## Step 1: Hand-Coding Our First Parabolic Ball from `cargo new`
@@ -28,8 +39,10 @@ cargo new --lib my_xpbd
 cd my_xpbd
 ```
 
-Open `Cargo.toml`, target Rust `2024` Edition, add [`bevy = "0.20"`](https://crates.io/crates/bevy), and include a three-line dev profile override so Bevy's renderer runs at full speed even while your own physics code compiles incrementally in debug mode:
+Open `Cargo.toml`, target Rust `2024` Edition, add [`bevy = "0.20"`](https://crates.io/crates/bevy), include a dev profile override so Bevy's renderer runs at full speed while local code builds fast, and append an empty `[workspace]` table so `my_xpbd` compiles cleanly as a standalone crate anywhere on disk:
 
+**📄 File: `my_xpbd/Cargo.toml` (replace the generated `Cargo.toml` with the following)**
+<!-- @step file="Cargo.toml" action="write" -->
 ```toml
 [package]
 name = "my_xpbd"
@@ -42,12 +55,16 @@ bevy = "0.20"
 # Optimize third-party dependencies (like Bevy) while keeping local builds fast
 [profile.dev.package."*"]
 opt-level = 3
+
+[workspace]
 ```
 
 ### 1. Typing the 45-Line Minimal Physics Core (`src/lib.rs`)
 
 Delete the starter test in `src/lib.rs` and type in this complete minimal engine:
 
+**📄 File: `my_xpbd/src/lib.rs` (replace the starter template with our minimal physics core)**
+<!-- @step file="src/lib.rs" action="write" -->
 ```rust
 use bevy::prelude::*;
 
@@ -131,6 +148,8 @@ Four architectural decisions live inside those 45 lines—let's unpack every sin
 
 Create an `examples/` folder and add `examples/ball.rs` to set up a 2D orthographic camera and toss a cyan ball upward and to the right:
 
+**📄 File: `my_xpbd/examples/ball.rs` (create new example file spawning an orthographic camera and parabolic ball)**
+<!-- @step file="examples/ball.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -331,10 +350,12 @@ Every chapter grows directly out of the code you typed in the chapter before—*
 7. **Chapter 07 — Static & Dynamic Coulomb Friction**: stop blocks from sliding down gentle ramps like greased ice by coding material-point slip rewind, static friction cones, and dynamic friction clamping (`part7_friction`).
 8. **Chapter 08 — XPBD Compliance & Engine Architecture Evolution**: code compliant `DistanceJoint`s ($\tilde{\alpha} = \alpha / h^2$) for pendulums and a 7-plank suspension bridge (`part8_joints_compliance`), then map out spatial broadphases, sleeping islands, CCD, and how to pick among 7 industry engines.
 
-````admonish note title="Mapping to the Companion bevy_newton Repository"
-Alongside hand-typing your own `my_xpbd` crate from scratch, the companion repository [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) provides the complete finished multi-module engine (`src/components.rs`, `integrator.rs`, `collision.rs`, `solver.rs`, `rotation.rs`, `friction.rs`, `debug.rs`, `builders.rs`) plus standalone runnable showcase examples (`part1` through `part8`) for every chapter. You can run its full test suite or minimal demo anytime from the repository root:
+````admonish note title="Complete Chapter Code & Verification"
+- **Finished standalone crate for this chapter**: [**`chapters/ch00_minimal_fall`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch00_minimal_fall) (containing the exact [`Cargo.toml`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch00_minimal_fall/Cargo.toml), [`src/lib.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch00_minimal_fall/src/lib.rs), and [`examples/ball.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch00_minimal_fall/examples/ball.rs) you just typed).
+- **Automated build-along replay & headless runtime check**: from the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) repository root, replay every step of this chapter from an empty folder and run its headless freefall assertions (or run the full multi-module test suite and showcase demo):
 
 ```bash
+python3 book/scripts/verify_chapters.py --from 0 --upto 0
 cargo test
 cargo run --example simple
 ```

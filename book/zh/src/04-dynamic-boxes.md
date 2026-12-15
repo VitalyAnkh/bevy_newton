@@ -6,14 +6,30 @@
 
 ![动态木箱与圆球混合倾泻：空中碰撞、斜面滑落与棱角火花](images/ch04-dynamic-boxes.png)
 
-### 本章手敲路线图
+### 本章手敲路线图与目录结构
 
 本章我们继续在上一章 12 子步引擎的基础上迭代演进，集中全部精力攻克**统一形状分发**与**二维矩形碰撞几何**（暂不引入旋转力矩与角速度，先把纯平动下的箱体窄相彻底打穿）：
 
-1. **第 1 步：统一形状分发与 `DynamicBoxBundle`**——用 `Collider` 枚举把所有形状组合收拢进单一入口 `collide_shapes`，逐行拆解 `(Box, Circle)` 颠倒参数时的法线取反铁律。
-2. **第 2 步：手敲第 1 版矩形窄相（4 轴分离轴定理 SAT）**——从手电筒照影子的直觉推导出有向矩形投影半径公式，写出 35 行 4 轴 SAT 检测，让动态木箱第一次稳稳落在地板上并相互弹开。
-3. **第 3 步：迭代升级为接触点流形（Sutherland-Hodgman 边裁剪）**——发现“只有推出方向、不知道撞在哪个点”的局限，先单独写通 22 行线段半空间裁剪器 `clip_segment_to_line`，再拼上参考面/入射边裁剪，输出精确的单点或双点 `ContactManifold`，并在货架边缘亲眼目睹悬空不倒的“冰球砖块”奇观。
+1. **第 1 步：统一形状分发与 `DynamicBoxBundle`**——在 `src/components.rs` 与 `src/collision.rs` 中用 `Collider` 枚举把所有形状组合收拢进单一入口 `collide_shapes`，逐行拆解 `(Box, Circle)` 颠倒参数时的法线取反铁律。
+2. **第 2 步：手敲第 1 版矩形窄相（4 轴分离轴定理 SAT）并编译验证**——从手电筒照影子的直觉推导出有向矩形投影半径公式，写出 35 行 4 轴 SAT 检测并接入 `src/solver.rs`，先跑通一版可编译的 `v1` 动态木箱引擎。
+3. **第 3 步：迭代升级为接触点流形（Sutherland-Hodgman 边裁剪）与混合倾泻示例**——发现“只有推出方向、不知道撞在哪个点”的局限，先写通 22 行线段半空间裁剪器 `clip_segment_to_line`，再拼上参考面/入射边裁剪输出 `ContactManifold`，并在 `examples/part4_dynamic_boxes.rs` 的货架边缘亲眼目睹悬空不倒的“冰球砖块”奇观。
 4. **第 4 步：手算 $3:4:5$ 旋转矩形真账与工业界视野**——逐项手算两块重叠矩形的 4 轴投影、边裁剪插值与位置修正，再延伸探讨主流引擎如何处理凹形状（组合碰撞体、[`V-HACD`](https://github.com/kmammou/v-hacd)）以及 **SAT 与 GJK + EPA（闵可夫斯基差）** 的分工。
+
+完成本章后，你的 `my_xpbd/` 工作区目录结构如下：
+
+```text
+my_xpbd/
+├── Cargo.toml                  # (沿用第 03 章)
+├── src/
+│   ├── lib.rs                  # (沿用第 03 章)
+│   ├── components.rs           # [本章修改] 新增统一枚举 Collider、DynamicBody 与 DynamicBoxBundle
+│   ├── integrator.rs           # (沿用第 03 章)
+│   ├── collision.rs            # [本章修改] 4 轴 SAT、Sutherland-Hodgman 裁剪、ContactManifold 与 collide_shapes
+│   └── solver.rs               # [本章修改] solve_positions 切换至统一窄相入口 collide_shapes
+└── examples/
+    ├── ball.rs .. part3_stacking.rs
+    └── part4_dynamic_boxes.rs  # [本章新建] 动态木箱与圆球在错层货架间的混合倾泻沙盒
+```
 
 ---
 
@@ -23,8 +39,10 @@
 
 ### 1. 手敲统一枚举 `Collider` 与 `DynamicBoxBundle`
 
-为了让实体既能继续挂载第 01、02 章直观的 `CircleCollider` / `BoxCollider`，也能直接挂载统一的 `Collider` 枚举，我们在组件模块里新增 `Collider::resolve` 归一辅助函数，并仿照 `ParticleBundle` 添上动态木箱包 `DynamicBoxBundle`：
+为了让实体既能继续挂载第 01、02 章直观的 `CircleCollider` / `BoxCollider`，也能直接挂载统一的 `Collider` 枚举，打开 `src/components.rs`，在文件末尾追加 `Collider`（附带便捷构造器与 `Collider::resolve` 归一辅助函数）、`DynamicBody` 以及仿照 `ParticleBundle` 编写的动态木箱包 `DynamicBoxBundle`：
 
+**📄 文件：`my_xpbd/src/components.rs`（在文件末尾追加 `Collider`、`DynamicBody` 与 `DynamicBoxBundle`）**
+<!-- @step file="src/components.rs" action="append" -->
 ```rust
 /// 统一碰撞体枚举：既可直接作为组件挂载，也可由 CircleCollider / BoxCollider 自动归一转换。
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -34,6 +52,18 @@ pub enum Collider {
 }
 
 impl Collider {
+    #[inline]
+    pub const fn circle(radius: f32) -> Self {
+        Self::Circle { radius }
+    }
+
+    #[inline]
+    pub const fn rectangle(width: f32, height: f32) -> Self {
+        Self::Box {
+            size: Vec2::new(width, height),
+        }
+    }
+
     #[inline]
     pub fn resolve(
         col: Option<&Collider>,
@@ -51,7 +81,7 @@ impl Collider {
 }
 
 /// 动态木箱标记与组件包（注意：本章暂不引入旋转组件，木箱只有 (x, y) 两个平动自由度！）。
-#[derive(Component, Debug, Default, Clone, Copy)]
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct DynamicBody;
 
 #[derive(Bundle, Debug, Default, Clone)]
@@ -81,12 +111,109 @@ impl DynamicBoxBundle {
 }
 ```
 
-别忘了同步把上一章 `update_aabbs` 和 `collect_collision_pairs` 里的形状判断换成 `Collider::resolve(col, circle, rbox)`，这样直接挂载 `Collider::Box { size }` 的实体也能自动生成包围盒。
+接着打开 `src/collision.rs`，在顶部导入 `Collider`，并同步把上一章 `update_aabbs` 和 `collect_collision_pairs` 里的形状读取统一升级为 `Collider::resolve(col, circle, rbox)`，让任何直接挂载 `Collider::Box { size }` 的实体也能自动纳入宽相包围盒：
 
-### 2. 第 1 版统一分发入口 `collide_shapes_v1` 与法线符号铁律
+**📄 文件：`my_xpbd/src/collision.rs`（更新顶部导入列表，引入 `Collider`）**
+<!-- @step file="src/collision.rs" action="replace_between" start="use crate::{" end="};" -->
+```rust
+use crate::{
+    DELTA_TIME,
+    components::{Aabb, BoxCollider, CircleCollider, Collider, Mass, Pos, StaticBody, Vel},
+};
+```
 
-先把所有形状两两配对收拢到一个纯几何函数 `collide_shapes` 里。在第一版中，我们让它继续返回最朴素的 `Option<(Vec2, f32)>`（单位法线 `normal` 与穿透深度 `depth`）：
+**📄 文件：`my_xpbd/src/collision.rs`（替换 `update_aabbs`，通过 `Collider::resolve` 统一读取形状）**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn update_aabbs" -->
+```rust
+#[allow(clippy::type_complexity)]
+pub fn update_aabbs(
+    time: Option<Res<Time<Fixed>>>,
+    mut query: Query<(
+        &mut Aabb,
+        &Pos,
+        Option<&Vel>,
+        Option<&Collider>,
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+) {
+    let dt = time
+        .map(|t| {
+            let d = t.delta_secs();
+            if d > 0.0 {
+                d
+            } else {
+                t.timestep().as_secs_f32()
+            }
+        })
+        .filter(|&d| d > 0.0)
+        .unwrap_or(DELTA_TIME);
 
+    for (mut aabb, pos, vel, col, circle, rbox) in &mut query {
+        let Some(shape) = Collider::resolve(col, circle, rbox) else {
+            continue;
+        };
+        let speed = vel.map_or(0.0, |v| v.0.length());
+        let margin = AABB_VEL_MARGIN_FACTOR * dt * speed;
+
+        let half_extents = match shape {
+            Collider::Circle { radius } => Vec2::splat(radius + margin),
+            Collider::Box { size } => size * 0.5 + Vec2::splat(margin),
+        };
+
+        aabb.min = pos.0 - half_extents;
+        aabb.max = pos.0 + half_extents;
+    }
+}
+```
+
+**📄 文件：`my_xpbd/src/collision.rs`（替换 `collect_collision_pairs`，同样使用 `Collider::resolve` 过滤碰撞体）**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collect_collision_pairs" -->
+```rust
+#[allow(clippy::type_complexity)]
+pub fn collect_collision_pairs(
+    query: Query<(
+        Entity,
+        &Aabb,
+        Option<&StaticBody>,
+        Option<&Mass>,
+        Option<&Collider>,
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+    mut pairs: ResMut<CollisionPairs>,
+) {
+    pairs.0.clear();
+
+    let bodies: Vec<(Entity, Aabb, bool)> = query
+        .iter()
+        .filter_map(|(entity, aabb, static_marker, mass, col, circle, rbox)| {
+            Collider::resolve(col, circle, rbox)?;
+            let is_static = static_marker.is_some() || mass.is_none_or(|m| m.inv() == 0.0);
+            Some((entity, *aabb, is_static))
+        })
+        .collect();
+
+    for i in 0..bodies.len() {
+        let (ent_a, aabb_a, static_a) = bodies[i];
+        for &(ent_b, aabb_b, static_b) in &bodies[(i + 1)..] {
+            if static_a && static_b {
+                continue;
+            }
+            if aabb_a.intersects(&aabb_b) {
+                pairs.0.push((ent_a, ent_b));
+            }
+        }
+    }
+}
+```
+
+### 2. 第 1 版统一分发入口 `collide_shapes` 与法线符号铁律
+
+现在把所有形状两两配对收拢到 `src/collision.rs` 的纯几何函数 `collide_shapes` 里。在第一版中，我们让它继续返回最朴素的 `Option<(Vec2, f32)>`（单位法线 `normal` 与穿透深度 `depth`）：
+
+**📄 文件：`my_xpbd/src/collision.rs`（在 `update_aabbs` 上方插入第 1 版统一窄相分发入口 `collide_shapes`）**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="fn update_aabbs" -->
 ```rust
 /// 第 1 版统一窄相分发：返回的法线 `normal` 永远严格从刚体 A 指向刚体 B！
 pub fn collide_shapes(
@@ -96,8 +223,8 @@ pub fn collide_shapes(
     shape_b: Collider,
 ) -> Option<(Vec2, f32)> {
     match (shape_a, shape_b) {
-        (Collider::Circle { radius: rad_a }, Collider::Circle { radius: rad_b }) => {
-            collide_circle_circle(pos_a, rad_a, pos_b, rad_b)
+        (Collider::Circle { radius: r_a }, Collider::Circle { radius: r_b }) => {
+            collide_circle_circle(pos_a, r_a, pos_b, r_b)
         }
         (Collider::Circle { radius }, Collider::Box { size }) => {
             collide_circle_aabb(pos_a, radius, pos_b, size)
@@ -167,10 +294,13 @@ $$
 
 ### 3. 手敲并逐行拆解第 1 版 `collide_box_box`（仅 4 轴 SAT）
 
-把上面两条公式直接敲进碰撞模块：
+把上面两条公式直接敲进 `src/collision.rs` 的 `collide_shapes` 上方：
 
+**📄 文件：`my_xpbd/src/collision.rs`（在 `collide_shapes` 上方插入第 1 版 4 轴 SAT 函数 `collide_box_box`）**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="fn collide_shapes" -->
 ```rust
 /// 第 1 版有向矩形窄相碰撞：仅运行 4 轴 SAT，返回 `(normal, min_overlap)`。
+#[allow(clippy::too_many_arguments)]
 pub fn collide_box_box(
     pos_a: Vec2,
     u_a: Vec2,
@@ -234,7 +364,76 @@ pub fn collide_box_box(
 3. **末尾为什么要做 `if d.dot(normal) < 0.0 { normal = -normal; }`？**
    局部轴 `u_a = (1, 0)` 永远朝右。当 Box B 从右边撞 Box A 时，$\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A$ 朝右（`d.dot(normal) > 0`），`normal = (+1, 0)` 恰好是 A $\to$ B；**可一旦 Box B 从左边撞过来**，$\mathbf{d}$ 朝左（`d.dot(normal) < 0`），此时如果不把 `normal` 翻成 `(-1, 0)`，两只箱子就会像上一节警告的那样瞬间互相吞噬！
 
-现在把 `collide_shapes` 接进 `solve_positions`，生成几只 `DynamicBoxBundle` 扔到静态地板上运行——**成了！动态木箱稳稳砸在地板上弹跳堆叠，和圆球撞成一片，再也不会穿模掉出屏幕！**
+现在把第 1 版 `collide_shapes` 接进 `src/solver.rs` 的 `solve_positions`（替换上一章的 4 分支 `match`），并立刻执行一次 `cargo check` 编译验证我们的阶段性成果：
+
+**📄 文件：`my_xpbd/src/solver.rs`（更新顶部导入列表，切换为 `collide_shapes` 与 `Collider`）**
+<!-- @step file="src/solver.rs" action="replace_between" start="use crate::{" end="};" -->
+```rust
+use crate::{
+    DELTA_TIME,
+    collision::{CollisionPairs, collide_shapes},
+    components::{
+        BoxCollider, CircleCollider, Collider, Gravity, Mass, Pos, PreSolveVel, Restitution,
+        StaticBody, SubstepCount, SubstepDt, Vel,
+    },
+};
+```
+
+**📄 文件：`my_xpbd/src/solver.rs`（替换 `solve_positions` 为调用第 1 版 `collide_shapes` 的实现并验证编译）**
+<!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" check="compile" -->
+```rust
+#[allow(clippy::type_complexity)]
+pub fn solve_positions(
+    pairs: Res<CollisionPairs>,
+    mut contacts: ResMut<Contacts>,
+    mut bodies: Query<(
+        &mut Pos,
+        Option<&Mass>,
+        Option<&StaticBody>,
+        Option<&Collider>,
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+) {
+    contacts.0.clear();
+
+    for &(entity_a, entity_b) in &pairs.0 {
+        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+            continue;
+        };
+        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
+            continue;
+        };
+        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
+            continue;
+        };
+
+        let w_a = if a.2.is_some() {
+            0.0
+        } else {
+            a.1.map_or(0.0, |m| m.inv())
+        };
+        let w_b = if b.2.is_some() {
+            0.0
+        } else {
+            b.1.map_or(0.0, |m| m.inv())
+        };
+        let w_sum = w_a + w_b;
+        if w_sum <= 0.0 {
+            continue;
+        };
+
+        if let Some((normal, depth)) = collide_shapes(a.0.0, shape_a, b.0.0, shape_b) {
+            let impulse = (depth / w_sum) * normal;
+            a.0.0 -= w_a * impulse;
+            b.0.0 += w_b * impulse;
+            contacts.0.push((entity_a, entity_b, normal));
+        }
+    }
+}
+```
+
+执行 `cargo check` 全绿通过！此时生成几只 `DynamicBoxBundle` 扔到静态地板上，动态木箱已经能稳稳砸在地板上弹跳堆叠、和圆球撞成一片，再也不会穿模掉出屏幕了！
 
 ### 4. 发现第 1 版的局限：只知道“往哪推”，不知道“撞在哪”
 
@@ -250,10 +449,12 @@ pub fn collide_box_box(
 
 ## 第 3 步：迭代升级为接触流形——手敲 Sutherland-Hodgman 边裁剪
 
-先把升级后的窄相输出结构敲进碰撞模块（遵循知识屏蔽原则，这里只存当前真正用到的世界接触点 `point` 与该点穿透深度 `penetration`，绝不提前塞入下一章才登场的力臂字段）：
+先把升级后的窄相输出结构 `ContactPoint` 与 `ContactManifold` 插入 `src/collision.rs` 的 `CollisionPairs` 上方（遵循知识屏蔽原则，这里只存当前真正用到的世界接触点 `point` 与该点穿透深度 `penetration`，绝不提前塞入下一章才登场的力臂字段）：
 
+**📄 文件：`my_xpbd/src/collision.rs`（在 `CollisionPairs` 上方插入 `ContactPoint` 与 `ContactManifold`）**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="struct CollisionPairs" -->
 ```rust
-/// 接触流形上的单个接触点（第 1 版：仅包含世界坐标与法向穿透深度）。
+/// 接触流形上的单个接触点（本章第 1 版：仅包含世界坐标与法向穿透深度）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ContactPoint {
     pub point: Vec2,
@@ -275,12 +476,97 @@ impl ContactManifold {
             .iter()
             .copied()
             .max_by(|a, b| a.penetration.total_cmp(&b.penetration))
-            .expect("ContactManifold 至少包含一个接触点")
+            .expect("ContactManifold always contains at least one ContactPoint")
     }
 }
 ```
 
-把 `collide_circle_circle` 与 `collide_circle_aabb` 的返回值顺手包进 `ContactManifold` 非常轻松（圆与圆接触点在两球表面穿透中点 `pos_a + n * (radius_a - 0.5 * depth)`；圆与矩形接触点在箱体表面最近点往外半个穿透处 `box_surface_point + normal * (0.5 * penetration)`）。真正的重头戏是：**怎么用纯 `Vec2` 向量运算求出两只矩形相交的那 1 个或 2 个接触点？**
+接着把 `collide_circle_circle` 与 `collide_circle_aabb` 的返回值同步包装进 `ContactManifold`（圆与圆接触点取两球表面穿透中点 `pos_a + n * (radius_a - 0.5 * depth)`；圆与矩形接触点取箱体表面最近点往外半个穿透处 `box_surface_point + normal * (0.5 * penetration)`）：
+
+**📄 文件：`my_xpbd/src/collision.rs`（升级 `collide_circle_circle`，返回带世界接触点坐标的 `ContactManifold`）**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_circle_circle" -->
+```rust
+pub fn collide_circle_circle(
+    pos_a: Vec2,
+    radius_a: f32,
+    pos_b: Vec2,
+    radius_b: f32,
+) -> Option<ContactManifold> {
+    let ab = pos_b - pos_a;
+    let combined_radius = radius_a + radius_b;
+    let dist_sq = ab.length_squared();
+    if dist_sq >= combined_radius * combined_radius {
+        return None;
+    }
+
+    let (normal, penetration, point) = if dist_sq > 1e-12 {
+        let dist = dist_sq.sqrt();
+        let n = ab / dist;
+        let depth = combined_radius - dist;
+        (n, depth, pos_a + n * (radius_a - 0.5 * depth))
+    } else {
+        (Vec2::Y, combined_radius, pos_a)
+    };
+
+    Some(ContactManifold {
+        normal,
+        points: vec![ContactPoint { point, penetration }],
+    })
+}
+```
+
+**📄 文件：`my_xpbd/src/collision.rs`（升级 `collide_circle_aabb`，计算箱体表面接触中点并返回 `ContactManifold`）**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_circle_aabb" -->
+```rust
+pub fn collide_circle_aabb(
+    circle_pos: Vec2,
+    circle_radius: f32,
+    box_pos: Vec2,
+    box_size: Vec2,
+) -> Option<ContactManifold> {
+    let half = box_size * 0.5;
+    let local_c = circle_pos - box_pos;
+    let clamped = local_c.clamp(-half, half);
+    let delta = local_c - clamped;
+    let dist_sq = delta.length_squared();
+
+    let (normal, penetration, local_point) = if dist_sq > 1e-12 {
+        if dist_sq >= circle_radius * circle_radius {
+            return None;
+        }
+        let dist = dist_sq.sqrt();
+        (-delta / dist, circle_radius - dist, clamped)
+    } else {
+        let dx = half.x - local_c.x.abs();
+        let dy = half.y - local_c.y.abs();
+        if dx < dy {
+            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+            (
+                Vec2::new(-out_x, 0.0),
+                circle_radius + dx,
+                Vec2::new(out_x * half.x, local_c.y),
+            )
+        } else {
+            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+            (
+                Vec2::new(0.0, -out_y),
+                circle_radius + dy,
+                Vec2::new(local_c.x, out_y * half.y),
+            )
+        }
+    };
+
+    let box_surface_point = box_pos + local_point;
+    let point = box_surface_point + normal * (0.5 * penetration);
+
+    Some(ContactManifold {
+        normal,
+        points: vec![ContactPoint { point, penetration }],
+    })
+}
+```
+
+真正的重头戏是：**怎么用纯 `Vec2` 向量运算求出两只矩形相交的那 1 个或 2 个接触点？**
 
 工业界标准答案是经典的二维 **Sutherland-Hodgman 参考面/入射边裁剪（Reference / Incident Face Clipping）**。我们不要一口气吞下一百行代码，把它拆成 **3a（22 行线段裁剪小工具）** 和 **3b（参考面与入射边装配）** 两小步手敲。
 
@@ -290,8 +576,10 @@ impl ContactManifold {
 
 想象桌面上画了一条竖直边界线 $x \le 1.0$（写成通用向量半空间就是：**所有满足 $\mathbf{p} \cdot \mathbf{n}_{\text{plane}} \le \text{max\_offset}$ 的点 $\mathbf{p}$ 都在界内**，大于 $\text{max\_offset}$ 的点都在界外）。现在给你一条由两个端点 `segment = [v0, v1]` 组成的线段，怎么把伸出界外的那截齐根切掉？
 
-先写下这 22 行纯几何小函数，再逐行验算：
+先把这 22 行纯几何辅助函数插入 `src/collision.rs` 的 `collide_box_box` 上方，再逐行验算：
 
+**📄 文件：`my_xpbd/src/collision.rs`（在 `collide_box_box` 上方插入半空间线段裁剪器 `clip_segment_to_line`）**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="fn collide_box_box" -->
 ```rust
 /// 将二维线段 `[v0, v1]` 针对半空间 `p · plane_normal <= max_offset` 进行裁剪，
 /// 返回保留下来的端点数组（最多 2 个点）以及有效点数 `count`（0、1 或 2）。
@@ -361,9 +649,12 @@ flowchart TD
     SAT --> Clip
 ```
 
-把完整的第 2 版 `collide_box_box` 敲入碰撞模块（注意看 `// <-- 新增` 标记处是如何在第 1 版 SAT 基础上丝滑生长出来的）：
+现在替换 `src/collision.rs` 中的 `collide_box_box` 为带完整边裁剪的第 2 版（注意看 `// <-- 新增` 标记处是如何在第 1 版 SAT 基础上丝滑生长出来的）：
 
+**📄 文件：`my_xpbd/src/collision.rs`（替换 `collide_box_box` 为输出 `ContactManifold` 的第 2 版实现）**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_box_box" -->
 ```rust
+#[allow(clippy::too_many_arguments)]
 pub fn collide_box_box(
     pos_a: Vec2,
     u_a: Vec2,
@@ -457,7 +748,10 @@ pub fn collide_box_box(
         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
         return Some(ContactManifold {
             normal,
-            points: vec![ContactPoint { point: fallback_pt, penetration: min_overlap }],
+            points: vec![ContactPoint {
+                point: fallback_pt,
+                penetration: min_overlap,
+            }],
         });
     }
 
@@ -482,7 +776,10 @@ pub fn collide_box_box(
 
     if points.is_empty() {
         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
-        points.push(ContactPoint { point: fallback_pt, penetration: min_overlap });
+        points.push(ContactPoint {
+            point: fallback_pt,
+            penetration: min_overlap,
+        });
     }
 
     Some(ContactManifold { normal, points })
@@ -501,10 +798,47 @@ pub fn collide_box_box(
    - 当斜木箱一个角戳进来时，入射边一头刺在面内（`depth > 0`，保留），另一头还翘在参考面外面的空气里（`depth < 0`，直接过滤掉）——天然只输出 **1 个接触点**！
    - 当平木箱稳稳压在顶面时，切齐宽度后的左右两个端点都在面内（两个 `depth >= 0` 全保留）——天然输出 **2 个对称支撑点**！
 
-### 更新 `solve_positions` 并跑通混合倾泻场景
+### 更新 `collide_shapes`、`solve_positions` 并跑通混合倾泻场景 `examples/part4_dynamic_boxes.rs`
 
-最后更新 `collide_shapes` 的返回类型为 `Option<ContactManifold>`，并在 `solve_positions` 中调用 `manifold.deepest()` 完成位置推开：
+接下来同步把 `src/collision.rs` 中的 `collide_shapes` 升级为返回 `Option<ContactManifold>`，并在 `src/solver.rs` 的 `solve_positions` 中调用 `manifold.deepest()` 完成位置推开：
 
+**📄 文件：`my_xpbd/src/collision.rs`（替换 `collide_shapes`，返回 `Option<ContactManifold>` 并在 `(Box, Circle)` 分支翻转 `manifold.normal`）**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_shapes" -->
+```rust
+pub fn collide_shapes(
+    pos_a: Vec2,
+    shape_a: Collider,
+    pos_b: Vec2,
+    shape_b: Collider,
+) -> Option<ContactManifold> {
+    match (shape_a, shape_b) {
+        (Collider::Circle { radius: r_a }, Collider::Circle { radius: r_b }) => {
+            collide_circle_circle(pos_a, r_a, pos_b, r_b)
+        }
+        (Collider::Circle { radius }, Collider::Box { size }) => {
+            collide_circle_aabb(pos_a, radius, pos_b, size)
+        }
+        (Collider::Box { size }, Collider::Circle { radius }) => {
+            let mut manifold = collide_circle_aabb(pos_b, radius, pos_a, size)?;
+            manifold.normal = -manifold.normal;
+            Some(manifold)
+        }
+        (Collider::Box { size: size_a }, Collider::Box { size: size_b }) => collide_box_box(
+            pos_a,
+            Vec2::X,
+            Vec2::Y,
+            size_a,
+            pos_b,
+            Vec2::X,
+            Vec2::Y,
+            size_b,
+        ),
+    }
+}
+```
+
+**📄 文件：`my_xpbd/src/solver.rs`（替换 `solve_positions`，从 `ContactManifold::deepest()` 读取最大穿透深度）**
+<!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" check="compile" -->
 ```rust
 #[allow(clippy::type_complexity)]
 pub fn solve_positions(
@@ -525,11 +859,23 @@ pub fn solve_positions(
         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
             continue;
         };
-        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else { continue; };
-        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else { continue; };
+        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
+            continue;
+        };
+        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
+            continue;
+        };
 
-        let w_a = if a.2.is_some() { 0.0 } else { a.1.map_or(0.0, |m| m.inv()) };
-        let w_b = if b.2.is_some() { 0.0 } else { b.1.map_or(0.0, |m| m.inv()) };
+        let w_a = if a.2.is_some() {
+            0.0
+        } else {
+            a.1.map_or(0.0, |m| m.inv())
+        };
+        let w_b = if b.2.is_some() {
+            0.0
+        } else {
+            b.1.map_or(0.0, |m| m.inv())
+        };
         let w_sum = w_a + w_b;
         if w_sum <= 0.0 {
             continue;
@@ -553,21 +899,153 @@ pub fn solve_positions(
 
 注意代码注释里点出的细节：**为什么纯平动阶段要用 `manifold.deepest()` 推一次，而不能对 `manifold.points` 循环推两次？** 因为平放的木箱左右两角同时陷入地板 $1\,\text{mm}$ 时，整体只需往上平移 $1\,\text{mm}$ 两角就同时归零了；如果无脑对两个点各平移 $1\,\text{mm}$，就会过冲成 $2\,\text{mm}$！
 
-现在在你的测试场景里摆一块静态窄平台（比如宽 `3.0`、中心在 `x = 0.0`），然后从正上方 `x = 1.7` 处丢下一只宽 `1.0` 的 `DynamicBoxBundle`——让木箱只有左边缘 $0.3\,\text{m}$ 搭在台面上，右边整整 $70\%$ 的身体悬空探出悬崖外！
+现在新建本章的交互沙盒 `my_xpbd/examples/part4_dynamic_boxes.rs`：在两侧高墙之间交错摆上两块悬挑货架台面，从顶空持续交替倾泻动态方箱（`DynamicBoxBundle`）与圆球（`ParticleBundle`）：
 
-按下 `cargo run`，你会看到一幕极具喜剧效果的画面：**木箱左底角磕在平台边缘后，整只箱子居然纹丝不动地端平悬在半空，像被无形升降机托住的“冰球砖块”一样绝不低头翻倒；就算再往右挪一点滑下台面，它也是笔直竖着平移坠落，连一度都不会歪！**
+**📄 文件：`my_xpbd/examples/part4_dynamic_boxes.rs`（新建文件：动态木箱与圆球在错层货架间的混合倾泻沙盒）**
+<!-- @step file="examples/part4_dynamic_boxes.rs" action="write" check="compile" -->
+```rust
+use bevy::prelude::*;
+use my_xpbd::*;
+
+#[derive(Resource)]
+struct MixedPourSpawner {
+    timer: Timer,
+    rng: u64,
+    count: u32,
+    ball_mesh: Handle<Mesh>,
+    box_mesh: Handle<Mesh>,
+    ball_mat: Handle<ColorMaterial>,
+    box_mat: Handle<ColorMaterial>,
+}
+
+/// 确定性线性同余伪随机数生成器（LCG），确保跨运行复现完全一致的倾泻轨迹。
+fn next_rand(state: &mut u64) -> f32 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*state >> 40) as u32) as f32 / ((1u32 << 24) as f32)
+}
+
+fn main() {
+    App::new()
+        .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.14)))
+        .add_plugins((DefaultPlugins, NewtonPlugin))
+        .add_systems(Startup, setup)
+        .add_systems(Update, (spawn_mixed_bodies, despawn_offscreen))
+        .run();
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    commands.spawn((
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection {
+            scale: 0.02,
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
+
+    let wall_mat = materials.add(Color::srgb(0.23, 0.29, 0.39));
+    // 底部地板、左右高墙 + 两块交错悬挑货架台面
+    let platforms = [
+        (Vec2::new(0.0, -5.2), Vec2::new(15.0, 0.9)),
+        (Vec2::new(-7.2, -1.5), Vec2::new(0.8, 8.0)),
+        (Vec2::new(7.2, -1.5), Vec2::new(0.8, 8.0)),
+        (Vec2::new(-2.8, 1.5), Vec2::new(4.2, 0.45)),
+        (Vec2::new(2.8, -0.5), Vec2::new(4.2, 0.45)),
+    ];
+
+    for (pos, size) in platforms {
+        commands.spawn((
+            Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
+            MeshMaterial2d(wall_mat.clone()),
+            Transform::from_translation(pos.extend(0.0)),
+            StaticBoxBundle {
+                pos: Pos(pos),
+                collider: BoxCollider::from_size(size),
+                restitution: Restitution(0.25),
+                ..default()
+            },
+        ));
+    }
+
+    commands.insert_resource(MixedPourSpawner {
+        timer: Timer::from_seconds(0.14, TimerMode::Repeating),
+        rng: 0x1234_5678_9ABC_DEF0,
+        count: 0,
+        ball_mesh: meshes.add(Circle::new(0.32)),
+        box_mesh: meshes.add(Rectangle::new(0.65, 0.65)),
+        ball_mat: materials.add(Color::srgb(0.22, 0.80, 0.96)),
+        box_mat: materials.add(Color::srgb(0.98, 0.64, 0.22)),
+    });
+}
+
+fn spawn_mixed_bodies(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut spawner: ResMut<MixedPourSpawner>,
+    active: Query<Entity, (With<Pos>, Without<StaticBody>)>,
+) {
+    spawner.timer.tick(time.delta());
+    if !spawner.timer.just_finished() || active.iter().count() >= 140 {
+        return;
+    }
+
+    let rx = (next_rand(&mut spawner.rng) - 0.5) * 4.5;
+    let vx = (next_rand(&mut spawner.rng) - 0.5) * 1.6;
+    let pos = Vec2::new(rx, 5.5);
+    let vel = Vec2::new(vx, -0.6);
+    spawner.count += 1;
+
+    if spawner.count.is_multiple_of(2) {
+        commands.spawn((
+            Mesh2d(spawner.box_mesh.clone()),
+            MeshMaterial2d(spawner.box_mat.clone()),
+            Transform::from_translation(pos.extend(0.0)),
+            DynamicBoxBundle {
+                collider: BoxCollider::new(0.65, 0.65),
+                restitution: Restitution(0.2),
+                ..DynamicBoxBundle::new_with_pos_and_vel(pos, vel)
+            },
+        ));
+    } else {
+        commands.spawn((
+            Mesh2d(spawner.ball_mesh.clone()),
+            MeshMaterial2d(spawner.ball_mat.clone()),
+            Transform::from_translation(pos.extend(0.0)),
+            ParticleBundle {
+                collider: CircleCollider::new(0.32),
+                restitution: Restitution(0.4),
+                ..ParticleBundle::new_with_pos_and_vel(pos, vel)
+            },
+        ));
+    }
+}
+
+fn despawn_offscreen(
+    mut commands: Commands,
+    query: Query<(Entity, &Pos), Without<StaticBody>>,
+) {
+    for (entity, pos) in &query {
+        if pos.0.y < -15.0 {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+```
+
+按下 `cargo run --example part4_dynamic_boxes`，盯住左右两块悬挑货架的内侧崖边（`x = -0.7` 与 `x = 0.7`），你会立刻看到一幕极具喜剧效果的画面：**橙色木箱哪怕只剩左底角 $20\%$ 搭在货架边缘、右边整整 $80\%$ 的身体悬空探出悬崖外，整只箱子居然也纹丝不动地端平悬在半空，像被无形升降机托住的“冰球砖块”一样绝不低头翻倒；就算被后面的圆球撞下台面，它也是笔直竖着平移坠落，连一度都不会歪！**
 
 原因再清楚不过了：我们的木箱目前只有 $(x, y)$ 两个平动自由度，完全不会旋转！而我们刚刚在 `ContactManifold` 里千辛万苦裁剪出来的精确世界接触点 `point`，正是下一章算出力臂与旋转力矩、让这只悬空木箱顺着台角翻滚坠落的钥匙！
 
-```admonish note title="对照 bevy_newton 仓库完整源码"
-在配套完整仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，本章手敲的几何与分发代码对应：
-- **`src/components.rs`**：`Collider` 与 `Collider::resolve`；
-- **`src/collision.rs`**：`ContactPoint`、`ContactManifold`、`clip_segment_to_line`、`collide_box_box` 与 `collide_shapes`（完整仓库已包含下一章马上加上的 `Rot` 旋转参数与 `r_a, r_b` 力臂字段）。
-
-运行配套示例即可观看动态木箱与圆球在 $\pm 18^\circ$ 漏斗斜板上的混合倾泻大混战（完整仓库已开启旋转；若想在配套示例中复现本章末尾滑稽的“悬空冰球砖块”，只需给 `DynamicBoxBundle` 加上 `inertia: MomentOfInertia::LOCKED`）：
-`cargo run --example part4_dynamic_boxes`
-
-本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 4 篇 [Physics engine - Part 4: Dynamic boxes](https://johanhelsing.studio/posts/physics-04-dynamic-boxes)；原文借助外部几何库求接触点，本书改为手写 4 轴 SAT 与边裁剪。
+```admonish note title="本章成品代码与对照验证"
+按以上各步敲完，你的 `my_xpbd/` 已与仓库中独立可编译的第 04 章参考工程完全一致：
+- **本章独立参考包**：[**`chapters/ch04_dynamic_boxes`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch04_dynamic_boxes)（直接在该目录下运行 `cargo run --example part4_dynamic_boxes`，即可原汁原味观察无旋转状态下的动态木箱碰撞与悬崖“冰球砖块”）
+- **核心源码直达**：[`src/collision.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch04_dynamic_boxes/src/collision.rs) · [`src/components.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch04_dynamic_boxes/src/components.rs) · [`examples/part4_dynamic_boxes.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch04_dynamic_boxes/examples/part4_dynamic_boxes.rs)
+- **全书整合参考库**：顶层 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 仓库在此基础上继续接入了下一章的 `Rot` 旋子力矩求解器与斜向漏斗挡板。本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 4 篇 [Physics engine - Part 4: Dynamic boxes](https://johanhelsing.studio/posts/physics-04-dynamic-boxes)（原文借助外部几何库求接触点，本书改为纯手写 4 轴 SAT 与边裁剪）。
 ```
 
 ---
@@ -656,8 +1134,8 @@ pub fn solve_positions(
 
 ## 动手实验
 
-1. **亲手触发“悬空冰球砖块”与漏斗混战**：
-   运行 `cargo run --example part4_dynamic_boxes` 观看木箱与弹珠混合倾泻；接着打开 `examples/part4_dynamic_boxes.rs`，在 `DynamicBoxBundle` 初始化里临时加一行 `inertia: MomentOfInertia::LOCKED`，亲眼对比“只有平动、不会翻倒的冰球砖块”与正常翻滚之间的巨大反差！
+1. **亲眼目击货架边缘的“悬空冰球砖块”**：
+   运行 `cargo run --example part4_dynamic_boxes`，观察落在 `x = -2.8` 与 `x = 2.8` 两块悬挑货架边缘的橙色木箱——哪怕大半截身体悬在崖外，只要底边还有一丝搭在货架上，木箱就会水平端坐绝不倾倒；甚至可以在 `setup` 里单独在 `Vec2::new(-0.40, 3.0)`（左侧货架右边缘在 `x = -0.70`）生成一只静止木箱，测试它精确悬空到毫米极限的奇观！
 2. **细长木条漏斗架桥实验（`1.60 × 0.25`）**：
    把 `part4_dynamic_boxes.rs` 中的矩形网格和 `BoxCollider::new(0.65, 0.65)` 改成细长木板 `1.60, 0.25`，观察多根长木条在漏斗窄口处互相卡死形成拱桥（颗粒物理中的 Jamming / Arching 现象），检验 4 轴 SAT + 双接触点裁剪在极端长宽比下的稳定性。
 3. **故意注释掉法线校准，目击“一帧吞噬”**：

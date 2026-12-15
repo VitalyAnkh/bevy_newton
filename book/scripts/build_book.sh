@@ -9,6 +9,11 @@ DIST_DIR="${BOOK_DIR}/dist"
 
 export PATH="${HOME}/.local/bin:${HOME}/.cargo/bin:${PATH}"
 
+if [ "${VERIFY_CHAPTERS:-0}" = "1" ] || [ "${1:-}" = "--verify" ]; then
+  echo "==> Running 6-gate progressive chapter replay & runtime verifier..."
+  python3 "${SCRIPT_DIR}/verify_chapters.py"
+fi
+
 echo "==> Checking mdBook & preprocessors..."
 for bin in mdbook mdbook-admonish mdbook-mermaid mdbook-toc python3; do
   if ! command -v "${bin}" >/dev/null 2>&1; then

@@ -15,6 +15,19 @@
 3. **第 3 步（接入统一速度求解器，手敲“弹珠倾泻”瀑布）**：把圆对静态矩形的位置纠偏接入 `NewtonPlugin`，用同一个 `solve_vel` 统一处理球—球与球—墙反弹，然后新建 `examples/marble_pour.rs` 倒下 180 颗彩色弹珠！
 4. **第 4 步（总结碰撞分发管线与工业界视野）**：看清双路径窄相汇入单一 `solve_vel` 的全局数据流与配套仓库 `bevy_newton` 对照，再拆解商业引擎的三大刚体原型（含运动学电梯）、拼接地板“内边卡脚”惨案以及三层连续碰撞检测（CCD）防线。
 
+本章手敲完成后，你的 `my_xpbd/` 工程目录结构演进如下：
+
+```text
+my_xpbd/
+├── Cargo.toml
+├── src/
+│   └── lib.rs                # <-- 修改：新增 StaticBody、BoxCollider、collide_circle_aabb 与统一 solve_vel
+└── examples/
+    ├── ball.rs               # （保留自序章）
+    ├── balls.rs              # （保留自第 01 章）
+    └── marble_pour.rs        # <-- 新建：180 颗四色弹珠交错挡板瀑布与 U 形接球盆
+```
+
 ---
 
 ## 第 1 步：为什么静态墙壁用逆质量 $w = 0$，而不是 `f32::INFINITY`？
@@ -40,8 +53,10 @@ $$
 
 更省心的是，静态墙壁根本不会动，因此不需要挂 `PrevPos`、`Vel` 和 `PreSolveVel` 浪费内存；但我们**保留它的 `Restitution` 组件**——这样把地板设成 `Restitution(0.8)` 就是高弹蹦床，设成 `Restitution::ZERO` 就是吸能沙坑！
 
-打开第 01 章写好的 `my_xpbd/src/lib.rs`，补充 `StaticBody` 标记、`BoxCollider`（存全宽 `size.x` 与全高 `size.y`）以及 `StaticBoxBundle`：
+打开第 01 章写好的 `my_xpbd/src/lib.rs`，按对应位置依次补入 `Mass::STATIC`、`StaticBody` 标记、`BoxCollider`（存全宽 `size.x` 与全高 `size.y`）以及 `StaticBoxBundle`：
 
+**📄 文件：`my_xpbd/src/lib.rs`（替换原有的 `impl Mass`，新增静态质量常量 `Mass::STATIC`）**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Mass" -->
 ```rust
 impl Mass {
     pub const STATIC: Self = Self(0.0); // <-- 新增: 静态质量常量，inv() 自动返回 0.0
@@ -54,11 +69,19 @@ impl Mass {
         }
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for Mass` 下方插入 `StaticBody` 标记组件）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+```rust
 /// <-- 新增: 静态刚体标记组件（不受重力积分，碰撞中等效逆质量 w = 0）
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct StaticBody;
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for CircleCollider` 下方插入轴对齐矩形碰撞体 `BoxCollider`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for CircleCollider" -->
+```rust
 /// <-- 新增: 轴对齐矩形碰撞体（size.x 为全宽，size.y 为全高，单位：米）
 #[derive(Component, Debug, Clone, Copy)]
 pub struct BoxCollider {
@@ -87,7 +110,11 @@ impl Default for BoxCollider {
         Self { size: Vec2::ONE }
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl ParticleBundle` 下方插入静态矩形组件包 `StaticBoxBundle`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl ParticleBundle" check="compile" -->
+```rust
 /// <-- 新增: 静态矩形组件包（只需位置、碰撞盒与恢复系数，无需速度组件）
 #[derive(Bundle, Default)]
 pub struct StaticBoxBundle {
@@ -166,8 +193,10 @@ $$
 
 ### 敲入 `collide_circle_aabb` 并逐行对照
 
-把下面这个函数敲进 `my_xpbd/src/lib.rs`，每一行都跟上面的两段几何推导严丝合缝：
+把下面这个函数插进 `my_xpbd/src/lib.rs` 的 `struct Contacts` 下方，每一行都跟上面的两段几何推导严丝合缝：
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `pub struct Contacts` 下方插入 `collide_circle_aabb` 函数）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="struct Contacts" check="compile" -->
 ```rust
 /// 圆 (刚体 A) 对轴对齐矩形 (刚体 B) 的窄相碰撞检测。
 /// 返回 `Some((normal, penetration))`，其中 `normal` 始终从圆 A 指向矩形 B。
@@ -237,8 +266,10 @@ pub fn collide_circle_aabb(
 3. **让同一个 `solve_vel` 通吃“球撞球”与“球撞静态墙”！**
    在 [Johan Helsing 2022 年的第 2 篇原版教程](https://johanhelsing.studio/posts/physics-02-static-boxes)里，作者曾为静态碰撞单独复制了一套 `StaticContacts` 和 `solve_vel_statics`。其实只要在 `solve_vel` 的查询里把速度和质量包进 `Option<...>` 并查一下 `Has<StaticBody>`（如果是 `StaticBody` 就令逆质量 `w = 0.0`、速度视为 `Vec2::ZERO`），**同一个 `solve_vel` 函数一字不改就能同时算出球与球的动量交换、以及球撞静态地板的弹性反弹**！
 
-把 `my_xpbd/src/lib.rs` 下半部分的系统与 `NewtonPlugin` 更新如下（注意 `<-- 新增` 标注的迭代升级点）：
+把 `my_xpbd/src/lib.rs` 下半部分的系统与 `NewtonPlugin` 按职责逐项更新如下（`sync_transforms` 原样保留无需改动，注意 `<-- 新增` 标注的迭代升级点）：
 
+**📄 文件：`my_xpbd/src/lib.rs`（替换 `fn integrate`，在查询中加入 `Without<StaticBody>` 过滤）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn integrate" -->
 ```rust
 fn integrate(
     mut query: Query<
@@ -257,7 +288,11 @@ fn integrate(
         pre_solve_vel.0 = vel.0;
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（将原有的 `fn solve_pos` 替换为 `clear_contacts`、`solve_pos_balls` 与 `solve_pos_static_boxes`）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn solve_pos" -->
+```rust
 /// <-- 新增: 在两个位置求解系统运行前统一清空一次 Contacts
 fn clear_contacts(mut contacts: ResMut<Contacts>) {
     contacts.0.clear();
@@ -322,10 +357,13 @@ fn solve_pos_static_boxes(
         }
     }
 }
+```
 
-fn update_vel(
-    mut query: Query<(&Pos, &PrevPos, &mut Vel, &Mass), Without<StaticBody>>, // <-- 新增过滤
-) {
+**📄 文件：`my_xpbd/src/lib.rs`（替换 `fn update_vel`，加入 `Without<StaticBody>` 过滤）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn update_vel" -->
+```rust
+// <-- 新增: 在查询中加入 Without<StaticBody> 过滤
+fn update_vel(mut query: Query<(&Pos, &PrevPos, &mut Vel, &Mass), Without<StaticBody>>) {
     for (pos, prev_pos, mut vel, mass) in &mut query {
         if mass.inv() == 0.0 {
             continue;
@@ -333,8 +371,13 @@ fn update_vel(
         vel.0 = (pos.0 - prev_pos.0) / DELTA_TIME;
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（替换 `fn solve_vel`，用 `Option` 与 `Has<StaticBody>` 统一动静态反弹）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn solve_vel" -->
+```rust
 /// 统一速度求解：利用 Option 与 Has<StaticBody> 同时处理球-球与球-静态盒反弹！
+#[allow(clippy::type_complexity)]
 fn solve_vel(
     mut query: Query<(
         Option<&mut Vel>,         // <-- 新增: 静态体没有 Vel，用 Option 兼容
@@ -396,16 +439,11 @@ fn solve_vel(
         }
     }
 }
+```
 
-fn sync_transforms(mut query: Query<(&mut Transform, &Pos)>) {
-    for (mut transform, pos) in &mut query {
-        transform.translation = pos.0.extend(0.0);
-    }
-}
-
-#[derive(Default)]
-pub struct NewtonPlugin;
-
+**📄 文件：`my_xpbd/src/lib.rs`（替换文件末尾的 `impl Plugin for NewtonPlugin`，接入完整七步系统链）**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
+```rust
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -434,6 +472,8 @@ impl Plugin for NewtonPlugin {
 
 新建 `my_xpbd/examples/marble_pour.rs`：用 6 块 `StaticBoxBundle` 搭出一个底部 U 形接球盆和三级交错台阶（顺便手写一个 5 行的确定性线性同余伪随机数函数 `next_unit_f32`，连外部 `rand` 依赖都不用引！），每隔 `0.07` 秒从左上方喷出一颗彩色弹珠：
 
+**📄 文件：`my_xpbd/examples/marble_pour.rs`（新建弹珠倾泻瀑布场景文件）**
+<!-- @step file="examples/marble_pour.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -523,7 +563,7 @@ fn pour_marbles(
     mut commands: Commands,
     time: Res<Time>,
     mut spawner: ResMut<MarbleSpawner>,
-    marbles: Query<Entity, Without<StaticBody>>,
+    marbles: Query<Entity, (With<Pos>, Without<StaticBody>)>,
 ) {
     spawner.timer.tick(time.delta());
     if !spawner.timer.just_finished() || marbles.iter().count() >= 180 {
@@ -586,11 +626,16 @@ flowchart LR
     Balls & Ext & Int --> CList["Contacts(A, B, n)<br/>update_vel → 统一 solve_vel<br/>(Has&lt;StaticBody&gt; ⇒ w = 0)"]
 ```
 
-````admonish note title="对照配套仓库 bevy_newton 完整源码"
-在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，可以直接运行 `cargo run --release --example part2_static_boxes` 查看本章对应的弹珠倾泻成品演示：
-- `src/components.rs`：`StaticBody`、`BoxCollider`、`Mass::STATIC`；
-- `src/collision.rs`：圆对矩形窄相检测（除了我们刚敲的 `clamp` 与 `dx / dy` 内部浅轴逃逸外，成品库还提前支持了我们在**第 04 章**将要手敲的统一形状分发，以及**第 05 章**引入二维旋转后只需三行局部坐标旋转就能实现的倾斜滑梯挡板！）；
-- `src/solver.rs`：按逆质量 $w > 0$ 与 $w = 0$ 统一求解的位置与速度系统。
+````admonish note title="本章成品代码与对照验证"
+- **本章完整可运行工程**：[**`chapters/ch02_static_boxes`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch02_static_boxes)（包含手敲成型的 [`src/lib.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch02_static_boxes/src/lib.rs) 与弹珠瀑布示例 [`examples/marble_pour.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch02_static_boxes/examples/marble_pour.rs)）。
+- **自动化手敲重放与穿模救回校验**：在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 根目录运行以下命令，即可从第 00 章一路自动重放至本章末尾，并对静态平台弹性反弹及圆心深层穿模浅轴逃逸执行无头物理断言（或运行带倾斜滑梯挡板的成品演示 `part2_static_boxes`）：
+
+```bash
+python3 book/scripts/verify_chapters.py --from 0 --upto 2
+cargo run --release --example part2_static_boxes
+```
+
+在配套仓库中，本章对应模块为：`src/components.rs`（`StaticBody`、`BoxCollider`、`Mass::STATIC`）、`src/collision.rs`（包含相同的 `clamp` 与 `dx / dy` 浅轴逃逸，外加第 04 章的统一形状分发与第 05 章三行局部旋转实现的倾斜挡板）以及 `src/solver.rs`（统一逆质量位置与速度求解）。
 ````
 
 ---

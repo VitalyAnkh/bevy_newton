@@ -6,14 +6,30 @@ Flip back to the bottom of `solve_positions` at the end of Chapter 03 and look a
 
 ![Dynamic crates and spheres colliding mid-air and tumbling down angled shelves](images/ch04-dynamic-boxes.png)
 
-### Chapter Build Roadmap
+### Chapter Build Roadmap & Project Layout
 
 Building directly on Chapter 03's 12-substep loop, we dedicate this chapter's entire focus to **unified shape dispatch** and **2D box-vs-box collision geometry** (keeping rotational torque and spin shielded until Chapter 05 so we can nail the geometry without distractions):
 
-1. **Step 1: Unified Collider Dispatch & `DynamicBoxBundle`** — Fold every shape combination into one `collide_shapes` entry point via `Collider::resolve`, unpacking the #1 physics-engine sign bug (`(Box, Circle)` normal negation) line by line.
-2. **Step 2: Hand-Code `collide_box_box` v1 (4-Axis Separating Axis Theorem)** — Build intuition from parallel flashlight shadows, derive the oriented-box projection radius formula, write the 35-line 4-axis SAT test, and watch dynamic crates collide and stack on the floor.
-3. **Step 3: Iterate to `ContactManifold` (Sutherland-Hodgman Edge Clipping)** — Spot what v1 is missing (*where* on the perimeter the boxes touched!), hand-code and trace the 22-line `clip_segment_to_line` helper first, then append Reference/Incident edge clipping to emit 1- or 2-point manifolds—and witness overhanging "ice-hockey bricks" refuse to tip off a shelf ledge.
+1. **Step 1: Unified Collider Dispatch & `DynamicBoxBundle`** — Fold every shape combination across `src/components.rs` and `src/collision.rs` into one `collide_shapes` entry point via `Collider::resolve`, unpacking the #1 physics-engine sign bug (`(Box, Circle)` normal negation) line by line.
+2. **Step 2: Hand-Code `collide_box_box` v1 (4-Axis Separating Axis Theorem) & Compile** — Build intuition from parallel flashlight shadows, derive the oriented-box projection radius formula, write the 35-line 4-axis SAT test, wire it into `src/solver.rs`, and compile a working `v1` dynamic-crate engine.
+3. **Step 3: Iterate to `ContactManifold` (Sutherland-Hodgman Edge Clipping) & `part4_dynamic_boxes`** — Spot what v1 is missing (*where* on the perimeter the boxes touched!), hand-code the 22-line `clip_segment_to_line` helper, append Reference/Incident edge clipping to emit 1- or 2-point manifolds, and witness overhanging "ice-hockey bricks" refuse to tip off shelf ledges in `examples/part4_dynamic_boxes.rs`.
 4. **Step 4: Hand-Calculated `3:4:5` Trace & How Production Engines Do It** — Trace two overlapping rotated boxes through every dot product and clip ratio on paper, then see how production engines handle concave meshes (Compound Shapes, [`V-HACD`](https://github.com/kmammou/v-hacd), `TriMesh`) and divide duties between **SAT** and **GJK + EPA (Minkowski Difference)**.
+
+When we finish this chapter, your `my_xpbd/` workspace will have the following layout:
+
+```text
+my_xpbd/
+├── Cargo.toml                  # (Unchanged from Ch 03)
+├── src/
+│   ├── lib.rs                  # (Unchanged from Ch 03)
+│   ├── components.rs           # [Modified] Add unified Collider enum, DynamicBody & DynamicBoxBundle
+│   ├── integrator.rs           # (Unchanged from Ch 03)
+│   ├── collision.rs            # [Modified] 4-axis SAT, Sutherland-Hodgman clipping, ContactManifold & collide_shapes
+│   └── solver.rs               # [Modified] Switch solve_positions to unified collide_shapes dispatch
+└── examples/
+    ├── ball.rs .. part3_stacking.rs
+    └── part4_dynamic_boxes.rs  # [New] Mixed crate-and-marble cascade across staggered shelf ledges
+```
 
 ---
 
@@ -23,8 +39,10 @@ Notice one simplifying truth about collision response: whether a pair involves t
 
 ### 1. Hand-Code `Collider` & `DynamicBoxBundle`
 
-So entities can either keep attaching `CircleCollider` / `BoxCollider` from Chapters 01–02 or attach a single `Collider` enum, add `Collider::resolve` and `DynamicBoxBundle` to your components module:
+So entities can either keep attaching `CircleCollider` / `BoxCollider` from Chapters 01–02 or attach a single `Collider` enum, append `Collider` (with convenience constructors and `Collider::resolve`), `DynamicBody`, and `DynamicBoxBundle` to the end of `src/components.rs`:
 
+**📄 File: `my_xpbd/src/components.rs` (append `Collider`, `DynamicBody`, and `DynamicBoxBundle` at the end of the file)**
+<!-- @step file="src/components.rs" action="append" -->
 ```rust
 /// Unified collider enum: attachable directly, or normalized from CircleCollider / BoxCollider.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -34,6 +52,18 @@ pub enum Collider {
 }
 
 impl Collider {
+    #[inline]
+    pub const fn circle(radius: f32) -> Self {
+        Self::Circle { radius }
+    }
+
+    #[inline]
+    pub const fn rectangle(width: f32, height: f32) -> Self {
+        Self::Box {
+            size: Vec2::new(width, height),
+        }
+    }
+
     #[inline]
     pub fn resolve(
         col: Option<&Collider>,
@@ -51,7 +81,7 @@ impl Collider {
 }
 
 /// Marker and bundle for dynamic crates (translation-only (x, y) for now; rotation arrives in Ch 05!).
-#[derive(Component, Debug, Default, Clone, Copy)]
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct DynamicBody;
 
 #[derive(Bundle, Debug, Default, Clone)]
@@ -81,12 +111,109 @@ impl DynamicBoxBundle {
 }
 ```
 
-Update `update_aabbs` and `collect_collision_pairs` from Chapter 03 to call `Collider::resolve(col, circle, rbox)` so entities carrying `Collider::Box { size }` get broadphase AABBs automatically.
+Next, open `src/collision.rs`, add `Collider` to the top imports, and update `update_aabbs` and `collect_collision_pairs` from Chapter 03 to call `Collider::resolve(col, circle, rbox)` so entities carrying `Collider::Box { size }` get broadphase AABBs automatically:
+
+**📄 File: `my_xpbd/src/collision.rs` (update top imports to bring `Collider` into scope)**
+<!-- @step file="src/collision.rs" action="replace_between" start="use crate::{" end="};" -->
+```rust
+use crate::{
+    DELTA_TIME,
+    components::{Aabb, BoxCollider, CircleCollider, Collider, Mass, Pos, StaticBody, Vel},
+};
+```
+
+**📄 File: `my_xpbd/src/collision.rs` (replace `update_aabbs` to normalize shapes via `Collider::resolve`)**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn update_aabbs" -->
+```rust
+#[allow(clippy::type_complexity)]
+pub fn update_aabbs(
+    time: Option<Res<Time<Fixed>>>,
+    mut query: Query<(
+        &mut Aabb,
+        &Pos,
+        Option<&Vel>,
+        Option<&Collider>,
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+) {
+    let dt = time
+        .map(|t| {
+            let d = t.delta_secs();
+            if d > 0.0 {
+                d
+            } else {
+                t.timestep().as_secs_f32()
+            }
+        })
+        .filter(|&d| d > 0.0)
+        .unwrap_or(DELTA_TIME);
+
+    for (mut aabb, pos, vel, col, circle, rbox) in &mut query {
+        let Some(shape) = Collider::resolve(col, circle, rbox) else {
+            continue;
+        };
+        let speed = vel.map_or(0.0, |v| v.0.length());
+        let margin = AABB_VEL_MARGIN_FACTOR * dt * speed;
+
+        let half_extents = match shape {
+            Collider::Circle { radius } => Vec2::splat(radius + margin),
+            Collider::Box { size } => size * 0.5 + Vec2::splat(margin),
+        };
+
+        aabb.min = pos.0 - half_extents;
+        aabb.max = pos.0 + half_extents;
+    }
+}
+```
+
+**📄 File: `my_xpbd/src/collision.rs` (replace `collect_collision_pairs` to filter colliders via `Collider::resolve`)**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collect_collision_pairs" -->
+```rust
+#[allow(clippy::type_complexity)]
+pub fn collect_collision_pairs(
+    query: Query<(
+        Entity,
+        &Aabb,
+        Option<&StaticBody>,
+        Option<&Mass>,
+        Option<&Collider>,
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+    mut pairs: ResMut<CollisionPairs>,
+) {
+    pairs.0.clear();
+
+    let bodies: Vec<(Entity, Aabb, bool)> = query
+        .iter()
+        .filter_map(|(entity, aabb, static_marker, mass, col, circle, rbox)| {
+            Collider::resolve(col, circle, rbox)?;
+            let is_static = static_marker.is_some() || mass.is_none_or(|m| m.inv() == 0.0);
+            Some((entity, *aabb, is_static))
+        })
+        .collect();
+
+    for i in 0..bodies.len() {
+        let (ent_a, aabb_a, static_a) = bodies[i];
+        for &(ent_b, aabb_b, static_b) in &bodies[(i + 1)..] {
+            if static_a && static_b {
+                continue;
+            }
+            if aabb_a.intersects(&aabb_b) {
+                pairs.0.push((ent_a, ent_b));
+            }
+        }
+    }
+}
+```
 
 ### 2. First-Pass Dispatcher `collide_shapes` & the Normal-Sign Invariant
 
-Collapse all four shape pairings into a single pure function `collide_shapes`. In our first iteration, keep Chapter 03's minimal return type `Option<(Vec2, f32)>` (`(normal, depth)`):
+Collapse all four shape pairings into a single pure function `collide_shapes` inside `src/collision.rs`. In our first iteration, keep Chapter 03's minimal return type `Option<(Vec2, f32)>` (`(normal, depth)`):
 
+**📄 File: `my_xpbd/src/collision.rs` (insert `collide_shapes` v1 right above `update_aabbs`)**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="fn update_aabbs" -->
 ```rust
 /// Unified narrowphase dispatch (v1): returned `normal` always points strictly from Body A to Body B!
 pub fn collide_shapes(
@@ -96,8 +223,8 @@ pub fn collide_shapes(
     shape_b: Collider,
 ) -> Option<(Vec2, f32)> {
     match (shape_a, shape_b) {
-        (Collider::Circle { radius: rad_a }, Collider::Circle { radius: rad_b }) => {
-            collide_circle_circle(pos_a, rad_a, pos_b, rad_b)
+        (Collider::Circle { radius: r_a }, Collider::Circle { radius: r_b }) => {
+            collide_circle_circle(pos_a, r_a, pos_b, r_b)
         }
         (Collider::Circle { radius }, Collider::Box { size }) => {
             collide_circle_aabb(pos_a, radius, pos_b, size)
@@ -167,10 +294,13 @@ $$
 
 ### 3. Type & Unpack `collide_box_box` v1 (4-Axis SAT Only)
 
-Translate those two equations straight into Rust:
+Translate those two equations straight into `src/collision.rs` right above `collide_shapes`:
 
+**📄 File: `my_xpbd/src/collision.rs` (insert `collide_box_box` v1 right above `collide_shapes`)**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="fn collide_shapes" -->
 ```rust
 /// Box-vs-Box narrowphase (v1): 4-axis SAT returning `(normal, min_overlap)`.
+#[allow(clippy::too_many_arguments)]
 pub fn collide_box_box(
     pos_a: Vec2,
     u_a: Vec2,
@@ -234,7 +364,76 @@ Let's walk line by line through the **three subtle guards** inside those 35 line
 3. **Why check `if d.dot(normal) < 0.0 { normal = -normal; }` at the bottom?**
    Local axis `u_a = (1, 0)` always points right. When Box B sits to the right of Box A, $\mathbf{d} = \mathbf{p}_B - \mathbf{p}_A$ also points right (`d.dot(normal) > 0`), so `(+1, 0)` already points A $\to$ B. **When Box B approaches from the left**, $\mathbf{d}$ points left (`d.dot(normal) < 0`); without flipping `normal` to `(-1, 0)`, `solve_positions` pulls both boxes backward through each other!
 
-Plug `collide_shapes` into `solve_positions` and drop a pile of `DynamicBoxBundle` crates onto a static floor right now—**they land, bounce, collide with marbles, and stack without tunneling!**
+Now wire `collide_shapes` (`v1`) into `src/solver.rs` (replacing Chapter 03's 4-way tuple `match`) and run `cargo check` right away to verify our `v1` 4-axis SAT milestone compiles cleanly:
+
+**📄 File: `my_xpbd/src/solver.rs` (update top imports to use `collide_shapes` and `Collider`)**
+<!-- @step file="src/solver.rs" action="replace_between" start="use crate::{" end="};" -->
+```rust
+use crate::{
+    DELTA_TIME,
+    collision::{CollisionPairs, collide_shapes},
+    components::{
+        BoxCollider, CircleCollider, Collider, Gravity, Mass, Pos, PreSolveVel, Restitution,
+        StaticBody, SubstepCount, SubstepDt, Vel,
+    },
+};
+```
+
+**📄 File: `my_xpbd/src/solver.rs` (replace `solve_positions` to call `collide_shapes` v1 and verify compilation)**
+<!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" check="compile" -->
+```rust
+#[allow(clippy::type_complexity)]
+pub fn solve_positions(
+    pairs: Res<CollisionPairs>,
+    mut contacts: ResMut<Contacts>,
+    mut bodies: Query<(
+        &mut Pos,
+        Option<&Mass>,
+        Option<&StaticBody>,
+        Option<&Collider>,
+        Option<&CircleCollider>,
+        Option<&BoxCollider>,
+    )>,
+) {
+    contacts.0.clear();
+
+    for &(entity_a, entity_b) in &pairs.0 {
+        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+            continue;
+        };
+        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
+            continue;
+        };
+        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
+            continue;
+        };
+
+        let w_a = if a.2.is_some() {
+            0.0
+        } else {
+            a.1.map_or(0.0, |m| m.inv())
+        };
+        let w_b = if b.2.is_some() {
+            0.0
+        } else {
+            b.1.map_or(0.0, |m| m.inv())
+        };
+        let w_sum = w_a + w_b;
+        if w_sum <= 0.0 {
+            continue;
+        }
+
+        if let Some((normal, depth)) = collide_shapes(a.0.0, shape_a, b.0.0, shape_b) {
+            let impulse = (depth / w_sum) * normal;
+            a.0.0 -= w_a * impulse;
+            b.0.0 += w_b * impulse;
+            contacts.0.push((entity_a, entity_b, normal));
+        }
+    }
+}
+```
+
+`cargo check` passes cleanly! Drop a pile of `DynamicBoxBundle` crates onto a static floor right now and they already land, bounce, collide with marbles, and stack without tunneling!
 
 ### 4. Hitting v1's Limitation: Knowing *Which Way* to Push, Not *Where* We Hit
 
@@ -250,8 +449,10 @@ Let's upgrade our narrowphase return type from `(Vec2, f32)` to a 1- or 2-point 
 
 ## Step 3: Iterate to `ContactManifold` — Sutherland-Hodgman Edge Clipping
 
-Start by defining `ContactPoint` and `ContactManifold` in your collision module (following strict information hiding, we include only `point` and `penetration` right now—no premature lever-arm fields until Chapter 05 needs them):
+Start by inserting `ContactPoint` and `ContactManifold` into `src/collision.rs` right above `CollisionPairs` (following strict information hiding, we include only `point` and `penetration` right now—no premature lever-arm fields until Chapter 05 needs them):
 
+**📄 File: `my_xpbd/src/collision.rs` (insert `ContactPoint` and `ContactManifold` right above `CollisionPairs`)**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="struct CollisionPairs" -->
 ```rust
 /// Single contact point on a manifold (v1: world-space position and normal penetration depth).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -280,7 +481,92 @@ impl ContactManifold {
 }
 ```
 
-Wrapping `collide_circle_circle` and `collide_circle_aabb` in `ContactManifold` takes two lines each (placing `point` halfway across the overlap along `normal`). The real geometric craft lies in **finding the 1 or 2 shared contact points of two overlapping boxes** using 2D **Sutherland-Hodgman Reference / Incident Face Clipping**. Rather than dumping a 100-line block on the page, let's build it cleanly in two bite-sized pieces: **Step 3a** (a 22-line segment clipper) and **Step 3b** (reference/incident face assembly).
+Next, upgrade `collide_circle_circle` and `collide_circle_aabb` in `src/collision.rs` to return `Option<ContactManifold>` (placing `point` halfway across the overlap along `normal`—at `pos_a + n * (radius_a - 0.5 * depth)` for circle-circle, and `box_surface_point + normal * (0.5 * penetration)` for circle-box):
+
+**📄 File: `my_xpbd/src/collision.rs` (replace `collide_circle_circle` to return `Option<ContactManifold>`)**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_circle_circle" -->
+```rust
+pub fn collide_circle_circle(
+    pos_a: Vec2,
+    radius_a: f32,
+    pos_b: Vec2,
+    radius_b: f32,
+) -> Option<ContactManifold> {
+    let ab = pos_b - pos_a;
+    let combined_radius = radius_a + radius_b;
+    let dist_sq = ab.length_squared();
+    if dist_sq >= combined_radius * combined_radius {
+        return None;
+    }
+
+    let (normal, penetration, point) = if dist_sq > 1e-12 {
+        let dist = dist_sq.sqrt();
+        let n = ab / dist;
+        let depth = combined_radius - dist;
+        (n, depth, pos_a + n * (radius_a - 0.5 * depth))
+    } else {
+        (Vec2::Y, combined_radius, pos_a)
+    };
+
+    Some(ContactManifold {
+        normal,
+        points: vec![ContactPoint { point, penetration }],
+    })
+}
+```
+
+**📄 File: `my_xpbd/src/collision.rs` (replace `collide_circle_aabb` to compute the surface contact midpoint and return `Option<ContactManifold>`)**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_circle_aabb" -->
+```rust
+pub fn collide_circle_aabb(
+    circle_pos: Vec2,
+    circle_radius: f32,
+    box_pos: Vec2,
+    box_size: Vec2,
+) -> Option<ContactManifold> {
+    let half = box_size * 0.5;
+    let local_c = circle_pos - box_pos;
+    let clamped = local_c.clamp(-half, half);
+    let delta = local_c - clamped;
+    let dist_sq = delta.length_squared();
+
+    let (normal, penetration, local_point) = if dist_sq > 1e-12 {
+        if dist_sq >= circle_radius * circle_radius {
+            return None;
+        }
+        let dist = dist_sq.sqrt();
+        (-delta / dist, circle_radius - dist, clamped)
+    } else {
+        let dx = half.x - local_c.x.abs();
+        let dy = half.y - local_c.y.abs();
+        if dx < dy {
+            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+            (
+                Vec2::new(-out_x, 0.0),
+                circle_radius + dx,
+                Vec2::new(out_x * half.x, local_c.y),
+            )
+        } else {
+            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+            (
+                Vec2::new(0.0, -out_y),
+                circle_radius + dy,
+                Vec2::new(local_c.x, out_y * half.y),
+            )
+        }
+    };
+
+    let box_surface_point = box_pos + local_point;
+    let point = box_surface_point + normal * (0.5 * penetration);
+
+    Some(ContactManifold {
+        normal,
+        points: vec![ContactPoint { point, penetration }],
+    })
+}
+```
+
+Now comes the real geometric craft: **finding the 1 or 2 shared contact points of two overlapping boxes** using 2D **Sutherland-Hodgman Reference / Incident Face Clipping**. Rather than dumping a 100-line block on the page, let's build it cleanly in two bite-sized pieces: **Step 3a** (a 22-line segment clipper) and **Step 3b** (reference/incident face assembly).
 
 ![Reference vs incident face selection and Sutherland-Hodgman side-plane clipping for 1-point and 2-point manifolds](images/svg/sutherland-hodgman-clipping.svg)
 
@@ -288,8 +574,10 @@ Wrapping `collide_circle_circle` and `collide_circle_aabb` in `ContactManifold` 
 
 Suppose a boundary wall defines the valid half-space $\mathbf{p} \cdot \mathbf{n}_{\text{plane}} \le \text{max\_offset}$ (points $\le \text{max\_offset}$ lie inside; points $> \text{max\_offset}$ stick out past the wall). Given a line segment `segment = [v0, v1]`, how do we chop off whatever sticks past the wall?
 
-Type this 22-line helper first, then trace every branch:
+Insert this 22-line helper into `src/collision.rs` right above `collide_box_box`, then trace every branch:
 
+**📄 File: `my_xpbd/src/collision.rs` (insert `clip_segment_to_line` right above `collide_box_box`)**
+<!-- @step file="src/collision.rs" action="insert_before_item" item="fn collide_box_box" -->
 ```rust
 /// Clip a 2D line segment `[v0, v1]` against the half-space `p · plane_normal <= max_offset`,
 /// returning up to 2 kept endpoints and the valid vertex count (`0`, `1`, or `2`).
@@ -359,9 +647,12 @@ flowchart TD
     SAT --> Clip
 ```
 
-Here is `collide_box_box` v2 with `// <-- NEW:` markers showing every addition onto Step 2:
+Now replace `collide_box_box` in `src/collision.rs` with `v2`, showing `// <-- NEW:` markers on every addition onto Step 2:
 
+**📄 File: `my_xpbd/src/collision.rs` (replace `collide_box_box` with `v2` returning `Option<ContactManifold>`)**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_box_box" -->
 ```rust
+#[allow(clippy::too_many_arguments)]
 pub fn collide_box_box(
     pos_a: Vec2,
     u_a: Vec2,
@@ -455,7 +746,10 @@ pub fn collide_box_box(
         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
         return Some(ContactManifold {
             normal,
-            points: vec![ContactPoint { point: fallback_pt, penetration: min_overlap }],
+            points: vec![ContactPoint {
+                point: fallback_pt,
+                penetration: min_overlap,
+            }],
         });
     }
 
@@ -480,7 +774,10 @@ pub fn collide_box_box(
 
     if points.is_empty() {
         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
-        points.push(ContactPoint { point: fallback_pt, penetration: min_overlap });
+        points.push(ContactPoint {
+            point: fallback_pt,
+            penetration: min_overlap,
+        });
     }
 
     Some(ContactManifold { normal, points })
@@ -499,10 +796,47 @@ Walk carefully through the **three geometric subtleties** in Stages ①–④:
    - In a corner-into-face impact, one clipped endpoint sits behind the face (`depth > 0`, kept) while the other floats outside in open air (`depth < 0`, discarded)—naturally emitting **1 contact point**!
    - In a flat face-on-face stack, both trimmed endpoints lie behind the reference face (`depth >= 0`, both kept)—naturally emitting **2 symmetric corner support points**!
 
-### Wire `ContactManifold` into `solve_positions` & Spot the Shelf-Ledge Mystery
+### Wire `ContactManifold` into `collide_shapes`, `solve_positions` & `examples/part4_dynamic_boxes.rs`
 
-Update `collide_shapes` to return `Option<ContactManifold>` and resolve `manifold.deepest()` inside `solve_positions`:
+Update `collide_shapes` in `src/collision.rs` to return `Option<ContactManifold>`, then update `solve_positions` in `src/solver.rs` to push along `manifold.deepest()`:
 
+**📄 File: `my_xpbd/src/collision.rs` (replace `collide_shapes` to return `Option<ContactManifold>` and negate `manifold.normal` on `(Box, Circle)`)**
+<!-- @step file="src/collision.rs" action="replace_item" item="fn collide_shapes" -->
+```rust
+pub fn collide_shapes(
+    pos_a: Vec2,
+    shape_a: Collider,
+    pos_b: Vec2,
+    shape_b: Collider,
+) -> Option<ContactManifold> {
+    match (shape_a, shape_b) {
+        (Collider::Circle { radius: r_a }, Collider::Circle { radius: r_b }) => {
+            collide_circle_circle(pos_a, r_a, pos_b, r_b)
+        }
+        (Collider::Circle { radius }, Collider::Box { size }) => {
+            collide_circle_aabb(pos_a, radius, pos_b, size)
+        }
+        (Collider::Box { size }, Collider::Circle { radius }) => {
+            let mut manifold = collide_circle_aabb(pos_b, radius, pos_a, size)?;
+            manifold.normal = -manifold.normal;
+            Some(manifold)
+        }
+        (Collider::Box { size: size_a }, Collider::Box { size: size_b }) => collide_box_box(
+            pos_a,
+            Vec2::X,
+            Vec2::Y,
+            size_a,
+            pos_b,
+            Vec2::X,
+            Vec2::Y,
+            size_b,
+        ),
+    }
+}
+```
+
+**📄 File: `my_xpbd/src/solver.rs` (replace `solve_positions` to read `manifold.deepest()` and verify compilation)**
+<!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" check="compile" -->
 ```rust
 #[allow(clippy::type_complexity)]
 pub fn solve_positions(
@@ -523,11 +857,23 @@ pub fn solve_positions(
         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
             continue;
         };
-        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else { continue; };
-        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else { continue; };
+        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
+            continue;
+        };
+        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
+            continue;
+        };
 
-        let w_a = if a.2.is_some() { 0.0 } else { a.1.map_or(0.0, |m| m.inv()) };
-        let w_b = if b.2.is_some() { 0.0 } else { b.1.map_or(0.0, |m| m.inv()) };
+        let w_a = if a.2.is_some() {
+            0.0
+        } else {
+            a.1.map_or(0.0, |m| m.inv())
+        };
+        let w_b = if b.2.is_some() {
+            0.0
+        } else {
+            b.1.map_or(0.0, |m| m.inv())
+        };
         let w_sum = w_a + w_b;
         if w_sum <= 0.0 {
             continue;
@@ -551,21 +897,153 @@ pub fn solve_positions(
 
 Note why translation-only `solve_positions` pushes once with `manifold.deepest()` instead of looping over `manifold.points`: when a flat crate sinks $1\,\text{mm}$ into the floor at both left and right corners, translating the crate upward by $1\,\text{mm}$ clears *both* corners at once—pushing $1\,\text{mm}$ per point would overshoot to $2\,\text{mm}$!
 
-Now try a quick experiment in your scene: place a narrow static shelf (`width = 3.0` centered at `x = 0.0`) and drop a `1.0 m`-wide `DynamicBoxBundle` from `x = 1.7`—so only $0.3\,\text{m}$ of its left base catches the shelf ledge while **$70\%$ of the crate overhangs thin air**!
+Now create `my_xpbd/examples/part4_dynamic_boxes.rs`—an arena with two staggered overhanging shelves between side walls and a deterministic spawner pouring an alternating cascade of `DynamicBoxBundle` crates and `ParticleBundle` marbles:
 
-Run `cargo run` and watch the comedy unfold: **the crate hits the shelf corner and perches dead-level in mid-air like an upright "ice-hockey brick," refusing to tip! Nudge it past `x = 2.0` and it slides straight down off the ledge like a frozen elevator without tilting a single degree!**
+**📄 File: `my_xpbd/examples/part4_dynamic_boxes.rs` (new file: mixed crate-and-marble cascade across staggered shelf ledges)**
+<!-- @step file="examples/part4_dynamic_boxes.rs" action="write" check="compile" -->
+```rust
+use bevy::prelude::*;
+use my_xpbd::*;
+
+#[derive(Resource)]
+struct MixedPourSpawner {
+    timer: Timer,
+    rng: u64,
+    count: u32,
+    ball_mesh: Handle<Mesh>,
+    box_mesh: Handle<Mesh>,
+    ball_mat: Handle<ColorMaterial>,
+    box_mat: Handle<ColorMaterial>,
+}
+
+/// Deterministic linear congruential generator (LCG) for reproducible mixed pours.
+fn next_rand(state: &mut u64) -> f32 {
+    *state = state
+        .wrapping_mul(6364136223846793005)
+        .wrapping_add(1442695040888963407);
+    ((*state >> 40) as u32) as f32 / ((1u32 << 24) as f32)
+}
+
+fn main() {
+    App::new()
+        .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.14)))
+        .add_plugins((DefaultPlugins, NewtonPlugin))
+        .add_systems(Startup, setup)
+        .add_systems(Update, (spawn_mixed_bodies, despawn_offscreen))
+        .run();
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    commands.spawn((
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection {
+            scale: 0.02,
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
+
+    let wall_mat = materials.add(Color::srgb(0.23, 0.29, 0.39));
+    // Floor, side walls, and two staggered overhanging shelves
+    let platforms = [
+        (Vec2::new(0.0, -5.2), Vec2::new(15.0, 0.9)),
+        (Vec2::new(-7.2, -1.5), Vec2::new(0.8, 8.0)),
+        (Vec2::new(7.2, -1.5), Vec2::new(0.8, 8.0)),
+        (Vec2::new(-2.8, 1.5), Vec2::new(4.2, 0.45)),
+        (Vec2::new(2.8, -0.5), Vec2::new(4.2, 0.45)),
+    ];
+
+    for (pos, size) in platforms {
+        commands.spawn((
+            Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
+            MeshMaterial2d(wall_mat.clone()),
+            Transform::from_translation(pos.extend(0.0)),
+            StaticBoxBundle {
+                pos: Pos(pos),
+                collider: BoxCollider::from_size(size),
+                restitution: Restitution(0.25),
+                ..default()
+            },
+        ));
+    }
+
+    commands.insert_resource(MixedPourSpawner {
+        timer: Timer::from_seconds(0.14, TimerMode::Repeating),
+        rng: 0x1234_5678_9ABC_DEF0,
+        count: 0,
+        ball_mesh: meshes.add(Circle::new(0.32)),
+        box_mesh: meshes.add(Rectangle::new(0.65, 0.65)),
+        ball_mat: materials.add(Color::srgb(0.22, 0.80, 0.96)),
+        box_mat: materials.add(Color::srgb(0.98, 0.64, 0.22)),
+    });
+}
+
+fn spawn_mixed_bodies(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut spawner: ResMut<MixedPourSpawner>,
+    active: Query<Entity, (With<Pos>, Without<StaticBody>)>,
+) {
+    spawner.timer.tick(time.delta());
+    if !spawner.timer.just_finished() || active.iter().count() >= 140 {
+        return;
+    }
+
+    let rx = (next_rand(&mut spawner.rng) - 0.5) * 4.5;
+    let vx = (next_rand(&mut spawner.rng) - 0.5) * 1.6;
+    let pos = Vec2::new(rx, 5.5);
+    let vel = Vec2::new(vx, -0.6);
+    spawner.count += 1;
+
+    if spawner.count.is_multiple_of(2) {
+        commands.spawn((
+            Mesh2d(spawner.box_mesh.clone()),
+            MeshMaterial2d(spawner.box_mat.clone()),
+            Transform::from_translation(pos.extend(0.0)),
+            DynamicBoxBundle {
+                collider: BoxCollider::new(0.65, 0.65),
+                restitution: Restitution(0.2),
+                ..DynamicBoxBundle::new_with_pos_and_vel(pos, vel)
+            },
+        ));
+    } else {
+        commands.spawn((
+            Mesh2d(spawner.ball_mesh.clone()),
+            MeshMaterial2d(spawner.ball_mat.clone()),
+            Transform::from_translation(pos.extend(0.0)),
+            ParticleBundle {
+                collider: CircleCollider::new(0.32),
+                restitution: Restitution(0.4),
+                ..ParticleBundle::new_with_pos_and_vel(pos, vel)
+            },
+        ));
+    }
+}
+
+fn despawn_offscreen(
+    mut commands: Commands,
+    query: Query<(Entity, &Pos), Without<StaticBody>>,
+) {
+    for (entity, pos) in &query {
+        if pos.0.y < -15.0 {
+            commands.entity(entity).despawn();
+        }
+    }
+}
+```
+
+Run `cargo run --example part4_dynamic_boxes` and watch the inner shelf ledges (`x = -0.7` and `x = 0.7`): **orange crates catch the very tip of a shelf corner with $80\%$ of their width overhanging thin air, yet perch dead-level like upright "ice-hockey bricks" refusing to tip! When an incoming marble bumps one past the edge, it glides straight down like a frozen elevator without tilting a single degree!**
 
 Why? Because our bodies still have only two translational degrees of freedom $(x, y)$—they cannot rotate yet! And those exact world-space `ContactPoint` coordinates we just clipped in Step 3b are the exact lever-arm anchors that will make overhanging crates tip and tumble in Chapter 05.
 
-```admonish note title="Mapping to Companion Repo Files (bevy_newton)"
-In the complete [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) crate, the code we just built maps directly to:
-- **`src/components.rs`**: `Collider` and `Collider::resolve`;
-- **`src/collision.rs`**: `ContactPoint`, `ContactManifold`, `clip_segment_to_line`, `collide_box_box`, and `collide_shapes` (where Chapter 05 adds `Rot` orientation arguments and `r_a, r_b` lever arms).
-
-Run the mixed crate-and-marble funnel demo (to reproduce our translation-only "frozen ice-hockey bricks" inside the finished repo, temporarily pass `inertia: MomentOfInertia::LOCKED` on `DynamicBoxBundle` in `examples/part4_dynamic_boxes.rs`):
-`cargo run --example part4_dynamic_boxes`
-
-This chapter corresponds to Part 4 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 4: Dynamic boxes](https://johanhelsing.studio/posts/physics-04-dynamic-boxes). The original leaned on an external geometry crate for contact points; this book hand-codes 4-axis SAT and edge clipping instead.
+```admonish note title="Complete Chapter Code & Verification"
+Typing through Steps 1–3 produces the exact standalone Chapter 04 reference crate in the repository:
+- **Standalone Chapter 04 Crate**: [**`chapters/ch04_dynamic_boxes`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch04_dynamic_boxes) (run `cargo run --example part4_dynamic_boxes` directly inside that folder to watch translation-only crates and overhanging "ice-hockey bricks")
+- **Direct Source Links**: [`src/collision.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch04_dynamic_boxes/src/collision.rs) · [`src/components.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch04_dynamic_boxes/src/components.rs) · [`examples/part4_dynamic_boxes.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch04_dynamic_boxes/examples/part4_dynamic_boxes.rs)
+- **Full 8-Chapter Integrated Crate**: Top-level [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) adds Chapter 05's `Rot` rotational torque solver and angled funnel shelves on top of this SAT clipper. This chapter corresponds to Part 4 of [Johan Helsing](https://johanhelsing.studio/)'s original series, [Physics engine - Part 4: Dynamic boxes](https://johanhelsing.studio/posts/physics-04-dynamic-boxes) (the original leaned on an external geometry crate for contact points; this book hand-codes 4-axis SAT and edge clipping instead).
 ```
 
 ---
@@ -654,8 +1132,8 @@ In 2D, **2 clipped endpoints** span an entire flat contact segment. In **3D engi
 
 ## Hands-On Experiments
 
-1. **Witness "ice-hockey bricks" vs. tumbling crates**:
-   Run `cargo run --example part4_dynamic_boxes`; then open `examples/part4_dynamic_boxes.rs` and temporarily add `inertia: MomentOfInertia::LOCKED` to `DynamicBoxBundle` to reproduce our translation-only overhanging bricks side by side with full rotation!
+1. **Witness overhanging "ice-hockey bricks" on the shelf ledges**:
+   Run `cargo run --example part4_dynamic_boxes` and watch crates landing near the inner edges of the staggered shelves (`x = -0.70` and `x = 0.70`)—as long as even a sliver of base overlaps the shelf, the crate perches dead-level over open air! Spawn an extra resting crate at `Vec2::new(-0.40, 3.0)` inside `setup` to test the exact millimeter overhang limit.
 2. **Jamming & arching with slender planks (`1.60 × 0.25`)**:
    Change both the rectangle mesh and `BoxCollider::new(0.65, 0.65)` in `part4_dynamic_boxes.rs` to `(1.60, 0.25)`. Watch long planks interlock into temporary arches across the narrow funnel throat before collapsing under incoming marbles.
 3. **Break the SAT normal sign flip on purpose**:

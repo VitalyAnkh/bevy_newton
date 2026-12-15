@@ -17,6 +17,17 @@
 3. **第 3 步（三代碰撞求解器大对决）**：亲手算一笔 60 Hz 硬弹簧 64 倍能量爆炸的真账，对比 `Box2D`/`Rapier` 的顺序冲量法与 XPBD / `TGS` 的位置投影路线。
 4. **第 4 步（对齐 `bevy_newton` 架构与全书八章蓝图）**：看清最终的多子步 ECS 调度全貌、Bevy `0.6` 到 `0.20` 的现代化改造，以及配套仓库 `bevy_newton` 的对照运行方式。
 
+完成本章第 1 步手敲后，你的 `my_xpbd/` 工程目录结构如下：
+
+```text
+my_xpbd/
+├── Cargo.toml        # <-- 新建：项目配置与 Bevy 0.20 依赖
+├── src/
+│   └── lib.rs        # <-- 新建：45 行最简物理内核（Pos、PrevPos、Mass、Gravity、NewtonPlugin）
+└── examples/
+    └── ball.rs       # <-- 新建：第一颗受重力抛物线运动的小球
+```
+
 ---
 
 ## 第 1 步：从 `cargo new` 手敲第一颗抛物线小球
@@ -28,8 +39,10 @@ cargo new --lib my_xpbd
 cd my_xpbd
 ```
 
-打开 `Cargo.toml`，把 Rust 版本设为 `2024`，引入最新的 [`bevy = "0.20"`](https://crates.io/crates/bevy)，并顺手加上一段开发期依赖优化配置（让 Bevy 渲染器在 Debug 模式下也能满帧流畅运行，而你自己的代码依然保持秒级增量编译）：
+打开 `Cargo.toml`，把 Rust 版本设为 `2024`，引入最新的 [`bevy = "0.20"`](https://crates.io/crates/bevy)，顺手加上开发期依赖优化配置（让 Bevy 渲染器在 Debug 模式下也能满帧流畅运行，而你自己的代码依然保持秒级增量编译），并在末尾加上空的 `[workspace]` 表以便该目录在任何位置都能作为独立工程编译：
 
+**📄 文件：`my_xpbd/Cargo.toml`（用以下内容完整替换默认生成的 `Cargo.toml`）**
+<!-- @step file="Cargo.toml" action="write" -->
 ```toml
 [package]
 name = "my_xpbd"
@@ -42,12 +55,16 @@ bevy = "0.20"
 # 优化第三方依赖（如 Bevy），保持本地物理代码快速编译
 [profile.dev.package."*"]
 opt-level = 3
+
+[workspace]
 ```
 
 ### 1. 编写 45 行最简物理内核（`src/lib.rs`）
 
 删掉 `src/lib.rs` 里默认生成的测试模板，亲手敲入下面这 45 行代码：
 
+**📄 文件：`my_xpbd/src/lib.rs`（删掉默认测试模板，完整写入最简物理内核）**
+<!-- @step file="src/lib.rs" action="write" -->
 ```rust
 use bevy::prelude::*;
 
@@ -131,6 +148,8 @@ impl Plugin for NewtonPlugin {
 
 新建 `examples` 文件夹并在里面创建 `examples/ball.rs`，在屏幕上架一台 2D 相机，向右上角斜抛出一颗青色小球：
 
+**📄 文件：`my_xpbd/examples/ball.rs`（新建示例文件，生成正交相机与抛物线小球）**
+<!-- @step file="examples/ball.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -333,10 +352,12 @@ flowchart TD
 7. **第 07 章：库仑静摩擦与动摩擦求解** —— 终结“万物溜冰”，逐行手敲材质接触点回溯、位置层静摩擦锥锁死与速度层动摩擦衰减，让木块稳稳停在 $25^\circ$ 斜坡上（`part7_friction`）。
 8. **第 08 章：柔度约束（Compliance）与引擎架构演进** —— 手敲 $\tilde{\alpha} = \alpha / h^2$ 柔度距离关节 `DistanceJoint` 搭出钟摆与七节悬索桥（`part8_joints_compliance`），最后梳理空间哈希/BVH、休眠岛、连续碰撞检测以及工业界七大引擎选型指南。
 
-````admonish note title="对照配套仓库 bevy_newton 完整源码"
-在你从零手敲自己的 `my_xpbd` 工程的同时，本书配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 已经把第 00～08 章的最终成型代码按职责整理成了清晰的模块化结构（`src/components.rs`、`integrator.rs`、`collision.rs`、`solver.rs`、`rotation.rs`、`friction.rs`、`debug.rs`、`builders.rs`），并为每一章配有独立可运行的对照示例（`part1` 至 `part8`）。你随时可以在配套仓库根目录运行全量单元测试与极简示例验收最终效果：
+````admonish note title="本章成品代码与对照验证"
+- **本章完整可运行工程**：[**`chapters/ch00_minimal_fall`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch00_minimal_fall)（包含与上文逐行一致的 [`Cargo.toml`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch00_minimal_fall/Cargo.toml)、[`src/lib.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch00_minimal_fall/src/lib.rs) 与 [`examples/ball.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch00_minimal_fall/examples/ball.rs)）。
+- **自动化手敲重放与无头物理校验**：在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 根目录运行以下命令，即可从空白目录自动重放本章代码块、验证编译并执行无头重力自由落体断言（也可随时运行完整引擎的全量测试与极简示例）：
 
 ```bash
+python3 book/scripts/verify_chapters.py --from 0 --upto 0
 cargo test
 cargo run --example simple
 ```

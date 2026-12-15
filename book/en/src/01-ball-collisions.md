@@ -15,14 +15,28 @@ Picking up directly from the `my_xpbd` files you typed in Chapter 00, we will no
 3. **Step 3 (Upgrade to the 4-Stage XPBD Loop for Crisp Elastic Bounce)**: Introduce `Vel`, `PreSolveVel`, `Restitution`, and `Contacts`, split the solver into `integrate -> solve_pos -> update_vel -> solve_vel`, unpack every sign and clamp inside `solve_vel`, and run a 3-lane billiard lab testing equal masses, `3 kg` vs. `1 kg`, and `e = 0` inelastic impacts.
 4. **Step 4 (Hand-Worked Arithmetic & Production Engine Deep-Dive)**: Trace `2 kg` vs. `1 kg` numbers through all four stages by hand, then compare how Unity/Godot/Unreal/Bevy implement fixed-timestep accumulators and how `Box2D`, `Rapier`, and `PhysX` handle velocity and resting bounce cutoffs.
 
+By the end of this chapter, your `my_xpbd/` directory tree grows to:
+
+```text
+my_xpbd/
+├── Cargo.toml
+├── src/
+│   └── lib.rs            # <-- MODIFIED: upgraded to our full 4-stage XPBD circle collision & bounce core
+└── examples/
+    ├── ball.rs           # (kept from Chapter 00)
+    └── balls.rs          # <-- NEW: two-ball lab (evolving from ghosting -> wet clay -> 3-lane billiard bounce)
+```
+
 ---
 
 ## Step 1: Adding `CircleCollider` & Watching Two Balls Ghost Through Each Other
 
 In Chapter 00's `examples/ball.rs`, spawning one ball meant manually typing `Pos`, `PrevPos(start_pos - initial_vel * DELTA_TIME)`, and `Mass` every time. Worse, our particle was still an infinitely tiny mathematical point (carrying only two translational coordinates $(x, y)$—**2 Degrees of Freedom / 2 DoF**). To collide, each ball needs a physical radius.
 
-Open `my_xpbd/src/lib.rs` and add an inverse-mass helper `Mass::inv()`, a `CircleCollider` component, and a `ParticleBundle` constructor right below `Mass`:
+Open `my_xpbd/src/lib.rs` and insert an inverse-mass helper `Mass::inv()`, a `CircleCollider` component, and a `ParticleBundle` constructor right below `impl Default for Mass`:
 
+**📄 File: `my_xpbd/src/lib.rs` (insert right below the `impl Default for Mass` block)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
 ```rust
 impl Mass {
     /// <-- NEW: inverse mass w = 1 / m; returns 0.0 for non-positive mass (foreshadowing Ch 02 static walls!)
@@ -76,6 +90,8 @@ impl ParticleBundle {
 
 Now create `examples/balls.rs`: disable gravity to mimic a flat billiard table, and launch two `0.5 m` balls head-on from `x = -3.5` and `x = +3.5` at `2.5 m/s`:
 
+**📄 File: `my_xpbd/examples/balls.rs` (create new two-ball head-on collision example)**
+<!-- @step file="examples/balls.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -156,8 +172,10 @@ Never write unguarded `ab.normalize()` or `ab / ab.length()`! If gameplay code s
 
 ![Standard Circle-Circle Normal vs. Coincident-Center (dist_sq == 0) Deterministic Fallback](images/svg/ch01-coincident-center-guard.svg)
 
-Add `solve_pos` to `my_xpbd/src/lib.rs` and slot it between `integrate` and `sync_transforms`:
+Insert `solve_pos` into `my_xpbd/src/lib.rs` right below `fn integrate`:
 
+**📄 File: `my_xpbd/src/lib.rs` (insert position solver `solve_pos` right below `fn integrate`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="fn integrate" -->
 ```rust
 fn solve_pos(mut query: Query<(&mut Pos, &CircleCollider, &Mass)>) {
     // Iterate over every unique unordered pair [(A), (B)]
@@ -197,6 +215,8 @@ fn solve_pos(mut query: Query<(&mut Pos, &CircleCollider, &Mass)>) {
 
 Add a zero-inverse-mass guard at the top of `integrate` and wire `solve_pos` into `NewtonPlugin::build`:
 
+**📄 File: `my_xpbd/src/lib.rs` (replace existing `fn integrate` to add the `w == 0.0` guard)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn integrate" -->
 ```rust
 fn integrate(mut query: Query<(&mut Pos, &mut PrevPos, &Mass)>, gravity: Res<Gravity>) {
     for (mut pos, mut prev_pos, mass) in &mut query {
@@ -211,7 +231,11 @@ fn integrate(mut query: Query<(&mut Pos, &mut PrevPos, &Mass)>, gravity: Res<Gra
         pos.0 += velocity * DELTA_TIME;
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `impl Plugin for NewtonPlugin` at the bottom of the file)**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
+```rust
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -302,6 +326,8 @@ $$
 
 Replace `my_xpbd/src/lib.rs` with this complete, self-contained 175-line four-stage engine (every iterative addition from Step 2 is marked with `<-- NEW`):
 
+**📄 File: `my_xpbd/src/lib.rs` (replace the entire `src/lib.rs` with our 4-stage XPBD core)**
+<!-- @step file="src/lib.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 
@@ -558,6 +584,8 @@ impl Plugin for NewtonPlugin {
 
 Update `examples/balls.rs` to test equal-mass elastic swap, `3 kg` vs. `1 kg` momentum transfer, and `e = 0` inelastic sticking side by side:
 
+**📄 File: `my_xpbd/examples/balls.rs` (replace `examples/balls.rs` with the 3-lane billiard collision lab)**
+<!-- @step file="examples/balls.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -698,13 +726,17 @@ $$
 
 ![Three-Stage Velocity Timeline for 2 kg vs. 1 kg Head-On Impact (e = 1.0 vs. e = 0.0)](images/svg/ch01-restitution-velocity-pass.svg)
 
-```admonish note title="Mapping to the Companion bevy_newton Repository"
-In the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) crate, the exact four-stage pipeline you just typed is organized cleanly into modules (run `cargo run --example part1_ball_collisions` to launch the companion 3-lane demo):
-- `src/components.rs` — `Pos`, `PrevPos`, `Vel`, `PreSolveVel`, `Mass`, `Restitution`, `CircleCollider`, `Gravity`;
-- `src/integrator.rs` — `integrate`, `update_velocities`, `sync_transforms`;
-- `src/collision.rs` — `collide_circle_circle` (computing circle-circle overlap depth and unit normal);
-- `src/solver.rs` — `solve_positions` and `solve_velocities`.
+````admonish note title="Complete Chapter Code & Verification"
+- **Finished standalone crate for this chapter**: [**`chapters/ch01_ball_collisions`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch01_ball_collisions) (containing the complete [`src/lib.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch01_ball_collisions/src/lib.rs) and 3-lane [`examples/balls.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch01_ball_collisions/examples/balls.rs) you just typed).
+- **Automated build-along replay & momentum check**: from the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) repository root, replay Chapters 00–01 step by step and run headless elastic and inelastic momentum/energy tests (or launch the companion showcase `part1_ball_collisions`):
+
+```bash
+python3 book/scripts/verify_chapters.py --from 0 --upto 1
+cargo run --example part1_ball_collisions
 ```
+
+In `bevy_newton`'s multi-module layout, our four-stage loop maps cleanly onto `src/components.rs` (state & collider components), `src/integrator.rs` (`integrate` / `update_velocities` / `sync_transforms`), `src/collision.rs` (`collide_circle_circle`), and `src/solver.rs` (`solve_positions` / `solve_velocities`).
+````
 
 ---
 

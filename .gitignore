@@ -1,5 +1,7 @@
 # Rust / Cargo build artifacts
 /target/
+/chapters/*/target/
+/chapters/*/Cargo.lock
 
 # mdBook build outputs and synced image directories
 /book/dist/

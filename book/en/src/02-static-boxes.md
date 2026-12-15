@@ -15,6 +15,19 @@ Building directly on top of the 175-line `my_xpbd` crate you just typed in Chapt
 3. **Step 3 (Wire into One Unified Velocity Solver & Code the Marble Pour)**: Connect `solve_pos_static_boxes` into `NewtonPlugin`, upgrade `solve_vel` so one system handles both ball-ball and ball-wall bounces, and hand-type `examples/marble_pour.rs` pouring 180 colorful marbles down stepped shelves into a catch basin!
 4. **Step 4 (Collision Dispatch Recap & How Production Engines Do It)**: Review how our dual narrowphase passes feed one unified `solve_vel` and map onto `bevy_newton`, then explore `Dynamic` / `Static` / `Kinematic` elevators, the Collider Shape Zoo, the notorious Tile-Seam Ghost Collision bug, and 3-tier Continuous Collision Detection (CCD).
 
+By the end of this chapter, your `my_xpbd/` directory tree grows to:
+
+```text
+my_xpbd/
+├── Cargo.toml
+├── src/
+│   └── lib.rs                # <-- MODIFIED: adds StaticBody, BoxCollider, collide_circle_aabb & unified solve_vel
+└── examples/
+    ├── ball.rs               # (kept from Chapter 00)
+    ├── balls.rs              # (kept from Chapter 01)
+    └── marble_pour.rs        # <-- NEW: 180-marble waterfall pouring across staggered shelves into a U-basin
+```
+
 ---
 
 ## Step 1: Why Static Walls Use Inverse Mass $w = 0$ Instead of `f32::INFINITY`
@@ -40,8 +53,10 @@ Dynamic Ball $A$ automatically takes **$100\%$** of the pushout ($\Delta \mathbf
 
 Better yet, an immovable wall never needs `PrevPos`, `Vel`, or `PreSolveVel` components—we simply mark it with `StaticBody` and **keep `Restitution`** so a rubber bumper (`Restitution(0.8)`) bounces harder than a deadened floor (`Restitution::ZERO`).
 
-Open `my_xpbd/src/lib.rs` from Chapter 01 and add `Mass::STATIC`, `StaticBody`, `BoxCollider` (storing full width `size.x` and full height `size.y`), and `StaticBoxBundle`:
+Open `my_xpbd/src/lib.rs` from Chapter 01 and add `Mass::STATIC`, `StaticBody`, `BoxCollider` (storing full width `size.x` and full height `size.y`), and `StaticBoxBundle` in their natural positions:
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `impl Mass` to add `Mass::STATIC`)**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Mass" -->
 ```rust
 impl Mass {
     pub const STATIC: Self = Self(0.0); // <-- NEW: static mass constant; inv() returns 0.0
@@ -54,11 +69,19 @@ impl Mass {
         }
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (insert `StaticBody` right below `impl Default for Mass`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+```rust
 /// <-- NEW: marker for immovable static bodies (skipped by integration, effective w = 0)
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct StaticBody;
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (insert `BoxCollider` right below `impl Default for CircleCollider`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for CircleCollider" -->
+```rust
 /// <-- NEW: axis-aligned rectangular collider (`size.x` = full width, `size.y` = full height, in m)
 #[derive(Component, Debug, Clone, Copy)]
 pub struct BoxCollider {
@@ -87,7 +110,11 @@ impl Default for BoxCollider {
         Self { size: Vec2::ONE }
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (insert `StaticBoxBundle` right below `impl ParticleBundle`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl ParticleBundle" check="compile" -->
+```rust
 /// <-- NEW: static box bundle (position, collider, and restitution—zero velocity components!)
 #[derive(Bundle, Default)]
 pub struct StaticBoxBundle {
@@ -166,8 +193,10 @@ $$
 
 ### Typing `collide_circle_aabb` into `src/lib.rs`
 
-Add `collide_circle_aabb` to `my_xpbd/src/lib.rs`, matching every line we just unpacked:
+Insert `collide_circle_aabb` into `my_xpbd/src/lib.rs` right below `pub struct Contacts`, matching every line we just unpacked:
 
+**📄 File: `my_xpbd/src/lib.rs` (insert `collide_circle_aabb` right below `pub struct Contacts`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="struct Contacts" check="compile" -->
 ```rust
 /// Narrowphase Circle (Body A) vs. axis-aligned Box (Body B).
 /// Returns `Some((normal, penetration))` with `normal` pointing Circle A -> Box B.
@@ -237,8 +266,10 @@ Now let's wire static boxes into `my_xpbd/src/lib.rs` with three small, clean up
 3. **Make one unified `solve_vel` handle both ball-ball and ball-wall bounces!**
    Instead of duplicating a separate `StaticContacts` resource and `solve_vel_statics` function (as in [Johan Helsing's 2022 Part 2 tutorial](https://johanhelsing.studio/posts/physics-02-static-boxes)), wrap `Vel` and `Mass` in `Option<...>` and query `Has<StaticBody>`: whenever an entity has `StaticBody`, its inverse mass is `0.0` and its velocity defaults to `Vec2::ZERO`. The exact same impulse formula handles both dynamic and static collisions!
 
-Update the systems and `NewtonPlugin` in `my_xpbd/src/lib.rs` (every iterative change from Chapter 01 is marked with `<-- NEW`):
+Update the systems and `NewtonPlugin` in `my_xpbd/src/lib.rs` item by item (`sync_transforms` stays unchanged; every iterative change from Chapter 01 is marked with `<-- NEW`):
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `fn integrate` to add the `Without<StaticBody>` filter)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn integrate" -->
 ```rust
 fn integrate(
     mut query: Query<
@@ -257,7 +288,11 @@ fn integrate(
         pre_solve_vel.0 = vel.0;
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `fn solve_pos` with `clear_contacts`, `solve_pos_balls`, and `solve_pos_static_boxes`)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn solve_pos" -->
+```rust
 /// <-- NEW: clear Contacts once per tick before both position solvers append to it
 fn clear_contacts(mut contacts: ResMut<Contacts>) {
     contacts.0.clear();
@@ -322,10 +357,13 @@ fn solve_pos_static_boxes(
         }
     }
 }
+```
 
-fn update_vel(
-    mut query: Query<(&Pos, &PrevPos, &mut Vel, &Mass), Without<StaticBody>>, // <-- NEW filter
-) {
+**📄 File: `my_xpbd/src/lib.rs` (replace `fn update_vel` to add `Without<StaticBody>`)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn update_vel" -->
+```rust
+// <-- NEW: add Without<StaticBody> filter to query
+fn update_vel(mut query: Query<(&Pos, &PrevPos, &mut Vel, &Mass), Without<StaticBody>>) {
     for (pos, prev_pos, mut vel, mass) in &mut query {
         if mass.inv() == 0.0 {
             continue;
@@ -333,8 +371,13 @@ fn update_vel(
         vel.0 = (pos.0 - prev_pos.0) / DELTA_TIME;
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `fn solve_vel` with our unified `Option` + `Has<StaticBody>` solver)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn solve_vel" -->
+```rust
 /// Unified velocity solver: handles both ball-ball and ball-static-box restitution!
+#[allow(clippy::type_complexity)]
 fn solve_vel(
     mut query: Query<(
         Option<&mut Vel>,     // <-- NEW: static boxes omit Vel, wrapped in Option
@@ -396,16 +439,11 @@ fn solve_vel(
         }
     }
 }
+```
 
-fn sync_transforms(mut query: Query<(&mut Transform, &Pos)>) {
-    for (mut transform, pos) in &mut query {
-        transform.translation = pos.0.extend(0.0);
-    }
-}
-
-#[derive(Default)]
-pub struct NewtonPlugin;
-
+**📄 File: `my_xpbd/src/lib.rs` (replace `impl Plugin for NewtonPlugin` at the bottom of the file)**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
+```rust
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -434,6 +472,8 @@ Notice why `solve_pos_static_boxes` can use a simple nested `for` loop instead o
 
 Create `my_xpbd/examples/marble_pour.rs`: build a U-shaped catch basin below three staggered shelves, include a 5-line deterministic LCG helper `next_unit_f32` (so we don't even need an external `rand` crate!), and pour a colorful marble every `0.07` seconds:
 
+**📄 File: `my_xpbd/examples/marble_pour.rs` (create new Marble Pour demo file)**
+<!-- @step file="examples/marble_pour.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -523,7 +563,7 @@ fn pour_marbles(
     mut commands: Commands,
     time: Res<Time>,
     mut spawner: ResMut<MarbleSpawner>,
-    marbles: Query<Entity, Without<StaticBody>>,
+    marbles: Query<Entity, (With<Pos>, Without<StaticBody>)>,
 ) {
     spawner.timer.tick(time.delta());
     if !spawner.timer.just_finished() || marbles.iter().count() >= 180 {
@@ -586,11 +626,16 @@ flowchart LR
     Balls & Ext & Int --> CList["Contacts(A, B, n)<br/>update_vel → Unified solve_vel<br/>(Has&lt;StaticBody&gt; ⇒ w = 0)"]
 ```
 
-````admonish note title="Mapping to the Companion bevy_newton Repository"
-In the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) crate, run `cargo run --release --example part2_static_boxes` to launch the finished showcase:
-- `src/components.rs` — `StaticBody`, `BoxCollider`, and `Mass::STATIC`;
-- `src/collision.rs` — circle-vs-box narrowphase (combining the exact `clamp` and `dx / dy` shallowest-face rescue you just typed with unified shape dispatch from **Chapter 04** and tilted-shelf local rotation from **Chapter 05**!);
-- `src/solver.rs` — unified inverse-mass position and velocity solvers handling $w > 0$ and $w = 0$ identically.
+````admonish note title="Complete Chapter Code & Verification"
+- **Finished standalone crate for this chapter**: [**`chapters/ch02_static_boxes`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch02_static_boxes) (containing the complete [`src/lib.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch02_static_boxes/src/lib.rs) and [`examples/marble_pour.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch02_static_boxes/examples/marble_pour.rs) you just typed).
+- **Automated build-along replay & interior-rescue check**: from the companion [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) repository root, replay Chapters 00–02 step by step and run headless static-box rebound and deep-interior shallowest-face escape assertions (or launch the tilted-shelf companion showcase `part2_static_boxes`):
+
+```bash
+python3 book/scripts/verify_chapters.py --from 0 --upto 2
+cargo run --release --example part2_static_boxes
+```
+
+In `bevy_newton`, our routines map directly onto `src/components.rs` (`StaticBody`, `BoxCollider`, `Mass::STATIC`), `src/collision.rs` (combining the exact `clamp` and `dx / dy` shallowest-face rescue you just typed with unified shape dispatch from Chapter 04 and tilted-shelf local rotation from Chapter 05), and `src/solver.rs` (unified inverse-mass position and velocity solvers).
 ````
 
 ---

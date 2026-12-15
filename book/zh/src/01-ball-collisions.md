@@ -15,14 +15,28 @@
 3. **第 3 步（拆出四阶段 XPBD 循环，做出清脆台球反弹）**：引入 `Vel`、`PreSolveVel`、`Restitution` 与 `Contacts`，把单函数积分升级为 `integrate -> solve_pos -> update_vel -> solve_vel` 四步流水线，逐行讲透速度反射符号与防吸附钳制，在三条平行轨道上同时跑通等质量、不等质量与完全非弹性对撞。
 4. **第 4 步（纸笔手算验算与工业界视野）**：用一组真实数字把 $2\,\text{kg}$ 对 $1\,\text{kg}$ 的四个阶段从头算到尾，再横向拆解 Unity/Unreal/Godot/Bevy 的固定时间步累加器与 `Box2D`/`Rapier`/`PhysX` 的速度及微弹跳设计。
 
+本章手敲完成后，你的 `my_xpbd/` 工程目录结构演进如下：
+
+```text
+my_xpbd/
+├── Cargo.toml
+├── src/
+│   └── lib.rs            # <-- 修改：升级为完整的四阶段 XPBD 双圆碰撞与弹性反射内核
+└── examples/
+    ├── ball.rs           # （保留自序章）
+    └── balls.rs          # <-- 新建：双球对撞实验台（从幽灵穿模、湿泥贴合升级至三轨道台球反弹）
+```
+
 ---
 
 ## 第 1 步：打包 `ParticleBundle` 并复现双球幽灵穿模
 
 在序章的 `examples/ball.rs` 里，生成一颗球要手动写 `Pos`、`PrevPos(start_pos - initial_vel * DELTA_TIME)` 和 `Mass` 三个组件，既啰嗦又容易漏算 `DELTA_TIME`。而且到目前为止，我们的物体在物理世界里只是一个没有体积的几何点（只有位置 $(x, y)$ **两个平动自由度，2 DoF**）；想让两颗球撞上，至少得告诉引擎每颗球的半径有多大。
 
-打开 `my_xpbd/src/lib.rs`，在 `Mass` 下方新增圆形碰撞体组件 `CircleCollider`（给 `Mass` 顺手补一个后面马上要用的求逆质量方法 `inv()`）以及一键打包初速度的 `ParticleBundle`：
+打开 `my_xpbd/src/lib.rs`，在 `impl Default for Mass` 下方新增求逆质量方法 `Mass::inv()`、圆形碰撞体组件 `CircleCollider` 以及一键打包初速度的 `ParticleBundle`：
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for Mass` 代码块下方插入以下代码）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
 ```rust
 impl Mass {
     /// <-- 新增: 计算逆质量 w = 1 / m；非正数返回 0.0（为第 02 章推不动的静态墙埋下伏笔！）
@@ -76,6 +90,8 @@ impl ParticleBundle {
 
 现在新建一个示例文件 `examples/balls.rs`：把重力设为零（模拟光滑的俯视角台球桌），在 `x = -3.5` 和 `x = +3.5` 各放一颗半径 `0.5` 米的小球，让它们以 `2.5 m/s` 迎面对冲：
 
+**📄 文件：`my_xpbd/examples/balls.rs`（新建双球水平对撞示例文件）**
+<!-- @step file="examples/balls.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -156,8 +172,10 @@ $$
 
 ![双圆常规重叠法线与圆心完全重合奇点（dist_sq == 0）保护对比](images/svg/ch01-coincident-center-guard.svg)
 
-现在把这段推导敲进 `src/lib.rs`。新增 `solve_pos` 函数，并把它插进 `NewtonPlugin` 的 `integrate` 与 `sync_transforms` 之间：
+现在把这段推导敲进 `src/lib.rs`。在 `fn integrate` 下方新增 `solve_pos` 函数：
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `fn integrate` 函数下方插入位置求解系统 `solve_pos`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="fn integrate" -->
 ```rust
 fn solve_pos(mut query: Query<(&mut Pos, &CircleCollider, &Mass)>) {
     // 遍历所有不重复的无序实体对 [(A), (B)]
@@ -197,6 +215,8 @@ fn solve_pos(mut query: Query<(&mut Pos, &CircleCollider, &Mass)>) {
 
 同时在 `integrate` 开头补上一行逆质量为零时的跳过判断，并把 `solve_pos` 插进 `NewtonPlugin::build` 的系统链中：
 
+**📄 文件：`my_xpbd/src/lib.rs`（用带 `w == 0.0` 保护的新版替换原有的 `fn integrate` 函数）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn integrate" -->
 ```rust
 fn integrate(mut query: Query<(&mut Pos, &mut PrevPos, &Mass)>, gravity: Res<Gravity>) {
     for (mut pos, mut prev_pos, mass) in &mut query {
@@ -211,7 +231,11 @@ fn integrate(mut query: Query<(&mut Pos, &mut PrevPos, &Mass)>, gravity: Res<Gra
         pos.0 += velocity * DELTA_TIME;
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（替换文件末尾的 `impl Plugin for NewtonPlugin`，串联 `solve_pos`）**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
+```rust
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -306,6 +330,8 @@ $$
 
 把升级后的四阶段代码敲进 `my_xpbd/src/lib.rs`（注意注释里标出的 `<-- 新增` 改动点，全部代码仅 175 行，可直接整篇替换编译）：
 
+**📄 文件：`my_xpbd/src/lib.rs`（用完整的四阶段 XPBD 内核替换整个 `src/lib.rs`）**
+<!-- @step file="src/lib.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 
@@ -562,6 +588,8 @@ impl Plugin for NewtonPlugin {
 
 把 `examples/balls.rs` 升级为上、中、下三条平行实验轨道，一次性同屏检验三种经典碰撞：
 
+**📄 文件：`my_xpbd/examples/balls.rs`（用三轨道对比实验场景替换 `examples/balls.rs`）**
+<!-- @step file="examples/balls.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
@@ -704,13 +732,17 @@ $$
 
 ![2 kg 重球与 1 kg 轻球对撞三阶段速度演化对比（e = 1.0 与 e = 0.0）](images/svg/ch01-restitution-velocity-pass.svg)
 
-```admonish note title="对照配套仓库 bevy_newton 完整源码"
-在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，本章手敲的四阶段代码按职责拆分在以下模块中，你可以直接运行 `cargo run --example part1_ball_collisions` 查看完全一致的三轨道效果：
-- `src/components.rs`：`Pos`、`PrevPos`、`Vel`、`PreSolveVel`、`Mass`、`Restitution`、`CircleCollider`、`Gravity`；
-- `src/integrator.rs`：`integrate`、`update_velocities`、`sync_transforms`；
-- `src/collision.rs`：`collide_circle_circle`（计算双圆重叠深度与单位法线）；
-- `src/solver.rs`：`solve_positions` 与 `solve_velocities`。
+````admonish note title="本章成品代码与对照验证"
+- **本章完整可运行工程**：[**`chapters/ch01_ball_collisions`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch01_ball_collisions)（包含手敲成型的 [`src/lib.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch01_ball_collisions/src/lib.rs) 与三轨道实验场景 [`examples/balls.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch01_ball_collisions/examples/balls.rs)）。
+- **自动化手敲重放与动量守恒校验**：在配套仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 根目录运行以下命令，即可从第 00 章一路自动重放至本章末尾，并对完全弹性与完全非弹性碰撞执行无头动量/动能守恒测试（或运行成品模块化引擎的对应示例 `part1_ball_collisions`）：
+
+```bash
+python3 book/scripts/verify_chapters.py --from 0 --upto 1
+cargo run --example part1_ball_collisions
 ```
+
+在配套仓库的模块化结构中，本章的四阶段代码按职责对应到：`src/components.rs`（状态与碰撞体组件）、`src/integrator.rs`（`integrate` / `update_velocities` / `sync_transforms`）、`src/collision.rs`（`collide_circle_circle`）与 `src/solver.rs`（`solve_positions` / `solve_velocities`）。
+````
 
 ---
 

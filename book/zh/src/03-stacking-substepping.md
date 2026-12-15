@@ -6,23 +6,40 @@
 
 ![高塔堆叠对比：大步长单步挤压坍塌 vs 多子步稳如磐石](images/ch03-tower-stacking.png)
 
-### 本章手敲路线图
+### 本章手敲路线图与目录结构
 
-为了把这座软塌塌的球塔锻造成纹丝不动的刚体柱，本章我们将分四步亲手改造刚刚写好的第 02 章引擎：
+为了把这座软塌塌的球塔锻造成纹丝不动的刚体柱，同时避免第 02 章的单文件 `src/lib.rs` 膨胀成上千行巨石，本章我们将先把工程拆分为清晰的四大子模块，再分四步完成子步求解与宽相加速：
 
-1. **第 1 步：复现坍塌现场与病根定位**——写一个 10 层圆球堆叠测试场景，慢放拆解为什么 60 Hz 单步逐对松弛既传不上地板支撑力，又会在 `(pos - prev_pos) / dt` 里放大伪速度。
-2. **第 2 步：手敲 [Bevy `0.20`](https://bevyengine.org/) 嵌套子步调度表（`PhysicsSubstepSchedule`）**——新增 `SubstepCount(12)` 与 `SubstepDt` 资源，逐行写下独占系统 `run_substep_schedule(world: &mut World)`，把每帧 $\frac{1}{60}\,\text{s}$ 切成 12 个 $\frac{1}{720}\,\text{s}$ 的高频物理子步。
-3. **第 3 步：手敲速度外扩宽相（`Aabb` + `CollisionPairs`）与零 `unsafe` 双体借用**——解决 300 颗球 $\times$ 12 子步引发的帧率暴跌，在子步循环外每帧收集一次带 `2.0 * dt * speed` 安全边距的候选对，并用 `bodies.get_many_mut([entity_a, entity_b])` 在子步内飞速求解。
-4. **第 4 步：手算 3 球堆叠真账与工业界视野**——对比 $N = 1$、$10$、$12$ 子步下的精确毫米级穿透衰减，跑通交互式高塔示例，再横向看看 [`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX) 与 [`MuJoCo`](https://mujoco.org/) 是如何解决堆叠与大质量比难题的。
+1. **第 1 步：复现坍塌现场与病根定位**——写一个 10 层圆球堆叠测试片段，慢放拆解为什么 60 Hz 单步逐对松弛既传不上地板支撑力，又会在 `(pos - prev_pos) / dt` 里放大伪速度。
+2. **第 2 步：模块化拆分与手敲 [Bevy `0.20`](https://bevyengine.org/) 嵌套子步调度表（`PhysicsSubstepSchedule`）**——拆分出 `src/components.rs`、`src/solver.rs` 与 `src/integrator.rs`，新增 `SubstepCount(12)` 与 `SubstepDt` 资源，逐行写下独占系统 `run_substep_schedule(world: &mut World)`，把每帧 $\frac{1}{60}\,\text{s}$ 切成 12 个 $\frac{1}{720}\,\text{s}$ 的高频物理子步。
+3. **第 3 步：手敲速度外扩宽相（`Aabb` + `CollisionPairs`）、零 `unsafe` 双体借用与高塔示例**——新建 `src/collision.rs` 在子步循环外每帧收集一次带 `2.0 * dt * speed` 安全边距的候选对，用 `bodies.get_many_mut([entity_a, entity_b])` 在子步内飞速求解，并在 `src/lib.rs` 与 `examples/part3_stacking.rs` 中组装跑通实时调参球塔。
+4. **第 4 步：手算 3 球堆叠真账与工业界视野**——对比 $N = 1$、$10$、$12$ 子步下的精确毫米级穿透衰减，再横向看看 [`Box2D`](https://box2d.org/)、[`Rapier`](https://rapier.rs/)、[`Jolt`](https://github.com/jrouwe/JoltPhysics)、[`PhysX 5`](https://github.com/NVIDIA-Omniverse/PhysX) 与 [`MuJoCo`](https://mujoco.org/) 是如何解决堆叠与大质量比难题的。
+
+完成本章后，你的 `my_xpbd/` 工作区目录结构将从单文件演进为标准多模块布局：
+
+```text
+my_xpbd/
+├── Cargo.toml                  # (沿用第 02 章，仅依赖 bevy = "0.20")
+├── src/
+│   ├── lib.rs                  # [本章重写] 模块导出、全局常量与双层调度插件 NewtonPlugin
+│   ├── components.rs           # [本章新建] 迁移基础组件，新增 SubstepCount、SubstepDt 与 Aabb
+│   ├── integrator.rs           # [本章新建] 切换至 Res<SubstepDt> 的积分、隐式速度与 Transform 同步
+│   ├── collision.rs            # [本章新建] 速度外扩宽相 update_aabbs / collect_collision_pairs 与窄相函数
+│   └── solver.rs               # [本章新建] 内外层 SystemSet、run_substep_schedule 与零 unsafe 求解器
+└── examples/
+    ├── ball.rs .. marble_pour.rs
+    └── part3_stacking.rs       # [本章新建] 4 列 10 层导轨球塔 + [Up]/[Down] 实时子步调节 HUD
+```
 
 ---
 
 ## 第 1 步：把 10 颗球叠起来——为什么 60 Hz 单步求解当场塌方？
 
-先在上一章的 `Startup` 场景里写一个 10 行循环，往 $y = 0$ 的静态地板上方竖直叠起 10 颗半径 $r = 0.5\,\text{m}$ 的圆球（球心依次位于 $y = 0.5, 1.5, \dots, 9.5$），按下 `cargo run` 亲眼看看灾难现场：
+先想象在上一章的 `Startup` 场景里临时塞进一个 10 行循环，往 $y = 0$ 的静态地板上方竖直叠起 10 颗半径 $r = 0.5\,\text{m}$ 的圆球（球心依次位于 $y = 0.5, 1.5, \dots, 9.5$），看看单步 60 Hz 求解器会发生什么（稍后第 3 步末尾我们会亲手创建带实时按键调参的完整示例 `examples/part3_stacking.rs`）：
 
+<!-- @step ignore -->
 ```rust
-// 在第 02 章的 60 Hz 单步引擎里竖直叠起 10 颗圆球（圆心间距恰好等于直径 1.0 m）
+// 示意片段：在第 02 章的 60 Hz 单步引擎里竖直叠起 10 颗圆球（圆心间距恰好等于直径 1.0 m）
 for row in 0..10 {
     let y = 0.5 + row as f32 * 1.0;
     commands.spawn((
@@ -86,22 +103,172 @@ $$
 
 ---
 
-## 第 2 步：手敲 Bevy `0.20` 嵌套子步调度器 `PhysicsSubstepSchedule`
+## 第 2 步：模块化拆分与手敲 Bevy `0.20` 嵌套子步调度器 `PhysicsSubstepSchedule`
 
-理清了物理账，立刻打开编辑器动手改造我们的引擎代码！
+理清了物理账，立刻打开编辑器动手改造 `my_xpbd`！
 
-我们的目标很明确：外层 `FixedUpdate` 依然保持每秒触发 60 次（$\Delta t = \frac{1}{60}\,\text{s}$），但在每次 `FixedUpdate` 内部，我们要让四步核心物理循环连续执行 $N = 12$ 次，每次推进 $h = \frac{\Delta t}{12} = \frac{1}{720}\,\text{s}$。
+到第 02 章结束时，我们的 `src/lib.rs` 已经积累了三百五十多行代码。趁着升级子步架构，我们先把代码按职责拆分成 `components`、`solver`、`integrator` 和 `collision` 四个干净的子模块。外层 `FixedUpdate` 依然保持每秒触发 60 次（$\Delta t = \frac{1}{60}\,\text{s}$），但在每次 `FixedUpdate` 内部，我们要让四步核心物理循环连续执行 $N = 12$ 次，每次推进 $h = \frac{\Delta t}{12} = \frac{1}{720}\,\text{s}$。
 
-### 1. 新增子步配置资源 `SubstepCount` 与 `SubstepDt`
+### 1. 新建 `src/components.rs`：迁移基础组件并加入 `SubstepCount` 与 `SubstepDt`
 
-先在组件/资源模块里添加默认常量与两个轻量级 `Resource`——一个供外部随时调整每帧子步数（`SubstepCount`），另一个向子步内部系统广播当前算好的单子步步长 $h$（`SubstepDt`）：
+新建 `my_xpbd/src/components.rs`，把第 02 章写好的基础物理组件与 Bundle 搬过来（顺手为数值组件补齐 `PartialEq` 与 `#[inline]`，并把 `ParticleBundle::new_with_pos_and_vel` 的历史位置回推步长更新为单子步常量 `DEFAULT_SUB_DT`），再在文件末尾新增两个轻量级 `Resource`——一个供外部随时调整每帧子步数（`SubstepCount`），另一个向子步内部系统广播当前算好的单子步步长 $h$（`SubstepDt`）：
 
+**📄 文件：`my_xpbd/src/components.rs`（新建文件：迁移第 02 章基础组件，新增 `DEFAULT_SUB_DT`、`SubstepCount` 与 `SubstepDt`）**
+<!-- @step file="src/components.rs" action="write" -->
 ```rust
-pub const DELTA_TIME: f32 = 1.0 / 60.0;
-pub const DEFAULT_SUBSTEPS: u32 = 12;
+use bevy::prelude::*;
+
+use crate::{DEFAULT_SUBSTEPS, DELTA_TIME};
+
+/// 默认单子步时长 `h = (1 / 60) / 12 = 1 / 720 s`。
+pub const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct Pos(pub Vec2);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct PrevPos(pub Vec2);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct Vel(pub Vec2);
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+pub struct PreSolveVel(pub Vec2);
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Mass(pub f32);
+
+impl Mass {
+    pub const STATIC: Self = Self(0.0);
+
+    #[inline]
+    pub fn inv(self) -> f32 {
+        if self.0 > 0.0 && self.0.is_finite() {
+            1.0 / self.0
+        } else {
+            0.0
+        }
+    }
+}
+
+impl Default for Mass {
+    fn default() -> Self {
+        Self(1.0)
+    }
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct Restitution(pub f32);
+
+impl Restitution {
+    pub const ZERO: Self = Self(0.0);
+    pub const PERFECT: Self = Self(1.0);
+
+    #[inline]
+    pub fn combine(a: Self, b: Self) -> f32 {
+        0.5 * (a.0 + b.0)
+    }
+}
+
+impl Default for Restitution {
+    fn default() -> Self {
+        Self(0.3)
+    }
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct CircleCollider {
+    pub radius: f32,
+}
+
+impl CircleCollider {
+    #[inline]
+    pub const fn new(radius: f32) -> Self {
+        Self { radius }
+    }
+}
+
+impl Default for CircleCollider {
+    fn default() -> Self {
+        Self { radius: 0.5 }
+    }
+}
+
+#[derive(Component, Debug, Clone, Copy, PartialEq)]
+pub struct BoxCollider {
+    pub size: Vec2,
+}
+
+impl BoxCollider {
+    #[inline]
+    pub const fn new(width: f32, height: f32) -> Self {
+        Self {
+            size: Vec2::new(width, height),
+        }
+    }
+
+    #[inline]
+    pub const fn from_size(size: Vec2) -> Self {
+        Self { size }
+    }
+
+    #[inline]
+    pub fn half_extents(self) -> Vec2 {
+        self.size * 0.5
+    }
+}
+
+impl Default for BoxCollider {
+    fn default() -> Self {
+        Self { size: Vec2::ONE }
+    }
+}
+
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct StaticBody;
+
+#[derive(Bundle, Debug, Default, Clone)]
+pub struct ParticleBundle {
+    pub pos: Pos,
+    pub prev_pos: PrevPos,
+    pub vel: Vel,
+    pub pre_solve_vel: PreSolveVel,
+    pub mass: Mass,
+    pub collider: CircleCollider,
+    pub restitution: Restitution,
+}
+
+impl ParticleBundle {
+    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+        Self {
+            pos: Pos(pos),
+            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+            vel: Vel(vel),
+            pre_solve_vel: PreSolveVel(vel),
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(Bundle, Debug, Default, Clone)]
+pub struct StaticBoxBundle {
+    pub marker: StaticBody,
+    pub pos: Pos,
+    pub collider: BoxCollider,
+    pub restitution: Restitution,
+}
+
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
+pub struct Gravity(pub Vec2);
+
+impl Default for Gravity {
+    fn default() -> Self {
+        Self(Vec2::new(0.0, -9.81))
+    }
+}
 
 /// 每个固定时间步执行的 XPBD 子步次数（默认 12）。
-#[derive(Resource, Debug, Clone, Copy)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstepCount(pub u32);
 
 impl Default for SubstepCount {
@@ -123,26 +290,37 @@ impl SubstepCount {
 }
 
 /// 当前单子步时长 `h = dt / N`，每次进入子步循环前自动刷新。
-#[derive(Resource, Debug, Clone, Copy)]
+#[derive(Resource, Debug, Clone, Copy, PartialEq)]
 pub struct SubstepDt(pub f32);
 
 impl Default for SubstepDt {
     fn default() -> Self {
-        Self(DELTA_TIME / (DEFAULT_SUBSTEPS as f32))
+        Self(DEFAULT_SUB_DT)
     }
 }
 ```
 
 注意 `SubstepCount::count` 里的 `self.0.max(1)` 防御：哪怕用户调参时不小心塞进了 `SubstepCount(0)`，`sub_dt` 也绝不会除以零爆出 `inf` 或 `NaN`。
 
-### 2. 定义独立子调度表与独占驱动系统 `run_substep_schedule`
+### 2. 新建 `src/solver.rs`：定义独立子调度表与独占驱动系统 `run_substep_schedule`
 
 在早期 Bevy 0.6/0.7（[Johan Helsing](https://johanhelsing.studio/posts/physics-03-substepping) 原版教程的年代）中，调度器不支持嵌套子循环，只能用 `ShouldRun::YesAndCheckAgain` 状态机把整个 Stage 硬重跑 10 遍。而在现代 **Bevy `0.20`** 中，我们可以直接用 `#[derive(ScheduleLabel)]` 声明一张**完全独立的子调度表 `PhysicsSubstepSchedule`**，再用一个**独占系统**（Exclusive System）在 `for` 循环里驱动它！
 
-把下面这段调度核心代码敲进求解器模块：
+新建 `my_xpbd/src/solver.rs`，先写入模块导入（包含第 3 步即将创建的 `crate::collision` 窄相函数）、内外层 `SystemSet`、`Contacts` 资源与子步驱动器 `run_substep_schedule`：
 
+**📄 文件：`my_xpbd/src/solver.rs`（新建文件：定义内外层调度阶段、`Contacts` 资源与独占驱动系统 `run_substep_schedule`）**
+<!-- @step file="src/solver.rs" action="write" -->
 ```rust
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
+
+use crate::{
+    DELTA_TIME,
+    collision::{CollisionPairs, collide_circle_aabb, collide_circle_circle},
+    components::{
+        BoxCollider, CircleCollider, Gravity, Mass, Pos, PreSolveVel, Restitution, StaticBody,
+        SubstepCount, SubstepDt, Vel,
+    },
+};
 
 /// 外层 `FixedUpdate` 的三大阶段（每帧各执行 1 次）。
 #[derive(SystemSet, Debug, Hash, PartialEq, Eq, Clone)]
@@ -164,6 +342,10 @@ pub enum SubstepSet {
 /// 独立的 Bevy 子调度表标签。
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct PhysicsSubstepSchedule;
+
+/// 当前子步收集到的碰撞接触法线列表 `(entity_a, entity_b, normal_a_to_b)`。
+#[derive(Resource, Debug, Default, Clone)]
+pub struct Contacts(pub Vec<(Entity, Entity, Vec2)>);
 
 /// 独占系统：计算 `SubstepDt` 并连续驱动 `PhysicsSubstepSchedule` 运行 N 次。
 pub fn run_substep_schedule(world: &mut World) {
@@ -197,17 +379,24 @@ pub fn run_substep_schedule(world: &mut World) {
 这段代码是全章的架构枢纽，我们**逐行拆解**里面三个对 Bevy 初学者最容易卡壳的细节：
 
 1. **为什么 `run_substep_schedule` 的参数是 `world: &mut World`，而不是平时的 `Query` / `Res`？**
-   普通的 Bevy 系统只借用某几个组件列（如 `Query<&mut Pos>`），调度器可以让多个不冲突的普通系统多线程并行。但要在系统**内部手动调用另一张调度表**（`world.run_schedule(...)`），被调用的子调度表可能会读写 `World` 里的任意组件和资源！因此 Bevy 规定这类驱动器必须写成参数为 `&mut World` 的**独占系统（Exclusive System）**：当它运行时，独占整个 ECS 世界的访问权；而一旦进入 `world.run_schedule(PhysicsSubstepSchedule)` 内部，子调度表里的各个子系统依然拥有完整的 Bevy 调度能力。
+   普通的 Bevy 系统只借用某几个组件列（如 `Query<&mut Pos>`），调度器可以让多个不冲突的普通系统多线程并行。但要在系统**内部手动调用另一张调度表**（`world.run_schedule(...)`），被调用的子调度表可能会读写 `World` 里的任意组件和资源！因此 Bevy 规定这类驱动器必须写成参数为 `&mut World` 的**独占系统**（Exclusive System）：当它运行时，独占整个 ECS 世界的访问权；而一旦进入 `world.run_schedule(PhysicsSubstepSchedule)` 内部，子调度表里的各个子系统依然拥有完整的 Bevy 调度能力。
 2. **为什么要写 `if d > 0.0 { d } else { t.timestep().as_secs_f32() }` 这个回退分支？**
    在正常游戏主循环里，`FixedUpdate` 由固定时钟触发，`t.delta_secs()` 就是 `0.0166667`。但在无头单元测试（Headless Test）中，我们常常直接手动调用 `app.world_mut().run_schedule(FixedUpdate)` 推进一帧——此时虚拟时钟还没走过第一拍，`t.delta_secs()` 返回的是 `0.0`！回退读取预设步长 `t.timestep().as_secs_f32()`，能保证无论用户在正常窗口还是单元测试里自定义了 `Time::<Fixed>::from_seconds(1.0 / 120.0)`，子步步长 `sub_dt` 都能分毫不差地拿对数值。
 3. **`PhysicsSubstepSchedule` 会不会被 Bevy 自动偷跑？**
    **不会！** Bevy 默认只自动运行 `Startup`、`Update`、`FixedUpdate`、`PostUpdate` 等内置主调度表。我们自己用 `Schedule::new(PhysicsSubstepSchedule)` 注册进去的自定义调度表就像一个待命的函数，**只有**当 `for _ in 0..n` 调用 `world.run_schedule(PhysicsSubstepSchedule)` 时才会精确执行 $N$ 次。
 
-### 3. 把内部系统的 `DELTA_TIME` 全部切换为 `Res<SubstepDt>`
+### 3. 新建 `src/integrator.rs` 并把内部系统全部切换为 `Res<SubstepDt>`
 
-接下来修改第 01、02 章写过的 `integrate`、`update_vel` 和 `solve_vel`（顺手将后两者规范命名为 `update_velocities` 与 `solve_velocities`），把原先写死的 `DELTA_TIME` 全部替换成 `sub_dt: Res<SubstepDt>`：
+接下来新建 `my_xpbd/src/integrator.rs`，把第 01、02 章写过的 `integrate`、`update_vel`（规范重命名为 `update_velocities`）以及 `sync_transforms` 迁入其中，并把原先写死的 `DELTA_TIME` 全部替换成 `sub_dt: Res<SubstepDt>`：
 
+**📄 文件：`my_xpbd/src/integrator.rs`（新建文件：实现基于 `Res<SubstepDt>` 的 `integrate`、`update_velocities` 与 `sync_transforms`）**
+<!-- @step file="src/integrator.rs" action="write" -->
 ```rust
+use bevy::prelude::*;
+
+use crate::components::{Gravity, Mass, Pos, PreSolveVel, PrevPos, StaticBody, SubstepDt, Vel};
+
+#[allow(clippy::type_complexity)]
 pub fn integrate(
     sub_dt: Res<SubstepDt>, // <-- 新增：把写死的 DELTA_TIME 换成动态子步时长
     gravity: Res<Gravity>,
@@ -217,6 +406,9 @@ pub fn integrate(
     >,
 ) {
     let h = sub_dt.0; // <-- 新增：每个子步只推进 dt / N
+    if h <= 0.0 {
+        return;
+    }
     for (mut pos, mut prev_pos, mut vel, mut pre_vel, mass) in &mut bodies {
         if mass.inv() == 0.0 {
             continue;
@@ -229,19 +421,46 @@ pub fn integrate(
 }
 
 /// 由第 02 章的 `update_vel` 重命名并切换为 `Res<SubstepDt>`。
+#[allow(clippy::type_complexity)]
 pub fn update_velocities(
-    sub_dt: Res<SubstepDt>, // <-- 新增：按单子步时长反推隐式速度
-    mut bodies: Query<(&Pos, &PrevPos, &mut Vel, &Mass), Without<StaticBody>>,
+    sub_dt: Res<SubstepDt>,
+    mut bodies: Query<(&Pos, &PrevPos, &mut Vel, Option<&PreSolveVel>, &Mass), Without<StaticBody>>,
 ) {
-    let inv_h = 1.0 / sub_dt.0;
-    for (pos, prev_pos, mut vel, mass) in &mut bodies {
+    let h = sub_dt.0;
+    if h <= 0.0 {
+        return;
+    }
+    let inv_h = 1.0 / h;
+    for (pos, prev_pos, mut vel, pre_vel, mass) in &mut bodies {
         if mass.inv() == 0.0 {
             continue;
         }
-        vel.0 = (pos.0 - prev_pos.0) * inv_h;
+        // 若本子步内位置求解器未改动该刚体的预测位置，则直接保留精确的 `pv.0`，避免每秒 720 次浮点加减除累积舍入漂移
+        if let Some(pv) = pre_vel
+            && pos.0 == prev_pos.0 + pv.0 * h
+        {
+            vel.0 = pv.0;
+        } else {
+            vel.0 = (pos.0 - prev_pos.0) * inv_h;
+        }
     }
 }
 
+pub fn sync_transforms(mut query: Query<(&mut Transform, &Pos)>) {
+    for (mut transform, pos) in &mut query {
+        transform.translation.x = pos.0.x;
+        transform.translation.y = pos.0.y;
+    }
+}
+```
+
+留意 `update_velocities` 里顺手加上的 Rust 2024 `if let ... && ...` 守卫：当空中自由飞行的刚体在本子步没有受到任何碰撞投影（`pos.0 == prev_pos.0 + pv.0 * h`）时，直接保留积分后的 `pv.0`，能彻底避免每秒 720 次 `(pos - prev_pos) / h` 造成的 `f32` 末位浮点漂移。
+
+接着把第 02 章的速度级恢复冲量系统 `solve_vel`（规范重命名为 `solve_velocities`）追加到 `src/solver.rs` 文件末尾，把静置微弹跳阈值同步改按单子步 `sub_dt.0` 缩放：
+
+**📄 文件：`my_xpbd/src/solver.rs`（在文件末尾追加切换到 `Res<SubstepDt>` 的速度求解器 `solve_velocities`）**
+<!-- @step file="src/solver.rs" action="append" -->
+```rust
 /// 由第 02 章的 `solve_vel` 重命名：静置微弹跳阈值同步改按单子步 `sub_dt.0` 缩放。
 #[allow(clippy::type_complexity)]
 pub fn solve_velocities(
@@ -309,10 +528,12 @@ pub fn solve_velocities(
 注意 `solve_velocities` 里的静置微弹跳抑制阈值 `2.0 * gravity.0.length() * sub_dt.0`：在 $h = \frac{1}{720}\,\text{s}$ 下仅为 $0.027\,\text{m/s}$，比单大步精细了 12 倍！
 
 ````admonish warning title="手敲必查陷阱：初始化 PrevPos 必须按单子步 DEFAULT_SUB_DT 回推！"
-检查你生成带初速度小球的代码（例如 `ParticleBundle::new_with_pos_and_vel`）！原先没有子步时，我们写的是 `PrevPos(pos - vel * DELTA_TIME)`；切入子步架构后，必须改成按单子步步长 `DEFAULT_SUB_DT` 回推：
+回看我们在 `src/components.rs` 里为 `ParticleBundle::new_with_pos_and_vel` 做的一行关键改动：原先没有子步时写的是 `PrevPos(pos - vel * DELTA_TIME)`，切入子步架构后必须改成按单子步步长 `DEFAULT_SUB_DT` 回推：
 
+<!-- @step ignore -->
 ```rust
-const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
+// 已包含在上方 src/components.rs 中：务必使用 DEFAULT_SUB_DT 而非整帧 DELTA_TIME！
+pub const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
 
 pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
     Self {
@@ -356,13 +577,12 @@ $$
 
 其中 $\|\mathbf{v}\| \cdot \Delta t$ 是刚体在接下来一整帧（12 个子步总和）内的匀速位移量，乘上系数 `2.0` 则是为这一帧内重力加速或中途被邻居撞击突然加速留足双倍余量。静止堆叠在塔里的球 $\|\mathbf{v}\| \approx 0$，边距几乎为零，不会多塞进任何多余配对！
 
-动手写下 `Aabb` 组件、`CollisionPairs` 资源以及宽相收集两步系统：
+先回到 `src/components.rs`，定义 `Aabb` 组件并为我们刚才迁移的 `ParticleBundle` 与 `StaticBoxBundle` 补上 `pub aabb: Aabb` 字段：
 
+**📄 文件：`my_xpbd/src/components.rs`（在 `impl Default for BoxCollider` 下方插入宽相包围盒组件 `Aabb`）**
+<!-- @step file="src/components.rs" action="insert_after_item" item="impl Default for BoxCollider" -->
 ```rust
-/// 速度安全边距乘数（`k = 2`），防止高速刚体在 12 个子步中途相撞时被宽相漏检。
-const AABB_VEL_MARGIN_FACTOR: f32 = 2.0;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
+#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
 pub struct Aabb {
     pub min: Vec2,
     pub max: Vec2,
@@ -378,10 +598,12 @@ impl Aabb {
             && self.min.y <= other.max.y
     }
 }
+```
 
-// 同步给前两章的 ParticleBundle 与 StaticBoxBundle 补上 `pub aabb: Aabb` 字段，
-// 确保所有生成的圆球和静态挡板都能被下面的 `update_aabbs` 查询到！
-#[derive(Bundle, Default)]
+**📄 文件：`my_xpbd/src/components.rs`（替换 `ParticleBundle` 定义，补齐 `pub aabb: Aabb` 字段）**
+<!-- @step file="src/components.rs" action="replace_item" item="struct ParticleBundle" -->
+```rust
+#[derive(Bundle, Debug, Default, Clone)]
 pub struct ParticleBundle {
     pub pos: Pos,
     pub prev_pos: PrevPos,
@@ -392,8 +614,12 @@ pub struct ParticleBundle {
     pub restitution: Restitution,
     pub aabb: Aabb, // <-- 新增：宽相轴对齐包围盒组件
 }
+```
 
-#[derive(Bundle, Default)]
+**📄 文件：`my_xpbd/src/components.rs`（替换 `StaticBoxBundle` 定义，同样补齐 `pub aabb: Aabb` 字段）**
+<!-- @step file="src/components.rs" action="replace_item" item="struct StaticBoxBundle" -->
+```rust
+#[derive(Bundle, Debug, Default, Clone)]
 pub struct StaticBoxBundle {
     pub marker: StaticBody,
     pub pos: Pos,
@@ -401,11 +627,28 @@ pub struct StaticBoxBundle {
     pub restitution: Restitution,
     pub aabb: Aabb, // <-- 新增：宽相轴对齐包围盒组件
 }
+```
+
+接着新建 `my_xpbd/src/collision.rs`，写入 `CollisionPairs` 资源以及宽相收集两步系统 `update_aabbs` 与 `collect_collision_pairs`：
+
+**📄 文件：`my_xpbd/src/collision.rs`（新建文件：实现 `CollisionPairs`、`update_aabbs` 与 `collect_collision_pairs`）**
+<!-- @step file="src/collision.rs" action="write" -->
+```rust
+use bevy::prelude::*;
+
+use crate::{
+    DELTA_TIME,
+    components::{Aabb, BoxCollider, CircleCollider, Mass, Pos, StaticBody, Vel},
+};
+
+/// 速度安全边距乘数（`k = 2`），防止高速刚体在 12 个子步中途相撞时被宽相漏检。
+const AABB_VEL_MARGIN_FACTOR: f32 = 2.0;
 
 /// 每帧由宽相收集一次、供内层 N 个子步反复复用的候选碰撞实体对。
 #[derive(Resource, Debug, Default, Clone)]
 pub struct CollisionPairs(pub Vec<(Entity, Entity)>);
 
+#[allow(clippy::type_complexity)]
 pub fn update_aabbs(
     time: Option<Res<Time<Fixed>>>,
     mut query: Query<(
@@ -419,7 +662,11 @@ pub fn update_aabbs(
     let dt = time
         .map(|t| {
             let d = t.delta_secs();
-            if d > 0.0 { d } else { t.timestep().as_secs_f32() }
+            if d > 0.0 {
+                d
+            } else {
+                t.timestep().as_secs_f32()
+            }
         })
         .filter(|&d| d > 0.0)
         .unwrap_or(DELTA_TIME);
@@ -441,6 +688,7 @@ pub fn update_aabbs(
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub fn collect_collision_pairs(
     query: Query<(
         Entity,
@@ -489,6 +737,10 @@ pub fn collect_collision_pairs(
 
 这里会遇到一个经典的 Rust 所有权问题：手里拿着两个实体 ID `(entity_a, entity_b)`，怎么从同一个 `bodies: Query<(&mut Pos, ...)>` 里**同时借出两个可变引用**？如果连调两次 `bodies.get_mut(entity_a)` 和 `bodies.get_mut(entity_b)`，Rust 借用检查器会当场报错（防止 `entity_a == entity_b` 产生可变别名未定义行为）。Johan Helsing 在 Bevy 0.6 时代不得不手写 `unsafe { query.get_unchecked(...) }` 绕过去；而在 **Bevy `0.20`** 中，`Query::get_many_mut([entity_a, entity_b])` 原生在底层做完不等性校验并一次性返回 `[mut a, mut b]` 数组，**全程零 `unsafe`**！
 
+先把双圆窄相纯函数 `collide_circle_circle` 与第 02 章写好的圆—盒窄相纯函数 `collide_circle_aabb` 一并插入 `src/collision.rs` 的 `CollisionPairs` 下方，再把 `solve_positions` 插入 `src/solver.rs` 的 `run_substep_schedule` 下方：
+
+**📄 文件：`my_xpbd/src/collision.rs`（在 `CollisionPairs` 下方插入 `collide_circle_circle` 与 `collide_circle_aabb` 窄相纯函数）**
+<!-- @step file="src/collision.rs" action="insert_after_item" item="struct CollisionPairs" -->
 ```rust
 /// 从第 01/02 章 `solve_pos_balls` 提取出的双圆窄相纯函数：法线从 A 指向 B。
 pub fn collide_circle_circle(
@@ -511,6 +763,42 @@ pub fn collide_circle_circle(
     }
 }
 
+/// 从第 02 章迁入的圆—轴对齐矩形窄相纯函数：法线从圆指向矩形。
+pub fn collide_circle_aabb(
+    circle_pos: Vec2,
+    circle_radius: f32,
+    box_pos: Vec2,
+    box_size: Vec2,
+) -> Option<(Vec2, f32)> {
+    let half = box_size * 0.5;
+    let local_c = circle_pos - box_pos;
+    let clamped = local_c.clamp(-half, half);
+    let delta = local_c - clamped;
+    let dist_sq = delta.length_squared();
+
+    if dist_sq > 1e-12 {
+        if dist_sq >= circle_radius * circle_radius {
+            return None;
+        }
+        let dist = dist_sq.sqrt();
+        Some((-delta / dist, circle_radius - dist))
+    } else {
+        let dx = half.x - local_c.x.abs();
+        let dy = half.y - local_c.y.abs();
+        if dx < dy {
+            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+            Some((Vec2::new(-out_x, 0.0), circle_radius + dx))
+        } else {
+            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+            Some((Vec2::new(0.0, -out_y), circle_radius + dy))
+        }
+    }
+}
+```
+
+**📄 文件：`my_xpbd/src/solver.rs`（在 `run_substep_schedule` 下方插入零 `unsafe` 位置求解系统 `solve_positions`）**
+<!-- @step file="src/solver.rs" action="insert_after_item" item="fn run_substep_schedule" -->
+```rust
 #[allow(clippy::type_complexity)]
 pub fn solve_positions(
     pairs: Res<CollisionPairs>, // <-- 新增：只遍历宽相筛选出的邻居对，告别 iter_combinations_mut
@@ -531,8 +819,16 @@ pub fn solve_positions(
             continue;
         };
 
-        let w_a = if a.2.is_some() { 0.0 } else { a.1.map_or(0.0, |m| m.inv()) };
-        let w_b = if b.2.is_some() { 0.0 } else { b.1.map_or(0.0, |m| m.inv()) };
+        let w_a = if a.2.is_some() {
+            0.0
+        } else {
+            a.1.map_or(0.0, |m| m.inv())
+        };
+        let w_b = if b.2.is_some() {
+            0.0
+        } else {
+            b.1.map_or(0.0, |m| m.inv())
+        };
         let w_sum = w_a + w_b;
         if w_sum <= 0.0 {
             continue;
@@ -548,8 +844,7 @@ pub fn solve_positions(
             }
             (None, Some(ba), Some(cb), _) => {
                 // 注意：实参把圆 B 放前面、箱 A 放后面，返回的法线是 B -> A，必须取反 `-n` 变回 A -> B！
-                collide_circle_aabb(b.0.0, cb.radius, a.0.0, ba.size)
-                    .map(|(n, depth)| (-n, depth))
+                collide_circle_aabb(b.0.0, cb.radius, a.0.0, ba.size).map(|(n, depth)| (-n, depth))
             }
             _ => None, // 箱—箱（Box-Box）留待下一章用 SAT 补齐！
         };
@@ -586,7 +881,27 @@ flowchart TD
     Outer --> SubLoop
 ```
 
+**📄 文件：`my_xpbd/src/lib.rs`（重写入口文件：导出四大模块并在 `NewtonPlugin` 中串联内外双层调度管线）**
+<!-- @step file="src/lib.rs" action="write" check="compile" -->
 ```rust
+use bevy::{ecs::schedule::ScheduleBuildSettings, prelude::*};
+
+pub mod collision;
+pub mod components;
+pub mod integrator;
+pub mod solver;
+
+pub use collision::*;
+pub use components::*;
+pub use integrator::*;
+pub use solver::*;
+
+pub const DELTA_TIME: f32 = 1.0 / 60.0;
+pub const DEFAULT_SUBSTEPS: u32 = 12;
+
+#[derive(Debug, Default)]
+pub struct NewtonPlugin;
+
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -598,6 +913,7 @@ impl Plugin for NewtonPlugin {
 
         // 1. 注册独立子步调度表（由 run_substep_schedule 每帧调用 N 次）
         let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
+        substep_schedule.set_build_settings(ScheduleBuildSettings::default());
         substep_schedule.configure_sets(
             (
                 SubstepSet::Integrate,
@@ -629,24 +945,162 @@ impl Plugin for NewtonPlugin {
                 .chain()
                 .in_set(PhysicsSet::Broadphase),
         );
-        app.add_systems(FixedUpdate, run_substep_schedule.in_set(PhysicsSet::Substeps));
-        app.add_systems(FixedUpdate, sync_transforms.in_set(PhysicsSet::SyncTransforms));
+        app.add_systems(
+            FixedUpdate,
+            run_substep_schedule.in_set(PhysicsSet::Substeps),
+        );
+        app.add_systems(
+            FixedUpdate,
+            sync_transforms.in_set(PhysicsSet::SyncTransforms),
+        );
     }
 }
 ```
 
-再次运行 300 颗球的高塔测试：既没有 3 FPS 的卡顿，也没有手风琴式的软塌抽搐，整排高塔稳如磐石！
+保存后在终端执行 `cargo check --examples`——不仅四大模块一次通过编译，连前两章留下的 `ball.rs`、`balls.rs` 与 `marble_pour.rs` 也全部通过 `pub use ...::*;` 原地跑在新的 720 Hz 子步内核上了！
 
-```admonish note title="对照 bevy_newton 仓库完整源码"
-在本书配套的完整仓库 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 中，我们刚刚亲手敲出的架构对应以下文件：
-- **`src/components.rs`**：定义 `SubstepCount`、`SubstepDt` 与 `Aabb`（附加了 `Reflect` 与 `Serialize/Deserialize` 以便第 06 章快照回放）；
-- **`src/collision.rs`**：`update_aabbs` 与 `collect_collision_pairs`；
-- **`src/solver.rs` & `src/lib.rs`**：`PhysicsSet`、`SubstepSet`、`PhysicsSubstepSchedule`、`run_substep_schedule` 与 `NewtonPlugin`（完整仓库还串联了第 06 章的暂停条件 `physics_should_run` 与第 08 章的关节求解 `solve_distance_joints`）。
+### 4. 新建交互式高塔示例 `examples/part3_stacking.rs`
 
-你可以直接运行配套交互示例体验高塔实时调参（左侧 3 列 10 层木箱塔 + 右侧导轨内 3 列 10 层圆球柱，按上下方向键实时修改 `SubstepCount`）：
-`cargo run --example part3_stacking`
+为了直观对比不同子步数的堆叠刚度，新建 `my_xpbd/examples/part3_stacking.rs`：在刚性地板上架起 4 组静态导轨，每组导轨内严丝合缝竖直叠放 10 颗 `Restitution::ZERO` 的圆球（共 40 颗高负载堆叠球），并在左上角挂上实时监听上下方向键的 `SubstepCount` HUD：
 
-本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 3 篇 [Physics engine - Part 3: Stacking and substepping](https://johanhelsing.studio/posts/physics-03-substepping)。
+**📄 文件：`my_xpbd/examples/part3_stacking.rs`（新建文件：4 列 10 层圆球导轨高塔 + `[Up]` / `[Down]` 实时子步调节 HUD）**
+<!-- @step file="examples/part3_stacking.rs" action="write" check="compile" -->
+```rust
+use bevy::prelude::*;
+use my_xpbd::*;
+
+#[derive(Component)]
+struct SubstepBanner;
+
+fn main() {
+    App::new()
+        .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.14)))
+        .add_plugins((DefaultPlugins, NewtonPlugin))
+        .insert_resource(SubstepCount(12))
+        .add_systems(Startup, setup)
+        .add_systems(Update, control_substeps)
+        .run();
+}
+
+fn setup(
+    mut commands: Commands,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<ColorMaterial>>,
+) {
+    commands.spawn((
+        Camera2d,
+        Projection::Orthographic(OrthographicProjection {
+            scale: 0.02,
+            ..OrthographicProjection::default_2d()
+        }),
+    ));
+
+    // 底部刚性地板
+    let floor_size = Vec2::new(16.0, 1.0);
+    let floor_pos = Vec2::new(0.0, -5.0);
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(floor_size.x, floor_size.y))),
+        MeshMaterial2d(materials.add(Color::srgb(0.24, 0.29, 0.38))),
+        Transform::from_translation(floor_pos.extend(0.0)),
+        StaticBoxBundle {
+            pos: Pos(floor_pos),
+            collider: BoxCollider::from_size(floor_size),
+            restitution: Restitution::ZERO,
+            ..default()
+        },
+    ));
+
+    // 4 列竖直导轨，每列叠放 10 颗零弹性圆球
+    let radius = 0.28;
+    let ball_mesh = meshes.add(Circle::new(radius));
+    let rail_mat = materials.add(Color::srgb(0.20, 0.25, 0.33));
+    let rail_mesh = meshes.add(Rectangle::new(0.14, 6.2));
+
+    for col in 0..4 {
+        let cx = -3.0 + (col as f32) * 2.0;
+        for side in [-1.0f32, 1.0] {
+            let rail_pos = Vec2::new(cx + side * (radius + 0.08), -1.4);
+            commands.spawn((
+                Mesh2d(rail_mesh.clone()),
+                MeshMaterial2d(rail_mat.clone()),
+                Transform::from_translation(rail_pos.extend(0.0)),
+                StaticBoxBundle {
+                    pos: Pos(rail_pos),
+                    collider: BoxCollider::new(0.14, 6.2),
+                    restitution: Restitution::ZERO,
+                    ..default()
+                },
+            ));
+        }
+
+        for row in 0..10 {
+            let y = -4.5 + radius + (row as f32) * (2.0 * radius);
+            let t = row as f32 / 9.0;
+            let color = Color::srgb(0.98, 0.45 + 0.45 * t, 0.25);
+            let pos = Vec2::new(cx, y);
+            commands.spawn((
+                Mesh2d(ball_mesh.clone()),
+                MeshMaterial2d(materials.add(color)),
+                Transform::from_translation(pos.extend(0.0)),
+                ParticleBundle {
+                    collider: CircleCollider::new(radius),
+                    restitution: Restitution::ZERO,
+                    ..ParticleBundle::new_with_pos_and_vel(pos, Vec2::ZERO)
+                },
+            ));
+        }
+    }
+
+    // 左上角实时子步数 HUD（Bevy 默认内置字体仅含 ASCII 字符）
+    commands.spawn((
+        SubstepBanner,
+        Text::new("Substeps: 12  (Press [Up] / [Down] to change SubstepCount)"),
+        TextFont {
+            font_size: FontSize::Px(16.0),
+            ..default()
+        },
+        Node {
+            position_type: PositionType::Absolute,
+            top: px(12),
+            left: px(12),
+            ..default()
+        },
+    ));
+}
+
+fn control_substeps(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut substeps: ResMut<SubstepCount>,
+    mut label: Query<&mut Text, With<SubstepBanner>>,
+) {
+    let mut changed = false;
+    if keys.just_pressed(KeyCode::ArrowUp) {
+        substeps.0 = (substeps.0 + 1).min(32);
+        changed = true;
+    }
+    if keys.just_pressed(KeyCode::ArrowDown) {
+        substeps.0 = substeps.0.saturating_sub(1).max(1);
+        changed = true;
+    }
+    if changed
+        && let Ok(mut text) = label.single_mut()
+    {
+        **text = format!(
+            "Substeps: {}  (sub_dt = {:.5} s) — Press [Up] / [Down] to compare!",
+            substeps.count(),
+            substeps.sub_dt(DELTA_TIME)
+        );
+    }
+}
+```
+
+运行 `cargo run --example part3_stacking`（甚至把 `col` 和 `row` 放大到 300 颗球）：既没有 3 FPS 的卡顿，也没有手风琴式的软塌抽搐，整排高塔稳如磐石！
+
+```admonish note title="本章成品代码与对照验证"
+按以上各步敲完，你的 `my_xpbd/` 已与仓库中独立可编译的第 03 章参考工程完全一致：
+- **本章独立参考包**：[**`chapters/ch03_stacking_substepping`**](https://github.com/VitalyAnkh/bevy_newton/tree/main/chapters/ch03_stacking_substepping)（直接在该目录下运行 `cargo run --example part3_stacking`）
+- **核心源码直达**：[`src/solver.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch03_stacking_substepping/src/solver.rs) · [`src/collision.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch03_stacking_substepping/src/collision.rs) · [`examples/part3_stacking.rs`](https://github.com/VitalyAnkh/bevy_newton/blob/main/chapters/ch03_stacking_substepping/examples/part3_stacking.rs)
+- **全书整合参考库**：顶层 [`bevy_newton`](https://github.com/VitalyAnkh/bevy_newton) 仓库在此基础上继续叠加了第 04～08 章的动态旋转木箱、快照调试器、库仑摩擦与柔度关节（其顶层 `examples/part3_stacking.rs` 还额外并排展示了木箱塔）。本章对应 [Johan Helsing](https://johanhelsing.studio/) 原版教程第 3 篇 [Physics engine - Part 3: Stacking and substepping](https://johanhelsing.studio/posts/physics-03-substepping)。
 ```
 
 ---
@@ -728,9 +1182,9 @@ impl Plugin for NewtonPlugin {
 ## 动手实验
 
 1. **实时按方向键对比 `1` 子步与 `12` 子步**：
-   运行 `cargo run --example part3_stacking`（代码见 `examples/part3_stacking.rs`，按 **`[Up]`** / **`[Down]`** 实时增减 `SubstepCount` 资源）。连续按 **`[Down]`** 降到 `Substeps: 1`，亲眼观察导轨里的 10 层圆球瞬间压缩下陷、左侧木箱塔摇晃坍塌；再按 **`[Up]`** 切回 `12`，看求解器如何把压缩的球柱重新稳稳顶起。
-2. **挑战 25 层摩天塔与顶层重锤**：
-   打开 `examples/part3_stacking.rs`，把 `for row in 0..10` 改为 `0..25`（相机 `scale` 调至 `0.035`），测试稳住 25 层至少需要多少子步；再给最顶层 `row == 24` 加上 `.mass(30.0)`，亲手验证“上重下轻”的大质量比效应。
+   运行 `cargo run --example part3_stacking`，连续按 **`[Down]`** 降到 `Substeps: 1`，亲眼观察 4 列导轨里的 10 层圆球瞬间压缩下陷、上下颤动；再按 **`[Up]`** 切回 `12`，看求解器如何把压缩的球柱重新稳稳顶回完整高度。
+2. **挑战 25 层摩天球柱与顶层重锤**：
+   打开 `examples/part3_stacking.rs`，把导轨高度改为 `15.0`、相机 `scale` 调至 `0.035`、循环 `for row in 0..10` 改为 `0..25`，测试稳住 25 层至少需要多少子步；再在 `row == 24` 时把 `ParticleBundle` 的 `mass` 设为 `Mass(30.0)`，亲手验证“上重下轻”的大质量比效应。
 3. **亲手复现宽相漏检穿模 Bug**：
    在 `src/collision.rs` 中临时把 `AABB_VEL_MARGIN_FACTOR` 从 `2.0` 改成 `0.0`，从 $y = 8.0\,\text{m}$ 处以 `Vec2::new(0.0, -25.0)` 向下发射一颗高速球砸向球塔，观察子步中途漏检导致的穿模与下一帧突然炸开（Popping）现象（测完记得改回 `2.0`！）。
 
