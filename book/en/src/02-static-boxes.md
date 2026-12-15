@@ -1,0 +1,430 @@
+# Static Boxes, AABBs & the Marble Pour
+
+<!-- toc -->
+
+![Stream of Marbles Pouring Down Angled Static Shelves](images/ch02-marble-pour.png)
+
+In Chapter 01 we muted gravity with `Gravity(Vec2::ZERO)` so our test balls would stay on a flat tabletop trajectory. Turn Earth gravity (`-9.81 m/s²`) back on, spawn fifty balls, and the window empties out in half a second—every single ball plummets off the bottom edge into the void.
+
+To build an arena that holds bodies inside it, we need two new pieces:
+
+1. **Immovable static bodies (`StaticBody`)**: floors, walls, and shelves that deflect incoming dynamic bodies without falling under gravity or recoiling by a single millimeter on impact.
+2. **Flat rectangular colliders (`BoxCollider`)**: you can fake a floor for five minutes by parking a giant 100-meter circle below the screen, yet curved surfaces make terrible walls, ramps, and catch basins.
+
+In this chapter we add both pieces, derive circle-vs-box collision geometry—including the notorious deep-tunneling trap when a fast circle center lands *inside* a box—and assemble the classic **Marble Pour** showcase.
+
+---
+
+## Why Represent Static Walls with Inverse Mass $w = 0$ Instead of `f32::INFINITY`?
+
+When asked to model an immovable wall, almost everyone's first instinct is either `Mass(f32::INFINITY)` or a huge sentinel number like `Mass(1e12)`.
+
+In IEEE-754 floating-point arithmetic, both shortcuts turn into bug factories:
+
+- **`f32::INFINITY` breeds `NaN`s**: multiply infinite mass by zero gravity (`f32::INFINITY * 0.0`) and IEEE-754 hands you **`NaN`**. Worse, if two static walls overlap slightly at a corner, the mass ratio $\frac{m_b}{m_a + m_b}$ evaluates `INFINITY / INFINITY`—another instant **`NaN`** that wipes out entities silently.
+- **"Really heavy" `1e12` floors drift and lose precision**: a `1e12 kg` floor integrated under gravity falls at the exact same $-9.81\,\text{m/s}^2$ as a `1 kg` marble! Even if you exempt it from gravity, single-precision `f32` carries only 24 bits of mantissa; adding $10^{12}$ and $1.0$ throws away low-order bits, letting heavy platforms creep downward under sustained bombardment.
+
+Look back at the Chapter 01 projection formulas and a cleaner representation jumps right out: **never store infinite mass—set inverse mass directly to $w = 0$.**
+
+Recall our two-body position and velocity updates:
+
+$$
+\Delta \mathbf{p}_a = -\frac{w_a}{w_a + w_b} d \mathbf{n}, \qquad \Delta \mathbf{p}_b = +\frac{w_b}{w_a + w_b} d \mathbf{n}
+$$
+
+$$
+\mathbf{v}_a' = \mathbf{v}_a + \frac{w_a}{w_a + w_b} \Delta v_n \mathbf{n}, \qquad \mathbf{v}_b' = \mathbf{v}_b - \frac{w_b}{w_a + w_b} \Delta v_n \mathbf{n}
+$$
+
+Set Body $A$ to a dynamic marble ($w_a = 1 / m_a > 0$) and Body $B$ to a static wall ($w_b = 0$):
+
+$$
+\frac{w_a}{w_a + 0} = 1, \qquad \frac{0}{w_a + 0} = 0
+$$
+
+Three things fall into place immediately without a single special-case solver loop:
+
+1. Dynamic Body $A$ automatically takes $100\%$ of the positional pushout ($\Delta \mathbf{p}_a = -d \mathbf{n}$) and $100\%$ of the restitution velocity jump ($\Delta \mathbf{v}_a = \Delta v_n \mathbf{n}$).
+2. Static Body $B$ receives an exact `0.0` displacement and `0.0` velocity change—no `INFINITY`, no precision loss, zero creep.
+3. Static-vs-static pairs have $w_a + w_b = 0$, so both broadphase pair collection and `solve_positions` skip them with a trivial `if inv_mass_a + inv_mass_b <= 0.0 { continue; }`.
+
+```admonish tip title="Avoiding Combinatorial System Explosion"
+In Part 2 of Johan Helsing's 2022 series, separating dynamic and static bodies into distinct `Contacts` and `StaticContacts` resources required five separate systems (`solve_pos`, `solve_pos_statics`, `solve_pos_static_boxes`, `solve_vel`, `solve_vel_statics`)—and adding dynamic boxes would have doubled that count again.
+
+In `bevy_newton`, attaching `StaticBody` sets effective inverse mass and inverse inertia to `0.0`, excludes the entity from `integrate` and `update_velocities` via `Without<StaticBody>` (saving memory on `Vel`, `PrevPos`, and `PreSolveVel`), while still keeping `Restitution` and `Friction` via Required Components so rubber bumpers and deadened floors respond differently. One `solve_positions` and one `solve_velocities` handle every dynamic-dynamic and dynamic-static pair uniformly.
+```
+
+Here are `BoxCollider` and `StaticBody` in `src/components.rs`:
+
+```rust
+/// Rectangular box collider of full width `size.x` and full height `size.y` (in meters).
+#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[reflect(Component)]
+pub struct BoxCollider {
+    pub size: Vec2,
+}
+
+impl BoxCollider {
+    #[inline]
+    pub const fn new(width: f32, height: f32) -> Self {
+        Self {
+            size: Vec2::new(width, height),
+        }
+    }
+
+    #[inline]
+    pub const fn from_size(size: Vec2) -> Self {
+        Self { size }
+    }
+
+    #[inline]
+    pub fn half_extents(self) -> Vec2 {
+        self.size * 0.5
+    }
+}
+
+/// Marker component for immovable static bodies (`w = 0`, `I⁻¹ = 0`).
+#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[reflect(Component)]
+#[require(
+    Transform,
+    Visibility,
+    Pos,
+    Rot,
+    Restitution,
+    Friction,
+    Compliance,
+    Aabb
+)]
+pub struct StaticBody;
+```
+
+---
+
+## Circle vs. Box Geometry: Exterior Clamping & Interior Escape
+
+Now let's derive narrowphase collision detection between Circle $A$ (center $\mathbf{p}_{\text{circle}}$, radius $r$) and Box $B$ (center $\mathbf{p}_{\text{box}}$, half-extents $\mathbf{h} = (h_x, h_y) = \frac{1}{2}\text{size}$).
+
+Start with one coordinate change that pays off immediately: transform the circle center into the **box's local coordinate frame**:
+
+$$
+\mathbf{c} = R_{\text{box}}^{-1}\big(\mathbf{p}_{\text{circle}} - \mathbf{p}_{\text{box}}\big)
+$$
+
+For an unrotated axis-aligned box (`Rot::ZERO`), $R_{\text{box}}^{-1}$ is the identity and $\mathbf{c} = \mathbf{p}_{\text{circle}} - \mathbf{p}_{\text{box}}$. Writing that single local-space transform up front means our static shelves can also tilt at $-14^\circ$ or $+14^\circ$ right away—because inside its own local frame, *every* box is an axis-aligned rectangle spanning $[-h_x, +h_x] \times [-h_y, +h_y]$!
+
+That leaves one clean geometric problem in local coordinates: **given the solid rectangle $[-h_x, +h_x] \times [-h_y, +h_y]$ and a circle of radius $r$ centered at $\mathbf{c} = (c_x, c_y)$, test for overlap and compute contact point, penetration depth $d$, and normal $\mathbf{n}$.**
+
+To get this right under all velocities, we must handle **two distinct geometric regimes**: when $\mathbf{c}$ lies *outside* the rectangle, and when $\mathbf{c}$ has tunneled *inside* the rectangle.
+
+![Circle-AABB Exterior Clamping vs. Interior Shallowest-Face Pushout](images/svg/circle-aabb-clamp.svg)
+
+### Regime 1: Circle Center Outside the Box — Coordinate Clamping
+
+When $\mathbf{c}$ sits outside $[-h_x, +h_x] \times [-h_y, +h_y]$, the circle overlaps the box if and only if the distance from $\mathbf{c}$ to the **closest point $\mathbf{q}$ on the rectangle** is less than $r$.
+
+How do we find the closest point $\mathbf{q} = (q_x, q_y)$ on an axis-aligned box to $\mathbf{c} = (c_x, c_y)$? You don't need eight `if-else` branches for four faces and four corners. Because squared Euclidean distance $(c_x - q_x)^2 + (c_y - q_y)^2$ separates cleanly into independent $x$ and $y$ terms, clamping each coordinate independently minimizes both terms at once:
+
+$$
+\mathbf{q} = \operatorname{clamp}(\mathbf{c}, -\mathbf{h}, +\mathbf{h}) = \Big(\operatorname{clamp}(c_x, -h_x, +h_x),\; \operatorname{clamp}(c_y, -h_y, +h_y)\Big)
+$$
+
+Watch how that one expression handles faces and corners automatically:
+
+- **Facing a flat edge** (say above the top face, $|c_x| \le h_x$ and $c_y > h_y$): $c_x$ stays unchanged ($q_x = c_x$) while $c_y$ clamps to $q_y = h_y$. The offset $\boldsymbol{\delta} = \mathbf{c} - \mathbf{q} = (0,\; c_y - h_y)$ points straight along $+Y$, perpendicular to the top face.
+- **Outside a corner** (say diagonally past the top-right corner, $c_x > h_x$ and $c_y > h_y$): both axes clamp, pinning $\mathbf{q} = (h_x, h_y)$ right onto the corner vertex. Now $\boldsymbol{\delta} = \mathbf{c} - \mathbf{q} = (c_x - h_x,\; c_y - h_y)$ radiates smoothly from the corner toward the circle center, letting marbles roll cleanly around shelf tips without sudden normal snapping.
+
+![Nine Voronoi Regions Around an AABB: Orthogonal Face Normals vs. Radial Corner Clamping](images/svg/circle-outside-voronoi-regions.svg)
+
+Given $\boldsymbol{\delta} = \mathbf{c} - \mathbf{q}$, check squared distance $\|\boldsymbol{\delta}\|^2$:
+
+- If $\|\boldsymbol{\delta}\|^2 \ge r^2$, the circle clears the box—return `None`.
+- If $0 < \|\boldsymbol{\delta}\|^2 < r^2$, let $\text{dist} = \|\boldsymbol{\delta}\|$. Penetration depth is:
+
+$$
+d = r - \|\boldsymbol{\delta}\|
+$$
+
+Watch the normal sign carefully! Our engine-wide rule says **`normal` points from Body $A$ (Circle) toward Body $B$ (Box)**. Because $\boldsymbol{\delta} = \mathbf{c} - \mathbf{q}$ points from the box's closest point *outward* to the circle center ($B \to A$), the $A \to B$ local normal is negated:
+
+$$
+\mathbf{n}_{\text{local}} = -\frac{\boldsymbol{\delta}}{\|\boldsymbol{\delta}\|}
+$$
+
+When `solve_positions` applies `pos_circle -= inv_mass * d * normal`, the two minus signs cancel and push the circle outward along $+\frac{\boldsymbol{\delta}}{\|\boldsymbol{\delta}\|}$.
+
+### Regime 2: Deep Tunneling — Circle Center *Inside* the Box
+
+```admonish warning title="The Classic Inside-Box Clamping Bug"
+What happens when a fast-falling marble drops onto a thin shelf ($0.45\,\text{m}$ thick) and a single predicted step places its center $\mathbf{c}$ *inside* $[-h_x, +h_x] \times [-h_y, +h_y]$?
+
+Inside the box, $\operatorname{clamp}(\mathbf{c}, -\mathbf{h}, +\mathbf{h})$ returns $\mathbf{q} = \mathbf{c}$ itself! Then $\boldsymbol{\delta} = \mathbf{c} - \mathbf{q} = (0, 0)$ and $\|\boldsymbol{\delta}\| = 0$. If your narrowphase only implements Regime 1, dividing $\boldsymbol{\delta} / \|\boldsymbol{\delta}\|$ blows up with `NaN`, or an early `dist == 0` guard leaves the marble trapped inside the shelf forever!
+```
+
+Whenever $\|\boldsymbol{\delta}\|^2 \le 10^{-12}$ (the circle center lies inside or right on the box boundary), we escape via the **shallowest face**—the wall closest to $\mathbf{c}$:
+
+Compute the distance from $\mathbf{c}$ to the nearest vertical wall ($\pm h_x$) and nearest horizontal wall ($\pm h_y$):
+
+$$
+d_x = h_x - |c_x| \ge 0, \qquad d_y = h_y - |c_y| \ge 0
+$$
+
+- **If $d_x < d_y$** (closer to the left or right vertical face): let $s_x = \operatorname{sign}(c_x)$ (`+1` if $c_x \ge 0$, else `-1`). To move the entire circle outside that vertical face, its center must travel $d_x$ to reach the face *plus* one full radius $r$:
+  $$d = r + d_x, \qquad \mathbf{n}_{\text{local}} = (-s_x,\; 0), \qquad \mathbf{q}_{\text{local}} = (s_x h_x,\; c_y)$$
+- **If $d_y \le d_x$** (closer to the top or bottom horizontal face—the standard case for thin horizontal shelves): let $s_y = \operatorname{sign}(c_y)$, and eject vertically:
+  $$d = r + d_y, \qquad \mathbf{n}_{\text{local}} = (0,\; -s_y), \qquad \mathbf{q}_{\text{local}} = (c_x,\; s_y h_y)$$
+
+![Deep-Tunneling Interior Rescue: Comparing Four Face Clearances to Select the Shallowest Exit](images/svg/circle-inside-shallowest-rescue.svg)
+
+Finally, rotate `local_normal` and `local_point` back to world space via `box_rot` to obtain $\mathbf{n} = R_{\text{box}}\mathbf{n}_{\text{local}}$ and the box surface point $\mathbf{p}_{\text{box, surf}} = \mathbf{p}_{\text{box}} + R_{\text{box}}\mathbf{q}_{\text{local}}$, and place the manifold contact point at the midpoint between Circle $A$'s surface ($\mathbf{p}_{\text{box, surf}} + d\mathbf{n}$) and Box $B$'s surface: $\mathbf{p}_{\text{contact}} = \mathbf{p}_{\text{box, surf}} + \frac{1}{2}d\mathbf{n}$. Here is the complete implementation in `src/collision.rs`:
+
+```rust
+/// Narrowphase Circle (Body A) vs. Oriented Box (Body B) collision test.
+///
+/// Handles **both**:
+/// 1. Circle center *outside* the box (clamping to `[-half, +half]` in box-local space), and
+/// 2. Circle center *inside* the box (deep tunneling: projecting out of the shallowest face).
+///
+/// Returned `normal` points from Circle (Body A) toward Box (Body B).
+pub fn collide_circle_box(
+    circle_pos: Vec2,
+    circle_radius: f32,
+    box_pos: Vec2,
+    box_rot: Rot,
+    box_size: Vec2,
+) -> Option<ContactManifold> {
+    let half = box_size * 0.5;
+    let local_c = box_rot.inv().rotate_vec(circle_pos - box_pos);
+    let clamped = local_c.clamp(-half, half);
+    let delta = local_c - clamped;
+    let dist_sq = delta.length_squared();
+
+    let (local_normal, penetration, local_point) = if dist_sq > 1e-12 {
+        // Circle center is outside the box.
+        if dist_sq >= circle_radius * circle_radius {
+            return None;
+        }
+        let dist = dist_sq.sqrt();
+        // `delta` points from box closest point to circle center, so A -> B normal is `-delta / dist`.
+        (-delta / dist, circle_radius - dist, clamped)
+    } else {
+        // Circle center is inside (or exactly on the boundary of) the box: push out via shallowest axis.
+        let dx = half.x - local_c.x.abs();
+        let dy = half.y - local_c.y.abs();
+        if dx < dy {
+            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+            (
+                Vec2::new(-out_x, 0.0),
+                circle_radius + dx,
+                Vec2::new(out_x * half.x, local_c.y),
+            )
+        } else {
+            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+            (
+                Vec2::new(0.0, -out_y),
+                circle_radius + dy,
+                Vec2::new(local_c.x, out_y * half.y),
+            )
+        }
+    };
+
+    let normal = box_rot.rotate_vec(local_normal);
+    let box_surface_point = box_pos + box_rot.rotate_vec(local_point);
+    // Midpoint between Circle A's surface (`box_surface_point + d * n`) and Box B's surface.
+    let point = box_surface_point + normal * (0.5 * penetration);
+
+    Some(ContactManifold {
+        normal,
+        points: vec![ContactPoint {
+            point,
+            r_a: point - circle_pos,
+            r_b: point - box_pos,
+            penetration,
+        }],
+    })
+}
+```
+
+What if the broadphase hands `(entity_a, entity_b)` in the opposite order—Box as Body $A$ and Circle as Body $B$? `collide_shapes` simply calls `collide_circle_box` with swapped arguments, negates `manifold.normal`, and swaps `r_a` with `r_b`:
+
+```mermaid
+flowchart TD
+    Broad["Broadphase AABB Filter (collect_collision_pairs)<br/>Skip static_a && static_b, emit candidate pairs (A, B)"] --> Dispatch{"collide_shapes(shape_a, shape_b)"}
+    Dispatch -- "(Circle, Circle)" --> CC["collide_circle_circle(A, B)<br/>Normal A -> B"]
+    Dispatch -- "(Circle, Box)" --> CB["collide_circle_box(A, B)<br/>Normal Circle(A) -> Box(B)"]
+    Dispatch -- "(Box, Circle)" --> BC["Call collide_circle_box(B, A)<br/>Flip normal = -normal & swap r_a <-> r_b"]
+    Dispatch -- "(Box, Box)" --> BB["collide_box_box(A, B)<br/>(Chapter 04: 4-axis SAT + edge clipping)"]
+    CC & CB & BC & BB --> Solver["Unified solve_positions & solve_velocities<br/>Dynamic (w > 0) shifts & bounces; Static (w = 0) stays fixed"]
+```
+
+---
+
+## Worked Numerical Examples: Exterior Corner Hit & Interior Tunneling
+
+Let's plug actual coordinates into both branches of `collide_circle_box` and verify the geometry by hand.
+
+Place a static horizontal platform at the origin $\mathbf{p}_{\text{box}} = (0.0, 0.0)$ (`Rot::ZERO`, $w_{\text{box}} = 0$) with `size = (4.0, 2.0)`, giving half-extents $\mathbf{h} = (2.0, 1.0)$ covering $[-2.0, +2.0] \times [-1.0, +1.0]$. Collide it against a dynamic marble of radius $r = 0.50\,\text{m}$ ($m = 1.0\,\text{kg} \implies w_{\text{circle}} = 1.0\,\text{kg}^{-1}$).
+
+### Worked Case A: Exterior Corner Impact
+
+Suppose `integrate` places the marble center just outside the top-right corner at $\mathbf{p}_{\text{circle}} = (2.18,\; 1.24)$:
+
+1. **Local coordinates & clamping**:
+   With the box unrotated at the origin, $\mathbf{c} = (2.18,\; 1.24)$. Clamping to $[-2.0, +2.0] \times [-1.0, +1.0]$ pins $\mathbf{q}$ onto the top-right vertex:
+
+$$
+\mathbf{q} = \big(\operatorname{clamp}(2.18, -2.0, 2.0),\; \operatorname{clamp}(1.24, -1.0, 1.0)\big) = (2.00,\; 1.00)
+$$
+
+2. **Distance & overlap depth**:
+   $\boldsymbol{\delta} = \mathbf{c} - \mathbf{q} = (0.18,\; 0.24)$—a classic $3:4:5$ right triangle:
+
+$$
+\|\boldsymbol{\delta}\| = \sqrt{0.18^2 + 0.24^2} = \sqrt{0.0324 + 0.0576} = \sqrt{0.09} = 0.30\,\text{m} < r = 0.50\,\text{m}
+$$
+
+   Penetration depth is:
+
+$$
+d = r - \|\boldsymbol{\delta}\| = 0.50 - 0.30 = 0.20\,\text{m}
+$$
+
+3. **Normal & position pushout**:
+   The Circle $\to$ Box unit normal is:
+
+$$
+\mathbf{n} = -\frac{\boldsymbol{\delta}}{\|\boldsymbol{\delta}\|} = -\frac{(0.18,\; 0.24)}{0.30} = (-0.60,\; -0.80)
+$$
+
+   Because $w_{\text{box}} = 0$, the marble absorbs $100\%$ of the correction $\Delta \mathbf{p}_{\text{circle}} = -d \mathbf{n} = +0.20 \times (0.60,\; 0.80) = (+0.12,\; +0.16)$:
+
+$$
+\mathbf{p}_{\text{circle, solved}} = (2.18 + 0.12,\; 1.24 + 0.16) = (2.30,\; 1.40)
+$$
+
+   **Check**: distance from $(2.30, 1.40)$ to corner $(2.00, 1.00)$ is $\sqrt{0.30^2 + 0.40^2} = 0.50\,\text{m} = r$—exact corner tangency!
+
+### Worked Case B: Deep Tunneling (Circle Center Inside the Box)
+
+Now suppose a fast marble steps straight inside the platform so its center lands at $\mathbf{p}_{\text{circle}} = (1.20,\; 0.70)$:
+
+1. **Clamping detects interior center**:
+   $\mathbf{q} = \operatorname{clamp}\big((1.20, 0.70),\; (-2.0, -1.0),\; (2.0, 1.0)\big) = (1.20,\; 0.70)$, giving $\boldsymbol{\delta} = (0.0, 0.0)$ and $\|\boldsymbol{\delta}\|^2 = 0 \le 10^{-12}$—routing straight into Regime 2.
+
+2. **Compare clearances to the four walls**:
+   - Distance to nearest vertical face ($x = +2.00$): $d_x = h_x - |c_x| = 2.00 - 1.20 = 0.80\,\text{m}$
+   - Distance to nearest horizontal face ($y = +1.00$): $d_y = h_y - |c_y| = 1.00 - 0.70 = 0.30\,\text{m}$
+
+   Since $d_y = 0.30\,\text{m} < d_x = 0.80\,\text{m}$, the top $+Y$ face is the shallowest exit (`out_y = +1.0`).
+
+3. **Normal, total pushout depth, and resolved position**:
+   - Circle $\to$ Box normal points downward into the box: $\mathbf{n} = (0.0,\; -1.0)$
+   - Total penetration depth equals clearance to top face plus radius: $d = r + d_y = 0.50 + 0.30 = 0.80\,\text{m}$
+   - Projected circle center:
+
+$$
+\mathbf{p}_{\text{circle, solved}} = (1.20,\; 0.70) - 0.80 \times (0.0,\; -1.0) = (1.20,\; 1.50)
+$$
+
+   **Check**: at $y = 1.50\,\text{m}$ with radius $0.50\,\text{m}$, the marble's bottom rim rests flush on the platform's top surface at $y = 1.00\,\text{m}$.
+
+![Coordinate-Grid Walkthrough of Case A (3:4:5 Corner Clamp) and Case B (Interior Shallowest-Face Escape)](images/svg/ch02-worked-corner-and-inside-rescue.svg)
+
+---
+
+## Building the Classic Marble Pour (`part2_static_boxes`)
+
+Let's put `StaticBoxBundle` and `collide_circle_box` to work in `examples/part2_static_boxes.rs`.
+
+In `setup`, we assemble a U-shaped catch basin (floor + left and right retaining walls) below three alternating tilted shelves ($-14^\circ$, $+14^\circ$, and $-10^\circ$):
+
+```rust
+// Basin floor + left & right walls + stepped shelves: (center, size, angle_deg)
+let static_boxes = [
+    (Vec2::new(0.0, -5.2), Vec2::new(14.0, 0.8), 0.0),
+    (Vec2::new(-6.8, -1.8), Vec2::new(0.7, 7.6), 0.0),
+    (Vec2::new(6.8, -1.8), Vec2::new(0.7, 7.6), 0.0),
+    (Vec2::new(-2.4, 2.2), Vec2::new(5.5, 0.45), -14.0),
+    (Vec2::new(2.4, -0.4), Vec2::new(5.5, 0.45), 14.0),
+    (Vec2::new(-2.0, -2.7), Vec2::new(4.8, 0.45), -10.0),
+];
+
+for (pos, size, angle_deg) in static_boxes {
+    let rot = Rot::from_degrees(angle_deg);
+    commands.spawn((
+        Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
+        MeshMaterial2d(shelf_mat.clone()),
+        Transform {
+            translation: pos.extend(0.0),
+            rotation: Quat::from(rot),
+            ..default()
+        },
+        StaticBoxBundle {
+            pos: Pos(pos),
+            rot,
+            collider: BoxCollider::from_size(size),
+            restitution: Restitution(0.45),
+            friction: Friction::coefficient(0.2),
+            ..default()
+        },
+    ));
+}
+```
+
+Then `pour_marbles` runs in `Update`, spawning a colorful marble every `0.07` seconds near the top-left spout (up to 220 active marbles), while `despawn_fallen_marbles` cleans up any stray marble that bounces over the walls below `y = -15.0`:
+
+```rust
+fn pour_marbles(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut spawner: ResMut<MarbleSpawner>,
+    marbles: Query<Entity, With<DynamicBody>>,
+) {
+    spawner.timer.tick(time.delta());
+    if !spawner.timer.just_finished() || marbles.iter().count() >= 220 {
+        return;
+    }
+
+    let rx = next_unit_f32(&mut spawner.rng_state) - 0.5;
+    let ry = next_unit_f32(&mut spawner.rng_state) - 0.5;
+    let color_idx =
+        (next_unit_f32(&mut spawner.rng_state) * spawner.palette.len() as f32) as usize
+            % spawner.palette.len();
+
+    let pos = Vec2::new(-3.6 + rx * 0.8, 5.4 + ry * 0.3);
+    let vel = Vec2::new(1.1 + rx * 0.5, -0.5);
+    let r = spawner.radius;
+
+    commands.spawn((
+        Mesh2d(spawner.mesh.clone()),
+        MeshMaterial2d(spawner.palette[color_idx].clone()),
+        Transform::from_translation(pos.extend(0.0)),
+        ParticleBundle {
+            collider: CircleCollider::new(r),
+            restitution: Restitution(0.45),
+            friction: Friction::coefficient(0.15),
+            ..ParticleBundle::new_with_pos_and_vel(pos, vel)
+        },
+    ));
+}
+```
+
+Run the Marble Pour in release mode for buttery-smooth 60 FPS pouring:
+
+```bash
+cargo run --release --example part2_static_boxes
+```
+
+Watch the stream cascade down all three shelves, round each shelf tip cleanly via exterior corner clamping, and settle six layers deep inside the catch basin.
+
+---
+
+## Hands-On Experiments: Triggering the Chapter 03 Stacking Crisis
+
+Why does that six-layer pile of 220 marbles sit so calmly in the catch basin right out of the box? Because `NewtonPlugin` runs `DEFAULT_SUBSTEPS = 12` under the hood. Try three quick experiments to see what breaks without substepping:
+
+1. **Drop to a single step (`SubstepCount(1)`)**: add `.insert_resource(SubstepCount(1))` to `App::new()` in `examples/part2_static_boxes.rs` so the solver runs just one raw `1/60 s` pass per frame. Re-run and watch the bottom row of marbles in the basin as the pile deepens—notice how the bottom marbles visibly sink into the floor and boil with jitter!
+2. **Thin-shelf tunneling stress test**: still at `SubstepCount(1)`, thin the top shelf from `0.45` down to `0.08` and fire marbles downward at `Vec2::new(1.0, -18.0)`. See which marbles get rescued by Regime 2's interior shallowest-face pushout, and which ones step completely past the `0.08 m` slab in a single `16.67 ms` tick. Restore `SubstepCount(12)` and see the tunneling vanish.
+3. **Bouncy vs. deadened shelves**: set the top shelf to `Restitution(0.95)` and the middle shelf to `Restitution::ZERO` to compare how `Restitution::combine` shapes the cascade.
+
+Why does a single 60 Hz pass squash and destabilize multi-layer stacks—and why does splitting $\Delta t$ into 12 tiny substeps outperform running 12 solver iterations at full $\Delta t$? That is the exact mystery we crack in Chapter 03.

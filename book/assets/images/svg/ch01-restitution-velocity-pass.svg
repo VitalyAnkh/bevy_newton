@@ -1,0 +1,126 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 560" width="960" height="560">
+  <defs>
+    <pattern id="grid-p01" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1e293b"/>
+    </pattern>
+    <marker id="p01-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="p01-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+    </marker>
+    <marker id="p01-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+    </marker>
+    <marker id="p01-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+    </marker>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="0" y="0" width="960" height="560" rx="16" fill="#0f172a"/>
+  <rect x="2" y="2" width="956" height="556" rx="15" fill="url(#grid-p01)" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Main Title -->
+  <text x="480" y="34" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+    Worked Head-On Collision Timeline (m₁ = 2 kg, m₂ = 1 kg, r₁ = r₂ = 0.5 m, h = 0.1 s)
+  </text>
+
+  <!-- ==================== STAGE 1: BEFORE SOLVE_POSITIONS ==================== -->
+  <rect x="28" y="54" width="904" height="134" rx="11" fill="#131c31" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="48" y="78" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    Stage 1 — Before solve_positions (Cached in PreSolveVel,  n = (+1, 0))
+  </text>
+
+  <!-- Balls at x₁ = 0.0, x₂ = 0.7 (overlap d = 0.3 m) -->
+  <circle cx="206" cy="124" r="34" fill="#38bdf8" fill-opacity="0.22" stroke="#38bdf8" stroke-width="2.4"/>
+  <text x="192" y="175" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">2 kg</text>
+  <line x1="206" y1="124" x2="294" y2="124" stroke="#38bdf8" stroke-width="3" marker-end="url(#p01-cyan)"/>
+  <text x="158" y="116" text-anchor="end" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">u₁ = +4.0 m/s</text>
+
+  <circle cx="260" cy="124" r="32" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-width="2.4"/>
+  <text x="274" y="175" text-anchor="middle" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">1 kg</text>
+  <line x1="260" y1="124" x2="216" y2="124" stroke="#f59e0b" stroke-width="2.6" marker-end="url(#p01-amber)"/>
+  <text x="316" y="116" text-anchor="start" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">u₂ = -2.0 m/s</text>
+
+  <!-- Stage 1 Metrics Box -->
+  <rect x="498" y="84" width="414" height="86" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <text x="516" y="108" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+    Closing speed  v_n,pre = (u₁ - u₂)·n = +6.0 m/s
+  </text>
+  <text x="516" y="132" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+    Momentum  P = 2(4.0) + 1(-2.0) = +6.0 kg·m/s
+  </text>
+  <text x="516" y="156" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+    Kinetic Energy  KE = ½(2)(16) + ½(1)(4) = 18.0 J
+  </text>
+
+  <!-- ==================== STAGE 2: AFTER UPDATE_VELOCITIES ==================== -->
+  <rect x="28" y="202" width="904" height="142" rx="11" fill="#131c31" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="48" y="226" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    Stage 2 — After solve_positions &amp; update_velocities  (Post-Projection Vel = (x_solved - x_prev) / h)
+  </text>
+
+  <!-- Tangent balls at x₁ = -0.1 m, x₂ = +0.9 m -->
+  <circle cx="192" cy="284" r="36" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2.2"/>
+  <line x1="192" y1="284" x2="256" y2="284" stroke="#38bdf8" stroke-width="2.8" marker-end="url(#p01-cyan)"/>
+  <text x="192" y="334" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    v₁ = +3.0 m/s
+  </text>
+
+  <circle cx="262" cy="284" r="34" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2.2"/>
+  <circle cx="262" cy="284" r="4.5" fill="#fbbf24"/>
+  <text x="292" y="334" text-anchor="start" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    v₂ = 0.0 m/s (stopped)
+  </text>
+
+  <!-- Stage 2 Math Box -->
+  <rect x="498" y="236" width="414" height="92" rx="8" fill="#0f172a" stroke="#334155" stroke-width="1.2"/>
+  <text x="516" y="258" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    x₁: -0.4 → 0.0 → -0.1 m  ⇒  v₁ = (-0.1 - (-0.4))/0.1 = +3.0
+  </text>
+  <text x="516" y="282" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    x₂: +0.9 → 0.7 → +0.9 m  ⇒  v₂ = (+0.9 - +0.9)/0.1  =  0.0
+  </text>
+  <text x="516" y="308" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.8" font-weight="700">
+    Residual closing speed  v_n = +3.0 m/s &gt; 0 (needs SolveVel!)
+  </text>
+
+  <!-- ==================== STAGE 3: AFTER SOLVE_VELOCITIES ==================== -->
+  <rect x="28" y="358" width="904" height="178" rx="11" fill="#131c31" stroke="#34d399" stroke-width="1.5"/>
+  <text x="48" y="382" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    Stage 3 — After solve_velocities (Vel'): Elastic Bounce (e = 1.0) vs. Inelastic Stick (e = 0.0)
+  </text>
+
+  <!-- Sub-card Left: e = 1.0 -->
+  <rect x="46" y="396" width="424" height="124" rx="9" fill="#0f172a" stroke="#34d399" stroke-width="1.4"/>
+  <text x="64" y="418" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+    Case A: Perfectly Elastic (e = 1.0)
+  </text>
+  <circle cx="118" cy="468" r="26" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="118" cy="468" r="4" fill="#38bdf8"/>
+  <text x="118" y="508" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">v₁' = 0.0 m/s</text>
+
+  <circle cx="192" cy="468" r="24" fill="#f59e0b" fill-opacity="0.2" stroke="#34d399" stroke-width="2.2"/>
+  <line x1="192" y1="468" x2="296" y2="468" stroke="#34d399" stroke-width="3" marker-end="url(#p01-emerald)"/>
+  <text x="234" y="508" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">v₂' = +6.0 m/s</text>
+
+  <text x="314" y="454" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">P  = 6.0 kg·m/s</text>
+  <text x="314" y="478" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">KE = 18.0 J (100%)</text>
+
+  <!-- Sub-card Right: e = 0.0 -->
+  <rect x="490" y="396" width="424" height="124" rx="9" fill="#0f172a" stroke="#a78bfa" stroke-width="1.4"/>
+  <text x="508" y="418" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+    Case B: Perfectly Inelastic (e = 0.0)
+  </text>
+  <circle cx="556" cy="468" r="26" fill="#38bdf8" fill-opacity="0.2" stroke="#a78bfa" stroke-width="2"/>
+  <line x1="556" y1="468" x2="604" y2="468" stroke="#38bdf8" stroke-width="2.4" marker-end="url(#p01-cyan)"/>
+  <circle cx="610" cy="468" r="24" fill="#f59e0b" fill-opacity="0.2" stroke="#a78bfa" stroke-width="2"/>
+  <line x1="610" y1="468" x2="664" y2="468" stroke="#f59e0b" stroke-width="2.4" marker-end="url(#p01-amber)"/>
+  <text x="640" y="508" text-anchor="middle" fill="#e9d5ff" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.8" font-weight="700">
+    v₁' = v₂' = +2.0 m/s (CoM coasting)
+  </text>
+
+  <text x="748" y="454" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">P  = 6.0 kg·m/s</text>
+  <text x="748" y="478" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">KE = 6.0 J (-12 J)</text>
+</svg>

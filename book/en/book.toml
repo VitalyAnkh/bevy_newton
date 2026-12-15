@@ -1,0 +1,52 @@
+[book]
+title = "Building a 2D XPBD Physics Engine in Bevy"
+authors = ["VitalyR"]
+description = "Build a 2D XPBD rigid-body physics engine from scratch in modern Bevy ECS: collision detection, substepping, SAT, 2D rotation, debug tooling, and Coulomb friction"
+language = "en"
+src = "src"
+
+[build]
+build-dir = "../dist/en"
+create-missing = false
+
+[preprocessor.toc]
+command = "mdbook-toc"
+renderer = ["html"]
+
+[preprocessor.math]
+command = "python3 ../theme/math-preprocess.py"
+after = ["toc"]
+before = ["admonish", "mermaid"]
+
+[preprocessor.admonish]
+command = "mdbook-admonish"
+assets_version = "3.1.0"
+
+[preprocessor.mermaid]
+command = "mdbook-mermaid"
+
+[output.html]
+theme = "../theme"
+default-theme = "navy"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/VitalyAnkh/bevy_newton"
+edit-url-template = "https://github.com/VitalyAnkh/bevy_newton/edit/main/book/en/{path}"
+
+[output.html.fold]
+enable = true
+level = 1
+
+[output.html.search]
+enable = true
+limit-results = 30
+use-boolean-and = true
+boost-title = 2
+boost-hierarchy = 1
+boost-paragraph = 1
+expand = true
+heading-split-level = 3
+
+[output.html.playground]
+copyable = true
+editable = false
+line-numbers = false

@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <pattern id="grid-rm" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+    <marker id="rm-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="rm-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+    </marker>
+    <marker id="rm-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+    </marker>
+    <marker id="rm-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#a78bfa"/>
+    </marker>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Main Title -->
+  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+    2D Rotor Algebra: Angle Composition Rot(θ₁)⊗Rot(θ₂) &amp; Inverse World→Local Transform
+  </text>
+
+  <!-- ==================== LEFT PANEL: COMPLEX ROTOR MULTIPLICATION ==================== -->
+  <rect x="26" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#38bdf8" stroke-width="1.5"/>
+  <rect x="28" y="58" width="438" height="316" rx="10" fill="url(#grid-rm)"/>
+  <rect x="26" y="56" width="442" height="36" rx="12" fill="#082f49" fill-opacity="0.85"/>
+  <text x="247" y="79" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    Unit Complex Rotor:  e^(iθ₁) · e^(iθ₂) = e^(i(θ₁+θ₂))
+  </text>
+
+  <!-- Unit circle center (238, 248), radius 112 -->
+  <line x1="98" y1="248" x2="386" y2="248" stroke="#475569" stroke-width="1.5"/>
+  <line x1="238" y1="370" x2="238" y2="116" stroke="#475569" stroke-width="1.5"/>
+  <circle cx="238" cy="248" r="112" fill="none" stroke="#64748b" stroke-width="1.8" stroke-dasharray="5 4"/>
+
+  <!-- Rotor q₁ at θ₁ = 25 deg: (238 + 101.5, 248 - 47.3) = (339.5, 200.7) -->
+  <line x1="238" y1="248" x2="335" y2="203" stroke="#38bdf8" stroke-width="2.6" marker-end="url(#rm-cyan)"/>
+  <text x="346" y="204" text-anchor="start" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    Rot(θ₁)
+  </text>
+
+  <!-- Composed Rotor q₁ ⊗ q₂ at θ₁ + θ₂ = 62 deg: (238 + 52.6, 248 - 98.9) = (290.6, 149.1) -->
+  <line x1="238" y1="248" x2="288" y2="154" stroke="#34d399" stroke-width="2.8" marker-end="url(#rm-emerald)"/>
+  <text x="296" y="144" text-anchor="start" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    Rot(θ₁)⊗Rot(θ₂)
+  </text>
+
+  <!-- Inverse Rotor q₁⁻¹ at -25 deg: (238 + 101.5, 248 + 47.3) = (339.5, 295.3) -->
+  <line x1="238" y1="248" x2="335" y2="293" stroke="#a78bfa" stroke-width="2.2" stroke-dasharray="5 3" marker-end="url(#rm-violet)"/>
+  <text x="346" y="294" text-anchor="start" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    Rot(θ₁)⁻¹
+  </text>
+  <text x="346" y="312" text-anchor="start" fill="#e9d5ff" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+    = (c₁, -s₁)
+  </text>
+
+  <!-- Angle Arcs θ₁ and +θ₂ -->
+  <path d="M 294 248 A 56 56 0 0 0 289 224" fill="none" stroke="#38bdf8" stroke-width="2"/>
+  <text x="304" y="238" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">θ₁</text>
+
+  <path d="M 301 218 A 70 70 0 0 0 271 186" fill="none" stroke="#34d399" stroke-width="2"/>
+  <text x="296" y="192" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">+θ₂</text>
+
+  <!-- Left Formula Card -->
+  <rect x="42" y="384" width="410" height="116" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+  <text x="58" y="408" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    Rot(c₁, s₁).mul(Rot(c₂, s₂)):
+  </text>
+  <text x="58" y="432" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    cos = c₁·c₂ - s₁·s₂ ,   sin = s₁·c₂ + c₁·s₂
+  </text>
+  <text x="58" y="458" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    delta = rot.mul(prev_rot.inv()) → ω = atan2(s, c)/h
+  </text>
+  <text x="58" y="484" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    Zero ±π wrap discontinuities &amp; zero trig calls during rotation!
+  </text>
+
+  <!-- ==================== RIGHT PANEL: CIRCLE VS OBB VIA ROT.INV() ==================== -->
+  <rect x="492" y="56" width="442" height="458" rx="12" fill="#0b1324" stroke="#f59e0b" stroke-width="1.5"/>
+  <rect x="494" y="58" width="438" height="316" rx="10" fill="url(#grid-rm)"/>
+  <rect x="492" y="56" width="442" height="36" rx="12" fill="#451a03" fill-opacity="0.85"/>
+  <text x="713" y="79" text-anchor="middle" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="13.5" font-weight="700">
+    Circle vs. Rotated Box via Local Frame  rot.inv()
+  </text>
+
+  <!-- Top Mini-Scene: World Space (Rotated OBB + Circle) -->
+  <text x="594" y="116" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    1. World Space (OBB at θ)
+  </text>
+  <g transform="translate(594, 224) rotate(-28)">
+    <rect x="-58" y="-38" width="116" height="76" rx="3" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2.2"/>
+    <circle cx="62" cy="-26" r="26" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-width="2.2"/>
+  </g>
+
+  <!-- Transform Arrows World <-> Local -->
+  <line x1="680" y1="204" x2="736" y2="204" stroke="#a78bfa" stroke-width="2.2" marker-end="url(#rm-violet)"/>
+  <text x="708" y="194" text-anchor="middle" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5" font-weight="700">rot.inv()</text>
+
+  <line x1="736" y1="246" x2="680" y2="246" stroke="#34d399" stroke-width="2.2" marker-end="url(#rm-emerald)"/>
+  <text x="708" y="264" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5" font-weight="700">rot.rotate()</text>
+
+  <!-- Right Mini-Scene: Box Local Space (Axis-Aligned AABB!) -->
+  <text x="826" y="116" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    2. Local AABB Space (θ = 0)
+  </text>
+  <rect x="762" y="186" width="116" height="76" rx="3" fill="#1e293b" stroke="#34d399" stroke-width="2.2"/>
+  <circle cx="882" cy="198" r="26" fill="#38bdf8" fill-opacity="0.2" stroke="#38bdf8" stroke-width="2.2"/>
+  <circle cx="878" cy="198" r="4.5" fill="#fbbf24"/>
+  <text x="820" y="294" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+    Reuses Ch 02 clamp!
+  </text>
+
+  <!-- Right Code Card -->
+  <rect x="508" y="384" width="410" height="116" rx="8" fill="#1e293b" stroke="#f59e0b" stroke-width="1.2"/>
+  <text x="524" y="408" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    let c_local = rot_box.inv().rotate_vec(p_circ - p_box);
+  </text>
+  <text x="524" y="434" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    let (n_local, q_local, d) = collide_circle_aabb(c_local);
+  </text>
+  <text x="524" y="460" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    let n_world = rot_box.rotate_vec(n_local);
+  </text>
+  <text x="524" y="484" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    let c_world = p_box + rot_box.rotate_vec(q_local);
+  </text>
+</svg>

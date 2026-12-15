@@ -1,0 +1,204 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <pattern id="grid-dbg" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1e293b"/>
+    </pattern>
+    <marker id="dbg-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+    </marker>
+    <marker id="dbg-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+    </marker>
+    <marker id="dbg-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="dbg-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+    </marker>
+    <marker id="dbg-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#a78bfa"/>
+    </marker>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="url(#grid-dbg)" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Main Title -->
+  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+    Physics Debugger Loop: Frame-Stepping State Machine, Snapshots &amp; Gizmos
+  </text>
+
+  <!-- ==================== TOP PANEL: PAUSE / STEP STATE MACHINE ==================== -->
+  <rect x="28" y="56" width="904" height="226" rx="12" fill="#131c31" stroke="#334155" stroke-width="1.5"/>
+  <text x="50" y="84" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="14.5" font-weight="700">
+    FixedUpdate Execution Control
+  </text>
+  <text x="278" y="84" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+    (.run_if(physics_should_run))
+  </text>
+
+  <!-- State 1: Running -->
+  <rect x="54" y="114" width="204" height="96" rx="12" fill="#064e3b" fill-opacity="0.55" stroke="#34d399" stroke-width="2"/>
+  <text x="156" y="142" text-anchor="middle" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+    Running
+  </text>
+  <text x="156" y="166" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    paused = false
+  </text>
+  <text x="156" y="188" text-anchor="middle" fill="#a7f3d0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    Steps N substeps @ 60 Hz
+  </text>
+
+  <!-- Bidirectional arrows Running <-> Paused -->
+  <line x1="258" y1="146" x2="366" y2="146" stroke="#f59e0b" stroke-width="2.2" marker-end="url(#dbg-amber)"/>
+  <text x="314" y="136" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    [Space] Pause
+  </text>
+
+  <line x1="372" y1="180" x2="264" y2="180" stroke="#34d399" stroke-width="2.2" marker-end="url(#dbg-emerald)"/>
+  <text x="314" y="200" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    [Space] Resume
+  </text>
+
+  <!-- State 2: Paused -->
+  <rect x="374" y="114" width="212" height="96" rx="12" fill="#451a03" fill-opacity="0.55" stroke="#f59e0b" stroke-width="2"/>
+  <text x="480" y="142" text-anchor="middle" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+    Paused
+  </text>
+  <text x="480" y="166" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    paused = true
+  </text>
+  <text x="480" y="188" text-anchor="middle" fill="#fde68a" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    Solver frozen; Gizmos live
+  </text>
+
+  <!-- Transition Paused -> StepOnce -->
+  <line x1="586" y1="150" x2="694" y2="150" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#dbg-cyan)"/>
+  <text x="640" y="138" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    [Key S] Step
+  </text>
+
+  <!-- State 3: StepOnce -->
+  <rect x="702" y="114" width="204" height="96" rx="12" fill="#082f49" fill-opacity="0.75" stroke="#38bdf8" stroke-width="2"/>
+  <text x="804" y="142" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+    StepOnce
+  </text>
+  <text x="804" y="166" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    step_once = true
+  </text>
+  <text x="804" y="188" text-anchor="middle" fill="#bae6fd" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    Runs 1 tick (N substeps)
+  </text>
+
+  <!-- Auto-return StepOnce -> Paused after 1 physics frame -->
+  <path d="M 804 210 L 804 252 L 480 252 L 480 216" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="6 4" marker-end="url(#dbg-amber)"/>
+  <rect x="546" y="239" width="196" height="24" rx="5" fill="#0f172a" stroke="#38bdf8" stroke-width="1.1"/>
+  <text x="644" y="255" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+    Auto-reset: step_once ← false
+  </text>
+
+  <!-- ==================== BOTTOM LEFT: SNAPSHOT SAVE / LOAD ==================== -->
+  <rect x="28" y="298" width="474" height="216" rx="12" fill="#131c31" stroke="#334155" stroke-width="1.5"/>
+  <text x="50" y="326" fill="#c4b5fd" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="14.5" font-weight="700">
+    Deterministic World Snapshot Pipeline
+  </text>
+
+  <!-- ECS World Node -->
+  <rect x="48" y="362" width="126" height="92" rx="9" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="111" y="388" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    ECS World
+  </text>
+  <text x="111" y="408" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+    Pos, PrevPos
+  </text>
+  <text x="111" y="424" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+    Rot, Vel, ω
+  </text>
+  <text x="111" y="440" text-anchor="middle" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
+    Colliders, Mass
+  </text>
+
+  <!-- Top path: SaveSnapshot -> JSON -->
+  <line x1="174" y1="386" x2="220" y2="386" stroke="#a78bfa" stroke-width="2" marker-end="url(#dbg-violet)"/>
+  <rect x="226" y="356" width="114" height="44" rx="7" fill="#2e1065" fill-opacity="0.7" stroke="#a78bfa" stroke-width="1.3"/>
+  <text x="283" y="375" text-anchor="middle" fill="#e9d5ff" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="700">
+    SaveSnapshot
+  </text>
+  <text x="283" y="391" text-anchor="middle" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
+    [Key K] serialize
+  </text>
+  <line x1="340" y1="386" x2="366" y2="386" stroke="#a78bfa" stroke-width="2" marker-end="url(#dbg-violet)"/>
+
+  <!-- JSON File / Resource Node -->
+  <rect x="372" y="362" width="110" height="92" rx="9" fill="#0f172a" stroke="#f59e0b" stroke-width="1.6"/>
+  <text x="427" y="390" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="13" font-weight="700">
+    JSON
+  </text>
+  <text x="427" y="410" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+    snapshot.json
+  </text>
+  <text x="427" y="432" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="10.5">
+    Exact repro state
+  </text>
+
+  <!-- Bottom path: JSON -> LoadSnapshot -> ECS World -->
+  <line x1="372" y1="432" x2="346" y2="432" stroke="#34d399" stroke-width="2" marker-end="url(#dbg-emerald)"/>
+  <rect x="226" y="416" width="114" height="44" rx="7" fill="#064e3b" fill-opacity="0.7" stroke="#34d399" stroke-width="1.3"/>
+  <text x="283" y="435" text-anchor="middle" fill="#a7f3d0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5" font-weight="700">
+    LoadSnapshot
+  </text>
+  <text x="283" y="451" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="10">
+    [Key L] restore
+  </text>
+  <line x1="226" y1="432" x2="180" y2="432" stroke="#34d399" stroke-width="2" marker-end="url(#dbg-emerald)"/>
+
+  <text x="265" y="494" text-anchor="middle" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+    Rewind frame #142 → single-step through collision one tick at a time
+  </text>
+
+  <!-- ==================== BOTTOM RIGHT: GIZMOS RENDER PASS ==================== -->
+  <rect x="520" y="298" width="412" height="216" rx="12" fill="#131c31" stroke="#334155" stroke-width="1.5"/>
+  <text x="542" y="326" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="14.5" font-weight="700">
+    Update Schedule: Native Bevy Gizmos Pass
+  </text>
+
+  <!-- Mini Gizmo Viewport Preview -->
+  <rect x="540" y="344" width="184" height="150" rx="9" fill="#0b1324" stroke="#334155" stroke-width="1.2"/>
+  <!-- Green wireframe box + circle colliding -->
+  <g transform="translate(612, 434) rotate(-14)">
+    <rect x="-42" y="-26" width="84" height="52" fill="none" stroke="#34d399" stroke-width="2"/>
+    <line x1="0" y1="0" x2="42" y2="0" stroke="#34d399" stroke-width="1.5"/>
+    <circle cx="0" cy="0" r="3" fill="#34d399"/>
+  </g>
+  <circle cx="654" cy="390" r="24" fill="none" stroke="#34d399" stroke-width="2"/>
+  <line x1="654" y1="390" x2="672" y2="405" stroke="#34d399" stroke-width="1.5"/>
+  <!-- Cyan velocity vector -->
+  <line x1="612" y1="434" x2="564" y2="404" stroke="#38bdf8" stroke-width="2.2" marker-end="url(#dbg-cyan)"/>
+  <!-- Coral contact normal -->
+  <circle cx="638" cy="408" r="4" fill="#fb7185"/>
+  <line x1="638" y1="408" x2="672" y2="372" stroke="#fb7185" stroke-width="2.2" marker-end="url(#dbg-coral)"/>
+
+  <!-- Gizmo Legend on Right -->
+  <line x1="742" y1="370" x2="768" y2="370" stroke="#34d399" stroke-width="2.5"/>
+  <text x="778" y="374" fill="#e2e8f0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12">
+    Collider outlines &amp; Rot
+  </text>
+
+  <line x1="742" y1="406" x2="768" y2="406" stroke="#38bdf8" stroke-width="2.5" marker-end="url(#dbg-cyan)"/>
+  <text x="778" y="410" fill="#e2e8f0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12">
+    Velocity vector  v
+  </text>
+
+  <line x1="742" y1="442" x2="768" y2="442" stroke="#fb7185" stroke-width="2.5" marker-end="url(#dbg-coral)"/>
+  <text x="778" y="446" fill="#e2e8f0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12">
+    Contact point c &amp; n
+  </text>
+
+  <text x="742" y="482" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    Runs every render frame—even
+  </text>
+  <text x="742" y="497" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    while FixedUpdate is Paused!
+  </text>
+</svg>

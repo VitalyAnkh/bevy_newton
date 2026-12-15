@@ -1,1 +1,15 @@
-Cargo.lock
+# Rust / Cargo build artifacts
+/target/
+
+# mdBook build outputs and synced image directories
+/book/dist/
+/book/zh/book/
+/book/en/book/
+/book/zh/src/images/
+/book/en/src/images/
+
+# Local snapshots & OS / editor files
+*.snap.json
+.DS_Store
+*.swp
+*~

@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <pattern id="grid-gs" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#1e293b"/>
+    </pattern>
+    <pattern id="hatch-gs" width="12" height="12" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="12" stroke="#334155" stroke-width="3"/>
+    </pattern>
+    <marker id="gs-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="gs-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+    </marker>
+    <marker id="gs-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+    </marker>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="url(#grid-gs)" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Main Title -->
+  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="19" font-weight="700">
+    Sequential Gauss–Seidel In-Place Pair Solving &amp; Substep Overlap Decay
+  </text>
+
+  <!-- ==================== LEFT PANEL: GAUSS-SEIDEL IN-PLACE PROPAGATION ==================== -->
+  <rect x="26" y="56" width="516" height="458" rx="12" fill="#0b1324" stroke="#38bdf8" stroke-width="1.5"/>
+  <rect x="26" y="56" width="516" height="36" rx="12" fill="#082f49" fill-opacity="0.85"/>
+  <text x="284" y="79" text-anchor="middle" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="700">
+    In-Place Gauss–Seidel Pass (get_many_mut([a, b]))
+  </text>
+
+  <!-- Floor across 3 step columns -->
+  <rect x="44" y="366" width="480" height="22" fill="url(#hatch-gs)" stroke="#475569" stroke-width="1"/>
+  <line x1="44" y1="366" x2="524" y2="366" stroke="#94a3b8" stroke-width="2.2"/>
+
+  <!-- Column 1: Pair (Floor, B1) at x = 114 -->
+  <text x="114" y="114" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">① Pair (Floor, B₁)</text>
+  <circle cx="114" cy="336" r="30" fill="#34d399" fill-opacity="0.22" stroke="#34d399" stroke-width="2.3"/>
+  <text x="114" y="341" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₁</text>
+  <circle cx="114" cy="286" r="30" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2"/>
+  <text x="114" y="291" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₂</text>
+  <circle cx="114" cy="236" r="30" fill="#94a3b8" fill-opacity="0.16" stroke="#64748b" stroke-width="1.8"/>
+  <text x="114" y="241" text-anchor="middle" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₃</text>
+  <line x1="74" y1="362" x2="74" y2="322" stroke="#34d399" stroke-width="2.4" marker-end="url(#gs-emerald)"/>
+
+  <!-- Arrow Col 1 -> Col 2 -->
+  <line x1="158" y1="290" x2="210" y2="290" stroke="#38bdf8" stroke-width="2" marker-end="url(#gs-cyan)"/>
+
+  <!-- Column 2: Pair (B1, B2) sees ALREADY UPDATED B1! x = 284 -->
+  <text x="284" y="114" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">② Pair (B₁, B₂)</text>
+  <circle cx="284" cy="340" r="30" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-width="2"/>
+  <text x="284" y="345" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₁</text>
+  <circle cx="284" cy="278" r="30" fill="#34d399" fill-opacity="0.22" stroke="#34d399" stroke-width="2.3"/>
+  <text x="284" y="283" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₂</text>
+  <circle cx="284" cy="232" r="30" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2"/>
+  <text x="284" y="237" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₃</text>
+  <line x1="244" y1="306" x2="244" y2="266" stroke="#34d399" stroke-width="2.4" marker-end="url(#gs-emerald)"/>
+
+  <!-- Arrow Col 2 -> Col 3 -->
+  <line x1="328" y1="260" x2="380" y2="260" stroke="#38bdf8" stroke-width="2" marker-end="url(#gs-cyan)"/>
+
+  <!-- Column 3: Pair (B2, B3) sees ALREADY UPDATED B2! x = 454 -->
+  <text x="454" y="114" text-anchor="middle" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">③ Pair (B₂, B₃)</text>
+  <circle cx="454" cy="336" r="30" fill="#38bdf8" fill-opacity="0.18" stroke="#34d399" stroke-width="2"/>
+  <text x="454" y="341" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₁</text>
+  <circle cx="454" cy="276" r="30" fill="#38bdf8" fill-opacity="0.18" stroke="#34d399" stroke-width="2"/>
+  <text x="454" y="281" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₂</text>
+  <circle cx="454" cy="216" r="30" fill="#34d399" fill-opacity="0.24" stroke="#34d399" stroke-width="2.4"/>
+  <text x="454" y="221" text-anchor="middle" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">B₃</text>
+  <line x1="414" y1="246" x2="414" y2="206" stroke="#34d399" stroke-width="2.4" marker-end="url(#gs-emerald)"/>
+
+  <!-- Gauss-Seidel vs Jacobi Note -->
+  <rect x="42" y="402" width="484" height="96" rx="8" fill="#1e293b" stroke="#38bdf8" stroke-width="1.2"/>
+  <text x="58" y="426" fill="#38bdf8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    Gauss–Seidel vs. Jacobi Simultaneous Averaging:
+  </text>
+  <text x="58" y="450" fill="#e2e8f0" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+    • Gauss–Seidel mutates Pos immediately: pair ② already reads B₁'s lifted position!
+  </text>
+  <text x="58" y="472" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+    • Equal-mass split ½ push slightly nudges B₁ back down, so N substeps finish convergence.
+  </text>
+
+  <!-- ==================== RIGHT PANEL: OVERLAP DECAY CURVE VS SUBSTEPS N ==================== -->
+  <rect x="560" y="56" width="374" height="458" rx="12" fill="#0b1324" stroke="#34d399" stroke-width="1.5"/>
+  <rect x="560" y="56" width="374" height="36" rx="12" fill="#064e3b" fill-opacity="0.85"/>
+  <text x="747" y="79" text-anchor="middle" fill="#6ee7b7" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="700">
+    Max Stack Overlap vs. Substeps N
+  </text>
+
+  <!-- Chart Axes: x = 626..904, y = 136..346 -->
+  <line x1="626" y1="346" x2="908" y2="346" stroke="#94a3b8" stroke-width="1.8"/>
+  <line x1="626" y1="346" x2="626" y2="128" stroke="#94a3b8" stroke-width="1.8"/>
+  <text x="614" y="144" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">4.0 mm</text>
+  <text x="614" y="244" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">2.0 mm</text>
+  <text x="614" y="346" text-anchor="end" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">0.0</text>
+  <line x1="626" y1="244" x2="904" y2="244" stroke="#1e293b" stroke-width="1" stroke-dasharray="4 4"/>
+  <line x1="626" y1="144" x2="904" y2="144" stroke="#1e293b" stroke-width="1" stroke-dasharray="4 4"/>
+
+  <!-- Bars & O(1/N^2) Curve for N = 1, 4, 8, 12 -->
+  <!-- N = 1 (x = 656): ~3.8 mm -> height 190 (y = 156) -->
+  <rect x="644" y="156" width="28" height="190" rx="3" fill="#fb7185" fill-opacity="0.65" stroke="#fb7185" stroke-width="1.5"/>
+  <text x="658" y="148" text-anchor="middle" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5" font-weight="700">3.8mm</text>
+  <text x="658" y="366" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">N=1</text>
+
+  <!-- N = 4 (x = 724): ~0.35 mm -> height 24 (y = 322) -->
+  <rect x="710" y="320" width="28" height="26" rx="3" fill="#f59e0b" fill-opacity="0.65" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="724" y="312" text-anchor="middle" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5" font-weight="700">0.35mm</text>
+  <text x="724" y="366" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">N=4</text>
+
+  <!-- N = 8 (x = 792): ~0.08 mm -> height 8 (y = 338) -->
+  <rect x="778" y="337" width="28" height="9" rx="2" fill="#38bdf8" fill-opacity="0.7" stroke="#38bdf8" stroke-width="1.5"/>
+  <text x="792" y="329" text-anchor="middle" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5" font-weight="700">0.08mm</text>
+  <text x="792" y="366" text-anchor="middle" fill="#e2e8f0" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">N=8</text>
+
+  <!-- N = 12 (x = 860): ~0.02 mm -> height 4 (y = 342) -->
+  <rect x="846" y="342" width="28" height="4" rx="2" fill="#34d399" stroke="#34d399" stroke-width="1.5"/>
+  <text x="860" y="333" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5" font-weight="700">0.02mm</text>
+  <text x="860" y="366" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">N=12</text>
+
+  <!-- Smooth O(1/N^2) curve -->
+  <path d="M 658 156 Q 690 306, 724 320 T 792 337 T 860 342" fill="none" stroke="#34d399" stroke-width="2.2" stroke-dasharray="5 3"/>
+
+  <!-- Right Formula Box -->
+  <rect x="576" y="392" width="342" height="106" rx="8" fill="#1e293b" stroke="#34d399" stroke-width="1.2"/>
+  <text x="592" y="418" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    DEFAULT_SUBSTEPS = 12
+  </text>
+  <text x="592" y="442" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    sub_dt = (1/60) / 12 = 1/720 s
+  </text>
+  <text x="592" y="468" fill="#cbd5e1" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11.5">
+    Quadratic O(1/N²) gravity drop reduction
+  </text>
+  <text x="592" y="486" fill="#94a3b8" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="11">
+    stabilizes 10+ block towers at 60 FPS!
+  </text>
+</svg>

@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 540" width="960" height="540">
+  <defs>
+    <pattern id="grid-w05" width="30" height="30" patternUnits="userSpaceOnUse">
+      <path d="M 30 0 L 0 0 0 30" fill="none" stroke="#1e293b" stroke-width="1"/>
+    </pattern>
+    <marker id="w05-cyan" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#38bdf8"/>
+    </marker>
+    <marker id="w05-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#f59e0b"/>
+    </marker>
+    <marker id="w05-coral" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#fb7185"/>
+    </marker>
+    <marker id="w05-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#a78bfa"/>
+    </marker>
+    <marker id="w05-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1,1.5 L9,5 L1,8.5 Z" fill="#34d399"/>
+    </marker>
+  </defs>
+
+  <!-- Card Background -->
+  <rect x="0" y="0" width="960" height="540" rx="16" fill="#0f172a"/>
+  <rect x="2" y="2" width="956" height="536" rx="15" fill="none" stroke="#334155" stroke-width="1.5"/>
+
+  <!-- Main Title -->
+  <text x="480" y="36" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="18.5" font-weight="700">
+    Ch 05 Worked Corner Impact: 2 kg Box (2m × 1m) Struck by 1 kg Ball (d = 0.090 m)
+  </text>
+
+  <!-- ==================== LEFT PANEL: EXACT GEOMETRY ==================== -->
+  <rect x="28" y="58" width="548" height="454" rx="12" fill="#0b1324" stroke="#334155" stroke-width="1.5"/>
+  <rect x="30" y="60" width="544" height="450" rx="11" fill="url(#grid-w05)"/>
+
+  <!-- Scale: 1.0 m = 130 px, origin (0,0) at (228, 326), Y-up!
+       Box A: 2.0 m x 1.0 m -> 260 x 130 px -> x = 98..358, y = 261..391
+       Top-right corner c_A = (1.0, 0.5) -> (228 + 130, 326 - 65) = (358, 261)!
+       Ball B: p_B = (1.246, 0.828) -> (228 + 162, 326 - 107.6) = (390, 218.4), r = 0.5 m = 65 px!
+       Check dist(c_A, p_B) in m: sqrt(0.246^2 + 0.328^2) = 0.410 m -> d = 0.50 - 0.41 = 0.090 m, n = (0.6, 0.8)! -->
+
+  <!-- Post-Solve Ghost Rotated Box A (shifted down-left & rotated CW by Δθ_A = -0.030 rad -> +8 deg exaggerated slightly for clarity) -->
+  <g transform="translate(218, 336) rotate(7)">
+    <rect x="-130" y="-65" width="260" height="130" rx="3" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-dasharray="6 4" stroke-opacity="0.75"/>
+  </g>
+
+  <!-- Initial Floating Box A centered at p_A = (0, 0) -> (228, 326) -->
+  <rect x="98" y="261" width="260" height="130" rx="3" fill="#38bdf8" fill-opacity="0.16" stroke="#38bdf8" stroke-width="2.5"/>
+  <circle cx="228" cy="326" r="6" fill="#f8fafc"/>
+  <text x="218" y="352" text-anchor="end" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12.5" font-weight="700">
+    p_A = (0, 0)
+  </text>
+  <text x="112" y="380" fill="#7dd3fc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    m_A = 2 kg,  I_A = 5/6 kg·m²
+  </text>
+
+  <!-- Lever Arm r_A = (1.0, 0.5) from (228, 326) to (358, 261) -->
+  <line x1="228" y1="326" x2="352" y2="264" stroke="#f59e0b" stroke-width="2.6" marker-end="url(#w05-amber)"/>
+  <text x="294" y="316" text-anchor="start" fill="#fbbf24" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    r_A=(1.0,0.5)
+  </text>
+
+  <!-- Ball B at p_B = (1.246, 0.828) -> (390, 218), r = 65 -->
+  <circle cx="390" cy="218" r="65" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="2.4"/>
+  <circle cx="390" cy="218" r="5" fill="#f59e0b"/>
+  <text x="462" y="224" text-anchor="start" fill="#fde68a" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.8" font-weight="700">
+    p_B=(1.246,0.828)
+  </text>
+
+  <!-- Contact Corner c_A = (1.0, 0.5) -> (358, 261) -->
+  <circle cx="358" cy="261" r="6" fill="#34d399" stroke="#0f172a" stroke-width="1.5"/>
+  <text x="424" y="294" text-anchor="start" fill="#34d399" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    c_A = (1.0, 0.5)
+  </text>
+  <line x1="364" y1="264" x2="418" y2="288" stroke="#34d399" stroke-width="1.2" stroke-dasharray="3 2"/>
+
+  <!-- Unit Normal n = (0.60, 0.80) pointing A -> B (up-right on screen: +0.60, -0.80) & Ball Push Δp_B (+0.050 m) -->
+  <line x1="390" y1="218" x2="432" y2="162" stroke="#34d399" stroke-width="3" marker-end="url(#w05-emerald)"/>
+  <text x="440" y="158" text-anchor="start" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    Δp_B = +0.050·n
+  </text>
+  <text x="440" y="176" text-anchor="start" fill="#fb7185" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    n = (0.6, 0.8)
+  </text>
+
+  <!-- Box Linear Shift Δp_A = -0.025·n (down-left from p_A) -->
+  <line x1="228" y1="326" x2="192" y2="374" stroke="#38bdf8" stroke-width="2.8" marker-end="url(#w05-cyan)"/>
+  <text x="184" y="412" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    Δp_A = -0.025·n
+  </text>
+
+  <!-- Clockwise Angular Kick Δθ_A = -0.030 rad around p_A -->
+  <path d="M 192 276 A 56 56 0 0 1 268 278" fill="none" stroke="#a78bfa" stroke-width="3" marker-end="url(#w05-violet)"/>
+  <rect x="74" y="198" width="188" height="44" rx="7" fill="#131c31" stroke="#a78bfa" stroke-width="1.3"/>
+  <text x="168" y="217" text-anchor="middle" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    Δθ_A = -0.030 rad (CW)
+  </text>
+  <text x="168" y="234" text-anchor="middle" fill="#e9d5ff" font-family="JetBrains Mono, Fira Code, monospace" font-size="11">
+    Corner yields +0.015 m
+  </text>
+
+  <!-- Bottom Closure Sum Badge inside Left Panel -->
+  <rect x="44" y="446" width="516" height="48" rx="8" fill="#131c31" stroke="#34d399" stroke-width="1.4"/>
+  <text x="302" y="475" text-anchor="middle" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11" font-weight="700">
+    Total Separation:  0.025 (shift) + 0.015 (spin) + 0.050 (ball) = 0.090 m !
+  </text>
+
+  <!-- ==================== RIGHT PANEL: WORKED ARITHMETIC ==================== -->
+  <rect x="594" y="58" width="338" height="454" rx="12" fill="#1e293b" stroke="#334155" stroke-width="1.5"/>
+  <text x="763" y="88" text-anchor="middle" fill="#f8fafc" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="15" font-weight="700">
+    Exact Worked Numbers
+  </text>
+
+  <!-- Box 1: Generalized Inverse Mass -->
+  <rect x="610" y="106" width="306" height="128" rx="8" fill="#0f172a" stroke="#f59e0b" stroke-width="1.4"/>
+  <text x="624" y="128" fill="#fbbf24" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    1. Torque Arm &amp; Effective Mass
+  </text>
+  <text x="624" y="152" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    r_A × n = 1.0(0.8) - 0.5(0.6) = 0.50 m
+  </text>
+  <text x="624" y="176" fill="#cbd5e1" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    w_rot,A = (0.50)² / (5/6) = 0.30 kg⁻¹
+  </text>
+  <text x="624" y="202" fill="#fcd34d" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    w_eff = 0.50 + 0.30 + 1.00 = 1.80 kg⁻¹
+  </text>
+  <text x="624" y="222" fill="#94a3b8" font-family="JetBrains Mono, Fira Code, monospace" font-size="10.5">
+    (Ball hit radially: r_B × n = 0 → w_rot,B = 0)
+  </text>
+
+  <!-- Box 2: Lagrange Multiplier -->
+  <rect x="610" y="248" width="306" height="92" rx="8" fill="#0f172a" stroke="#fb7185" stroke-width="1.4"/>
+  <text x="624" y="270" fill="#fb7185" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    2. Positional Impulse  ΔP
+  </text>
+  <text x="624" y="296" fill="#f8fafc" font-family="JetBrains Mono, Fira Code, monospace" font-size="12">
+    Δλ = d / w_eff = 0.090 / 1.80 = 0.050
+  </text>
+  <text x="624" y="322" fill="#fda4af" font-family="JetBrains Mono, Fira Code, monospace" font-size="12" font-weight="700">
+    ΔP = 0.050 · n = (0.030, 0.040)
+  </text>
+
+  <!-- Box 3: State Corrections -->
+  <rect x="610" y="354" width="306" height="142" rx="8" fill="#0f172a" stroke="#34d399" stroke-width="1.5"/>
+  <text x="624" y="376" fill="#34d399" font-family="Inter, -apple-system, Segoe UI, sans-serif" font-size="12.5" font-weight="700">
+    3. Linear &amp; Angular Displacements
+  </text>
+  <text x="624" y="402" fill="#38bdf8" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    Δp_A = -0.50 · ΔP = (-0.015, -0.020) m
+  </text>
+  <text x="624" y="426" fill="#6ee7b7" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5">
+    Δp_B = +1.00 · ΔP = (+0.030, +0.040) m
+  </text>
+  <text x="624" y="452" fill="#c4b5fd" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+    Δθ_A = -(r_A×ΔP)/I_A = -0.025/(5/6)
+  </text>
+  <text x="624" y="476" fill="#e9d5ff" font-family="JetBrains Mono, Fira Code, monospace" font-size="11.5" font-weight="700">
+         = -0.030 rad  (-1.72° clockwise)
+  </text>
+</svg>
