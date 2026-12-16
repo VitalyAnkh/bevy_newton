@@ -33,10 +33,10 @@ my_xpbd/
 
 In Chapter 00's `examples/ball.rs`, spawning one ball meant manually typing `Pos`, `PrevPos(start_pos - initial_vel * DELTA_TIME)`, and `Mass` every time. Worse, our particle was still an infinitely tiny mathematical point (carrying only two translational coordinates $(x, y)$—**2 Degrees of Freedom / 2 DoF**). To collide, each ball needs a physical radius.
 
-Open `my_xpbd/src/lib.rs` and insert an inverse-mass helper `Mass::inv()`, a `CircleCollider` component, and a `ParticleBundle` constructor right below `impl Default for Mass`:
+Open `my_xpbd/src/lib.rs`, insert an inverse-mass helper `Mass::inv()` right below `pub struct Mass`, and insert `CircleCollider` plus `ParticleBundle` right below `impl Default for Mass`:
 
-**📄 File: `my_xpbd/src/lib.rs` (insert right below the `impl Default for Mass` block)**
-<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+**📄 File: `my_xpbd/src/lib.rs` (insert `impl Mass` right below `pub struct Mass`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="struct Mass" -->
 ```rust
 impl Mass {
     /// <-- NEW: inverse mass w = 1 / m; returns 0.0 for non-positive mass (foreshadowing Ch 02 static walls!)
@@ -48,7 +48,11 @@ impl Mass {
         }
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (insert `CircleCollider` and `ParticleBundle` right below `impl Default for Mass`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+```rust
 /// <-- NEW: circular collider shape (radius in meters), defaulting to 0.5 m
 #[derive(Component, Debug, Clone, Copy)]
 pub struct CircleCollider {
@@ -322,23 +326,15 @@ $$
 \mathbf{v}_a' = \mathbf{v}_a + w_a \mathbf{J}_v, \qquad \mathbf{v}_b' = \mathbf{v}_b - w_b \mathbf{J}_v
 $$
 
-### Upgrading to the Complete Chapter 01 Engine (`src/lib.rs`)
+### Upgrading `src/lib.rs` Step by Step to the 4-Stage XPBD Loop
 
-Replace `my_xpbd/src/lib.rs` with this complete, self-contained 175-line four-stage engine (every iterative addition from Step 2 is marked with `<-- NEW`):
+No need to re-type `Pos`, `PrevPos`, `Mass`, `CircleCollider`, `Gravity`, or `sync_transforms`—let's upgrade `my_xpbd/src/lib.rs` in three focused steps:
 
-**📄 File: `my_xpbd/src/lib.rs` (replace the entire `src/lib.rs` with our 4-stage XPBD core)**
-<!-- @step file="src/lib.rs" action="write" check="compile" -->
+#### 1. Add Velocity, Restitution & the Contact Buffer
+
+**📄 File: `my_xpbd/src/lib.rs` (insert `Vel` and `PreSolveVel` right below `pub struct PrevPos`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="struct PrevPos" -->
 ```rust
-use bevy::prelude::*;
-
-pub const DELTA_TIME: f32 = 1.0 / 60.0;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct Pos(pub Vec2);
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct PrevPos(pub Vec2);
-
 /// <-- NEW: linear 2D velocity (in m/s)
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct Vel(pub Vec2);
@@ -346,26 +342,11 @@ pub struct Vel(pub Vec2);
 /// <-- NEW: predicted velocity captured right before `solve_pos`, used for elastic restitution
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct PreSolveVel(pub Vec2);
+```
 
-#[derive(Component, Debug, Clone, Copy)]
-pub struct Mass(pub f32);
-
-impl Mass {
-    pub fn inv(self) -> f32 {
-        if self.0 > 0.0 && self.0.is_finite() {
-            1.0 / self.0
-        } else {
-            0.0
-        }
-    }
-}
-
-impl Default for Mass {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
-
+**📄 File: `my_xpbd/src/lib.rs` (insert `Restitution` right below `impl Default for Mass`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+```rust
 /// <-- NEW: coefficient of restitution e ∈ [0, 1] (0.0 = wet clay, 1.0 = elastic billiard ball)
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Restitution(pub f32);
@@ -384,24 +365,11 @@ impl Default for Restitution {
         Self(0.3)
     }
 }
+```
 
-#[derive(Component, Debug, Clone, Copy)]
-pub struct CircleCollider {
-    pub radius: f32,
-}
-
-impl CircleCollider {
-    pub const fn new(radius: f32) -> Self {
-        Self { radius }
-    }
-}
-
-impl Default for CircleCollider {
-    fn default() -> Self {
-        Self { radius: 0.5 }
-    }
-}
-
+**📄 File: `my_xpbd/src/lib.rs` (replace `pub struct ParticleBundle` to include velocity and restitution)**
+<!-- @step file="src/lib.rs" action="replace_item" item="struct ParticleBundle" -->
+```rust
 #[derive(Bundle, Default)]
 pub struct ParticleBundle {
     pub pos: Pos,
@@ -412,7 +380,11 @@ pub struct ParticleBundle {
     pub collider: CircleCollider,
     pub restitution: Restitution,   // <-- NEW
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `impl ParticleBundle` right below it)**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl ParticleBundle" -->
+```rust
 impl ParticleBundle {
     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
         Self {
@@ -424,20 +396,23 @@ impl ParticleBundle {
         }
     }
 }
+```
 
-#[derive(Resource, Debug, Clone, Copy)]
-pub struct Gravity(pub Vec2);
-
-impl Default for Gravity {
-    fn default() -> Self {
-        Self(Vec2::new(0.0, -9.81))
-    }
-}
-
+**📄 File: `my_xpbd/src/lib.rs` (insert `Contacts` right below `impl Default for Gravity`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Gravity" -->
+```rust
 /// <-- NEW: bare 3-tuple `(entity_a, entity_b, normal_a_to_b)` collected during `solve_pos`
 #[derive(Resource, Debug, Default)]
 pub struct Contacts(pub Vec<(Entity, Entity, Vec2)>);
+```
 
+#### 2. Upgrade Stage ① `integrate` & Stage ② `solve_pos`
+
+Update `integrate` to step explicit `Vel` and snapshot `PreSolveVel`, and update `solve_pos` to push active `(entity_a, entity_b, n)` triples into `Contacts` (the unchanged inner distance check from Step 2 is collapsed—click `👁️` in the top-right corner of the code card anytime to expand the full function):
+
+**📄 File: `my_xpbd/src/lib.rs` (replace `fn integrate` to snapshot `PreSolveVel`)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn integrate" -->
+```rust
 /// Stage ①: save `PrevPos`, integrate gravity into tentative `Pos`, and snapshot `PreSolveVel`
 fn integrate(
     mut query: Query<(&mut Pos, &mut PrevPos, &mut Vel, &mut PreSolveVel, &Mass)>,
@@ -453,11 +428,15 @@ fn integrate(
         pre_solve_vel.0 = vel.0; // <-- NEW: snapshot pre-impact speed before solve_pos runs!
     }
 }
+```
 
+**📄 File: `my_xpbd/src/lib.rs` (replace `fn solve_pos` to record active contacts into `Contacts`)**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn solve_pos" -->
+```rust
 /// Stage ②: project overlapping circles apart and record each contact into `Contacts`
 fn solve_pos(
-    mut query: Query<(Entity, &mut Pos, &CircleCollider, &Mass)>,
-    mut contacts: ResMut<Contacts>, // <-- NEW
+    mut query: Query<(Entity, &mut Pos, &CircleCollider, &Mass)>, // <-- NEW: query Entity
+    mut contacts: ResMut<Contacts>,                               // <-- NEW
 ) {
     contacts.0.clear(); // <-- NEW: reset contact list each tick
     let mut iter = query.iter_combinations_mut();
@@ -465,27 +444,28 @@ fn solve_pos(
         [(entity_a, mut pos_a, circle_a, mass_a), (entity_b, mut pos_b, circle_b, mass_b)],
     ) = iter.fetch_next()
     {
-        let w_a = mass_a.inv();
-        let w_b = mass_b.inv();
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        let ab = pos_b.0 - pos_a.0;
-        let combined_radius = circle_a.radius + circle_b.radius;
-        let dist_sq = ab.length_squared();
-        if dist_sq >= combined_radius * combined_radius {
-            continue;
-        }
-
-        let (n, depth) = if dist_sq > 1e-12 {
-            let dist = dist_sq.sqrt();
-            (ab / dist, combined_radius - dist)
-        } else {
-            (Vec2::Y, combined_radius)
-        };
-
+        # let w_a = mass_a.inv();
+        # let w_b = mass_b.inv();
+        # let w_sum = w_a + w_b;
+        # if w_sum <= 0.0 {
+        #     continue;
+        # }
+        #
+        # let ab = pos_b.0 - pos_a.0;
+        # let combined_radius = circle_a.radius + circle_b.radius;
+        # let dist_sq = ab.length_squared();
+        # if dist_sq >= combined_radius * combined_radius {
+        #     continue;
+        # }
+        #
+        # let (n, depth) = if dist_sq > 1e-12 {
+        #     let dist = dist_sq.sqrt();
+        #     (ab / dist, combined_radius - dist)
+        # } else {
+        #     (Vec2::Y, combined_radius)
+        # };
+        #
+        // (Distance check & coincident-center guard unchanged from Step 2 — click 👁️ to expand)
         // Normal impulse multiplier Δλ_n = depth / w_sum (we will save this in Ch 07 for friction!)
         let delta_lambda_n = depth / w_sum;
         pos_a.0 -= n * (w_a * delta_lambda_n);
@@ -493,7 +473,13 @@ fn solve_pos(
         contacts.0.push((entity_a, entity_b, n)); // <-- NEW: hand pair & normal to Stage ④
     }
 }
+```
 
+#### 3. Add Stage ③ `update_vel`, Stage ④ `solve_vel` & Wire `NewtonPlugin`
+
+**📄 File: `my_xpbd/src/lib.rs` (insert `update_vel` and `solve_vel` right below `fn solve_pos`)**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="fn solve_pos" -->
+```rust
 /// <-- NEW Stage ③: derive implicit velocity from the net displacement actually traveled
 fn update_vel(mut query: Query<(&Pos, &PrevPos, &mut Vel, &Mass)>) {
     for (pos, prev_pos, mut vel, mass) in &mut query {
@@ -549,16 +535,11 @@ fn solve_vel(
         }
     }
 }
+```
 
-fn sync_transforms(mut query: Query<(&mut Transform, &Pos)>) {
-    for (mut transform, pos) in &mut query {
-        transform.translation = pos.0.extend(0.0);
-    }
-}
-
-#[derive(Default)]
-pub struct NewtonPlugin;
-
+**📄 File: `my_xpbd/src/lib.rs` (replace `impl Plugin for NewtonPlugin` at the bottom of the file)**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
+```rust
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -582,36 +563,36 @@ impl Plugin for NewtonPlugin {
 
 ### Upgrading `examples/balls.rs` to Three Parallel Collision Lanes
 
-Update `examples/balls.rs` to test equal-mass elastic swap, `3 kg` vs. `1 kg` momentum transfer, and `e = 0` inelastic sticking side by side:
+Update `setup` in `examples/balls.rs` to test equal-mass elastic swap, `3 kg` vs. `1 kg` momentum transfer, and `e = 0` inelastic sticking side by side (`main` and camera setup are unchanged from Step 1—click `👁️` to expand the full file):
 
 **📄 File: `my_xpbd/examples/balls.rs` (replace `examples/balls.rs` with the 3-lane billiard collision lab)**
 <!-- @step file="examples/balls.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
-
-fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.13)))
-        .add_plugins((DefaultPlugins, NewtonPlugin))
-        .insert_resource(Gravity(Vec2::ZERO))
-        .add_systems(Startup, setup)
-        .run();
-}
+#
+# fn main() {
+#     App::new()
+#         .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.13)))
+#         .add_plugins((DefaultPlugins, NewtonPlugin))
+#         .insert_resource(Gravity(Vec2::ZERO))
+#         .add_systems(Startup, setup)
+#         .run();
+# }
 
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+    # commands.spawn((
+    #     Camera2d,
+    #     Projection::Orthographic(OrthographicProjection {
+    #         scale: 0.02,
+    #         ..OrthographicProjection::default_2d()
+    #     }),
+    # ));
+    #
     let small = meshes.add(Circle::new(0.5));
     let heavy = meshes.add(Circle::new(0.75));
     let cyan = materials.add(Color::srgb(0.20, 0.78, 0.96));

@@ -48,4 +48,5 @@ heading-split-level = 3
 [output.html.playground]
 copyable = true
 editable = false
+runnable = false
 line-numbers = false

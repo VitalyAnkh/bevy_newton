@@ -108,7 +108,7 @@ Open your editor—let's split Chapter 02's 350-line `src/lib.rs` into four clea
 
 ### 1. Create `src/components.rs` with `SubstepCount` and `SubstepDt`
 
-Create `my_xpbd/src/components.rs`. Move Chapter 02's components and bundles into it (adding `PartialEq` / `#[inline]` helpers and switching `ParticleBundle::new_with_pos_and_vel` to step `PrevPos` back by one substep `DEFAULT_SUB_DT`), then append two resources: `SubstepCount` (so scenes or hotkeys can tune $N$ at runtime) and `SubstepDt` (storing the active substep duration $h = \Delta t / N$ for inner systems):
+Create `my_xpbd/src/components.rs`. Move Chapter 02's components and bundles into it, switch `ParticleBundle::new_with_pos_and_vel` to step `PrevPos` back by one substep `DEFAULT_SUB_DT`, and append two resources—`SubstepCount` (so scenes or hotkeys can tune $N$ at runtime) and `SubstepDt` (storing the active substep duration $h = \Delta t / N$ for inner systems). Unchanged Chapter 02 structs are collapsed by default—click the **`👁️` eye icon** (or **`📋` copy**) in the top-right corner of the code card to view or copy the full file:
 
 **📄 File: `my_xpbd/src/components.rs` (new file: migrate Chapter 02 components and add `DEFAULT_SUB_DT`, `SubstepCount`, and `SubstepDt`)**
 <!-- @step file="src/components.rs" action="write" -->
@@ -120,126 +120,127 @@ use crate::{DEFAULT_SUBSTEPS, DELTA_TIME};
 /// Default duration of a single physics substep: `(1 / 60) / 12 = 1 / 720 s`.
 pub const DEFAULT_SUB_DT: f32 = DELTA_TIME / (DEFAULT_SUBSTEPS as f32);
 
-#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
-pub struct Pos(pub Vec2);
-
-#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
-pub struct PrevPos(pub Vec2);
-
-#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
-pub struct Vel(pub Vec2);
-
-#[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
-pub struct PreSolveVel(pub Vec2);
-
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct Mass(pub f32);
-
-impl Mass {
-    pub const STATIC: Self = Self(0.0);
-
-    #[inline]
-    pub fn inv(self) -> f32 {
-        if self.0 > 0.0 && self.0.is_finite() {
-            1.0 / self.0
-        } else {
-            0.0
-        }
-    }
-}
-
-impl Default for Mass {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
-
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct Restitution(pub f32);
-
-impl Restitution {
-    pub const ZERO: Self = Self(0.0);
-    pub const PERFECT: Self = Self(1.0);
-
-    #[inline]
-    pub fn combine(a: Self, b: Self) -> f32 {
-        0.5 * (a.0 + b.0)
-    }
-}
-
-impl Default for Restitution {
-    fn default() -> Self {
-        Self(0.3)
-    }
-}
-
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct CircleCollider {
-    pub radius: f32,
-}
-
-impl CircleCollider {
-    #[inline]
-    pub const fn new(radius: f32) -> Self {
-        Self { radius }
-    }
-}
-
-impl Default for CircleCollider {
-    fn default() -> Self {
-        Self { radius: 0.5 }
-    }
-}
-
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct BoxCollider {
-    pub size: Vec2,
-}
-
-impl BoxCollider {
-    #[inline]
-    pub const fn new(width: f32, height: f32) -> Self {
-        Self {
-            size: Vec2::new(width, height),
-        }
-    }
-
-    #[inline]
-    pub const fn from_size(size: Vec2) -> Self {
-        Self { size }
-    }
-
-    #[inline]
-    pub fn half_extents(self) -> Vec2 {
-        self.size * 0.5
-    }
-}
-
-impl Default for BoxCollider {
-    fn default() -> Self {
-        Self { size: Vec2::ONE }
-    }
-}
-
-#[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct StaticBody;
-
-#[derive(Bundle, Debug, Default, Clone)]
-pub struct ParticleBundle {
-    pub pos: Pos,
-    pub prev_pos: PrevPos,
-    pub vel: Vel,
-    pub pre_solve_vel: PreSolveVel,
-    pub mass: Mass,
-    pub collider: CircleCollider,
-    pub restitution: Restitution,
-}
-
+# #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+# pub struct Pos(pub Vec2);
+#
+# #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+# pub struct PrevPos(pub Vec2);
+#
+# #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+# pub struct Vel(pub Vec2);
+#
+# #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
+# pub struct PreSolveVel(pub Vec2);
+#
+# #[derive(Component, Debug, Clone, Copy, PartialEq)]
+# pub struct Mass(pub f32);
+#
+# impl Mass {
+#     pub const STATIC: Self = Self(0.0);
+#
+#     #[inline]
+#     pub fn inv(self) -> f32 {
+#         if self.0 > 0.0 && self.0.is_finite() {
+#             1.0 / self.0
+#         } else {
+#             0.0
+#         }
+#     }
+# }
+#
+# impl Default for Mass {
+#     fn default() -> Self {
+#         Self(1.0)
+#     }
+# }
+#
+# #[derive(Component, Debug, Clone, Copy, PartialEq)]
+# pub struct Restitution(pub f32);
+#
+# impl Restitution {
+#     pub const ZERO: Self = Self(0.0);
+#     pub const PERFECT: Self = Self(1.0);
+#
+#     #[inline]
+#     pub fn combine(a: Self, b: Self) -> f32 {
+#         0.5 * (a.0 + b.0)
+#     }
+# }
+#
+# impl Default for Restitution {
+#     fn default() -> Self {
+#         Self(0.3)
+#     }
+# }
+#
+# #[derive(Component, Debug, Clone, Copy, PartialEq)]
+# pub struct CircleCollider {
+#     pub radius: f32,
+# }
+#
+# impl CircleCollider {
+#     #[inline]
+#     pub const fn new(radius: f32) -> Self {
+#         Self { radius }
+#     }
+# }
+#
+# impl Default for CircleCollider {
+#     fn default() -> Self {
+#         Self { radius: 0.5 }
+#     }
+# }
+#
+# #[derive(Component, Debug, Clone, Copy, PartialEq)]
+# pub struct BoxCollider {
+#     pub size: Vec2,
+# }
+#
+# impl BoxCollider {
+#     #[inline]
+#     pub const fn new(width: f32, height: f32) -> Self {
+#         Self {
+#             size: Vec2::new(width, height),
+#         }
+#     }
+#
+#     #[inline]
+#     pub const fn from_size(size: Vec2) -> Self {
+#         Self { size }
+#     }
+#
+#     #[inline]
+#     pub fn half_extents(self) -> Vec2 {
+#         self.size * 0.5
+#     }
+# }
+#
+# impl Default for BoxCollider {
+#     fn default() -> Self {
+#         Self { size: Vec2::ONE }
+#     }
+# }
+#
+# #[derive(Component, Debug, Default, Clone, Copy, PartialEq, Eq)]
+# pub struct StaticBody;
+#
+# #[derive(Bundle, Debug, Default, Clone)]
+# pub struct ParticleBundle {
+#     pub pos: Pos,
+#     pub prev_pos: PrevPos,
+#     pub vel: Vel,
+#     pub pre_solve_vel: PreSolveVel,
+#     pub mass: Mass,
+#     pub collider: CircleCollider,
+#     pub restitution: Restitution,
+# }
+#
+// (Unchanged Ch 02 Pos, Vel, Mass, Restitution, CircleCollider, BoxCollider collapsed — click 👁️ to expand)
 impl ParticleBundle {
     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
         Self {
             pos: Pos(pos),
-            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT), // <-- Key update: step back by one substep!
             vel: Vel(vel),
             pre_solve_vel: PreSolveVel(vel),
             ..Default::default()
@@ -247,23 +248,23 @@ impl ParticleBundle {
     }
 }
 
-#[derive(Bundle, Debug, Default, Clone)]
-pub struct StaticBoxBundle {
-    pub marker: StaticBody,
-    pub pos: Pos,
-    pub collider: BoxCollider,
-    pub restitution: Restitution,
-}
-
-#[derive(Resource, Debug, Clone, Copy, PartialEq)]
-pub struct Gravity(pub Vec2);
-
-impl Default for Gravity {
-    fn default() -> Self {
-        Self(Vec2::new(0.0, -9.81))
-    }
-}
-
+# #[derive(Bundle, Debug, Default, Clone)]
+# pub struct StaticBoxBundle {
+#     pub marker: StaticBody,
+#     pub pos: Pos,
+#     pub collider: BoxCollider,
+#     pub restitution: Restitution,
+# }
+#
+# #[derive(Resource, Debug, Clone, Copy, PartialEq)]
+# pub struct Gravity(pub Vec2);
+#
+# impl Default for Gravity {
+#     fn default() -> Self {
+#         Self(Vec2::new(0.0, -9.81))
+#     }
+# }
+#
 /// Number of XPBD substeps executed per fixed timestep tick (defaults to 12).
 #[derive(Resource, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SubstepCount(pub u32);
@@ -479,21 +480,22 @@ pub fn solve_velocities(
             continue;
         };
 
-        let w_a = if a.4 { 0.0 } else { a.2.map_or(0.0, |m| m.inv()) };
-        let w_b = if b.4 { 0.0 } else { b.2.map_or(0.0, |m| m.inv()) };
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        let vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
-        let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
-
-        let pre_normal_vel = (pre_vel_a - pre_vel_b).dot(n);
-        let normal_vel = (vel_a - vel_b).dot(n);
-
+#         let w_a = if a.4 { 0.0 } else { a.2.map_or(0.0, |m| m.inv()) };
+#         let w_b = if b.4 { 0.0 } else { b.2.map_or(0.0, |m| m.inv()) };
+#         let w_sum = w_a + w_b;
+#         if w_sum <= 0.0 {
+#             continue;
+#         }
+#
+#         let vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
+#         let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
+#
+#         let pre_normal_vel = (pre_vel_a - pre_vel_b).dot(n);
+#         let normal_vel = (vel_a - vel_b).dot(n);
+#
+        // (Inverse-mass & normal-speed extraction identical to Ch 02 — click 👁️ to expand)
         let mut e = Restitution::combine(
             a.3.copied().unwrap_or_default(),
             b.3.copied().unwrap_or_default(),
@@ -654,18 +656,18 @@ pub fn update_aabbs(
         Option<&BoxCollider>,
     )>,
 ) {
-    let dt = time
-        .map(|t| {
-            let d = t.delta_secs();
-            if d > 0.0 {
-                d
-            } else {
-                t.timestep().as_secs_f32()
-            }
-        })
-        .filter(|&d| d > 0.0)
-        .unwrap_or(DELTA_TIME);
-
+#     let dt = time
+#         .map(|t| {
+#             let d = t.delta_secs();
+#             if d > 0.0 {
+#                 d
+#             } else {
+#                 t.timestep().as_secs_f32()
+#             }
+#         })
+#         .filter(|&d| d > 0.0)
+#         .unwrap_or(DELTA_TIME);
+#
     for (mut aabb, pos, vel, circle, rbox) in &mut query {
         let speed = vel.map_or(0.0, |v| v.0.length());
         let margin = AABB_VEL_MARGIN_FACTOR * dt * speed;
@@ -756,36 +758,36 @@ pub fn collide_circle_circle(
     }
 }
 
-/// Migrated from Chapter 02: circle-vs-AABB narrowphase returning `(normal_circle_to_box, depth)`.
+/// Migrated verbatim from Chapter 02 (body collapsed — click 👁️ to expand).
 pub fn collide_circle_aabb(
     circle_pos: Vec2,
     circle_radius: f32,
     box_pos: Vec2,
     box_size: Vec2,
 ) -> Option<(Vec2, f32)> {
-    let half = box_size * 0.5;
-    let local_c = circle_pos - box_pos;
-    let clamped = local_c.clamp(-half, half);
-    let delta = local_c - clamped;
-    let dist_sq = delta.length_squared();
-
-    if dist_sq > 1e-12 {
-        if dist_sq >= circle_radius * circle_radius {
-            return None;
-        }
-        let dist = dist_sq.sqrt();
-        Some((-delta / dist, circle_radius - dist))
-    } else {
-        let dx = half.x - local_c.x.abs();
-        let dy = half.y - local_c.y.abs();
-        if dx < dy {
-            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
-            Some((Vec2::new(-out_x, 0.0), circle_radius + dx))
-        } else {
-            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
-            Some((Vec2::new(0.0, -out_y), circle_radius + dy))
-        }
-    }
+#     let half = box_size * 0.5;
+#     let local_c = circle_pos - box_pos;
+#     let clamped = local_c.clamp(-half, half);
+#     let delta = local_c - clamped;
+#     let dist_sq = delta.length_squared();
+#
+#     if dist_sq > 1e-12 {
+#         if dist_sq >= circle_radius * circle_radius {
+#             return None;
+#         }
+#         let dist = dist_sq.sqrt();
+#         Some((-delta / dist, circle_radius - dist))
+#     } else {
+#         let dx = half.x - local_c.x.abs();
+#         let dy = half.y - local_c.y.abs();
+#         if dx < dy {
+#             let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+#             Some((Vec2::new(-out_x, 0.0), circle_radius + dx))
+#         } else {
+#             let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+#             Some((Vec2::new(0.0, -out_y), circle_radius + dy))
+#         }
+#     }
 }
 ```
 
@@ -980,51 +982,51 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
-    // Rigid floor slab
-    let floor_size = Vec2::new(16.0, 1.0);
-    let floor_pos = Vec2::new(0.0, -5.0);
-    commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(floor_size.x, floor_size.y))),
-        MeshMaterial2d(materials.add(Color::srgb(0.24, 0.29, 0.38))),
-        Transform::from_translation(floor_pos.extend(0.0)),
-        StaticBoxBundle {
-            pos: Pos(floor_pos),
-            collider: BoxCollider::from_size(floor_size),
-            restitution: Restitution::ZERO,
-            ..default()
-        },
-    ));
-
-    // 4 vertical guide chutes, each stacking 10 zero-restitution spheres
+#     commands.spawn((
+#         Camera2d,
+#         Projection::Orthographic(OrthographicProjection {
+#             scale: 0.02,
+#             ..OrthographicProjection::default_2d()
+#         }),
+#     ));
+#
+#     let floor_size = Vec2::new(16.0, 1.0);
+#     let floor_pos = Vec2::new(0.0, -5.0);
+#     commands.spawn((
+#         Mesh2d(meshes.add(Rectangle::new(floor_size.x, floor_size.y))),
+#         MeshMaterial2d(materials.add(Color::srgb(0.24, 0.29, 0.38))),
+#         Transform::from_translation(floor_pos.extend(0.0)),
+#         StaticBoxBundle {
+#             pos: Pos(floor_pos),
+#             collider: BoxCollider::from_size(floor_size),
+#             restitution: Restitution::ZERO,
+#             ..default()
+#         },
+#     ));
+#
+    // (Camera, floor slab, guide rails & UI node boilerplate collapsed — click 👁️ to expand)
+    // 4 vertical guide chutes, each stacking 10 zero-restitution spheres flush on top of each other
     let radius = 0.28;
     let ball_mesh = meshes.add(Circle::new(radius));
-    let rail_mat = materials.add(Color::srgb(0.20, 0.25, 0.33));
-    let rail_mesh = meshes.add(Rectangle::new(0.14, 6.2));
+#     let rail_mat = materials.add(Color::srgb(0.20, 0.25, 0.33));
+#     let rail_mesh = meshes.add(Rectangle::new(0.14, 6.2));
 
     for col in 0..4 {
         let cx = -3.0 + (col as f32) * 2.0;
-        for side in [-1.0f32, 1.0] {
-            let rail_pos = Vec2::new(cx + side * (radius + 0.08), -1.4);
-            commands.spawn((
-                Mesh2d(rail_mesh.clone()),
-                MeshMaterial2d(rail_mat.clone()),
-                Transform::from_translation(rail_pos.extend(0.0)),
-                StaticBoxBundle {
-                    pos: Pos(rail_pos),
-                    collider: BoxCollider::new(0.14, 6.2),
-                    restitution: Restitution::ZERO,
-                    ..default()
-                },
-            ));
-        }
+#         for side in [-1.0f32, 1.0] {
+#             let rail_pos = Vec2::new(cx + side * (radius + 0.08), -1.4);
+#             commands.spawn((
+#                 Mesh2d(rail_mesh.clone()),
+#                 MeshMaterial2d(rail_mat.clone()),
+#                 Transform::from_translation(rail_pos.extend(0.0)),
+#                 StaticBoxBundle {
+#                     pos: Pos(rail_pos),
+#                     collider: BoxCollider::new(0.14, 6.2),
+#                     restitution: Restitution::ZERO,
+#                     ..default()
+#                 },
+#             ));
+#         }
 
         for row in 0..10 {
             let y = -4.5 + radius + (row as f32) * (2.0 * radius);
@@ -1044,21 +1046,20 @@ fn setup(
         }
     }
 
-    // Top-left live substep HUD
-    commands.spawn((
-        SubstepBanner,
-        Text::new("Substeps: 12  (Press [Up] / [Down] to change SubstepCount)"),
-        TextFont {
-            font_size: FontSize::Px(16.0),
-            ..default()
-        },
-        Node {
-            position_type: PositionType::Absolute,
-            top: px(12),
-            left: px(12),
-            ..default()
-        },
-    ));
+#     commands.spawn((
+#         SubstepBanner,
+#         Text::new("Substeps: 12  (Press [Up] / [Down] to change SubstepCount)"),
+#         TextFont {
+#             font_size: FontSize::Px(16.0),
+#             ..default()
+#         },
+#         Node {
+#             position_type: PositionType::Absolute,
+#             top: px(12),
+#             left: px(12),
+#             ..default()
+#         },
+#     ));
 }
 
 fn control_substeps(

@@ -21,9 +21,9 @@
 
 我们将分 4 步把这套零外部 UI 依赖的交互式物理调试器敲进 `my_xpbd` 工程：
 1. **Step 1 — 冻结时间与逐帧单步**：在 `src/components.rs`、`src/solver.rs` 与 `src/lib.rs` 中敲入 `PhysicsPaused`、`PhysicsStepOnce`、`physics_should_run` 与 `consume_step_once`，用 `Space` 暂停物理、用 `S` 精确单步推进一帧；
-2. **Step 2 — 矢量透视线框与鼠标弹弓**：升级 `src/solver.rs` 的 `SolvedContact` 导出接触点与深度，新建 `src/debug.rs` 手敲 `draw_physics_gizmos`（碰撞框、圆球旋转辐条线、速度箭头、黄色 AABB 与接触法线）以及 `debug_mouse_slingshot` 鼠标弹弓；
+2. **Step 2 — 矢量透视线框与鼠标弹弓**：升级 `src/solver.rs` 的 `SolvedContact` 导出接触点与深度，新建 `src/debug.rs` 分步手敲 `DebugGizmoConfig`、`draw_physics_gizmos`（碰撞框、圆球旋转辐条线、速度箭头、黄色 AABB 与接触法线）以及 `debug_mouse_slingshot` 鼠标弹弓；
 3. **Step 3 — 确定性 JSON 世界快照**：在 `Cargo.toml` 中引入 `serde` 与 `serde_json`，手敲 `PhysicsSnapshot::capture` 与 `restore`，攻克 `Entity` 确定性排序与重生代数（Generation）陷阱；
-4. **Step 4 — 组装 `NewtonDebugPlugin` 并实战抓虫**：跑通 `examples/part6_debugging.rs`，三步揪出“第 142 帧法线反号”真凶，并用新弹弓和旋转辐条线揪出“冰面滑行”异象。
+4. **Step 4 — 组装 `NewtonDebugPlugin` 并实战抓虫**：挂载独占世界键盘控制系统 `debug_keyboard_controls` 与实时 HUD，跑通 `examples/part6_debugging.rs`，三步揪出“第 142 帧法线反号”真凶，并用新弹弓和旋转辐条线发现“冰面滑行”线索。
 
 完成本章后，你的 `my_xpbd/` 工作区目录结构如下：
 
@@ -140,9 +140,9 @@ pub fn consume_step_once(mut step_once: ResMut<PhysicsStepOnce>) {
 }
 ```
 
-然后打开 `src/lib.rs`，更新 `impl Plugin for NewtonPlugin`：初始化这两个控制资源，用 `.run_if(physics_should_run)` 门控整条 `FixedUpdate` 管线，并把 `consume_step_once` 串在 `PhysicsSet::SyncTransforms` 阶段的末尾（写完这一步可随时执行 `cargo check` 验证编译通过）：
+然后打开 `src/lib.rs`，更新 `impl Plugin for NewtonPlugin`：初始化这两个控制资源，用 `.run_if(physics_should_run)` 门控整条 `FixedUpdate` 管线，并把 `consume_step_once` 串在 `PhysicsSet::SyncTransforms` 阶段的末尾（未改动的第 5 章子步调度代码已折叠，点击代码块右上角 `👁️` 可展开完整实现；敲完可运行 `cargo check` 校验编译）：
 
-**📄 文件：`my_xpbd/src/lib.rs`（替换 `impl Plugin for NewtonPlugin`）**
+**📄 文件：`my_xpbd/src/lib.rs`（替换 `impl Plugin for NewtonPlugin`，挂上暂停门控与单步消费）**
 <!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
 ```rust
 impl Plugin for NewtonPlugin {
@@ -159,23 +159,24 @@ impl Plugin for NewtonPlugin {
             .init_resource::<Contacts>()
             .insert_resource(Time::<Fixed>::from_seconds(DELTA_TIME as f64));
 
-        let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
-        substep_schedule.set_build_settings(ScheduleBuildSettings::default());
-        substep_schedule.configure_sets(
-            (
-                SubstepSet::Integrate,
-                SubstepSet::SolvePositions,
-                SubstepSet::UpdateVelocities,
-                SubstepSet::SolveVelocities,
-            )
-                .chain(),
-        );
-        substep_schedule.add_systems(integrate.in_set(SubstepSet::Integrate));
-        substep_schedule.add_systems(solve_positions.in_set(SubstepSet::SolvePositions));
-        substep_schedule.add_systems(update_velocities.in_set(SubstepSet::UpdateVelocities));
-        substep_schedule.add_systems(solve_velocities.in_set(SubstepSet::SolveVelocities));
-        app.add_schedule(substep_schedule);
-
+        // ...（第 5 章 PhysicsSubstepSchedule 4 阶段子步管线保持不变，点击右上角 👁️ 展开）...
+#         let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
+#         substep_schedule.set_build_settings(ScheduleBuildSettings::default());
+#         substep_schedule.configure_sets(
+#             (
+#                 SubstepSet::Integrate,
+#                 SubstepSet::SolvePositions,
+#                 SubstepSet::UpdateVelocities,
+#                 SubstepSet::SolveVelocities,
+#             )
+#                 .chain(),
+#         );
+#         substep_schedule.add_systems(integrate.in_set(SubstepSet::Integrate));
+#         substep_schedule.add_systems(solve_positions.in_set(SubstepSet::SolvePositions));
+#         substep_schedule.add_systems(update_velocities.in_set(SubstepSet::UpdateVelocities));
+#         substep_schedule.add_systems(solve_velocities.in_set(SubstepSet::SolveVelocities));
+#         app.add_schedule(substep_schedule);
+#
         app.configure_sets(
             FixedUpdate,
             (
@@ -238,7 +239,7 @@ stateDiagram-v2
 
 ## Step 2：手敲 `Gizmos` 矢量透视图层与鼠标弹弓（`src/debug.rs`）
 
-现在引擎能随时定格了，但屏幕上的彩色矩形（`Mesh2d`）只告诉我们渲染位置，看不到速度大小、圆球有没有自转、更看不到接触法线朝哪儿指。接下来我们把底层物理矢量全部画到屏幕上。
+现在引擎能随时按 `Space` 定格、按 `S` 单步推进了。但只靠屏幕上的彩色矩形（`Mesh2d`），我们依然像蒙着眼睛排障：看不到刚体瞬时速度有多快、圆球有没有自转、更看不到碰撞那一刻接触法线到底朝哪边指。接下来我们把底层物理矢量全部画到屏幕上。
 
 ### 1. 升级 `SolvedContact` 导出世界接触点与穿透深度
 
@@ -259,9 +260,9 @@ pub struct SolvedContact {
 }
 ```
 
-随后更新 `src/solver.rs` 中的 `solve_positions`，在末尾压入 `SolvedContact` 时算出双边锚点中点 `world_pt = 0.5 * ((pos_a + r_a_final) + (pos_b + r_b_final))` 并写入 `point` 与 `penetration`：
+随后更新 `src/solver.rs` 中的 `solve_positions`：前半段第 5 章的窄相检测与法向位置投影原封不动（已折叠），只需在末尾压入 `SolvedContact` 的循环里算出双边锚点中点 `world_pt = 0.5 * ((pos_a + r_a_final) + (pos_b + r_b_final))`，并填进 `point` 与 `penetration`：
 
-**📄 文件：`my_xpbd/src/solver.rs`（更新 `pub fn solve_positions` 以填充 `point` 与 `penetration`）**
+**📄 文件：`my_xpbd/src/solver.rs`（更新 `pub fn solve_positions` 末尾循环以导出 `point` 与 `penetration`）**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" check="compile" -->
 ```rust
 #[allow(clippy::type_complexity)]
@@ -280,156 +281,157 @@ pub fn solve_positions(
     )>,
 ) {
     contacts.0.clear();
-
-    for &(entity_a, entity_b) in &pairs.0 {
-        if entity_a == entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
-            continue;
-        };
-        let Some(shape_a) = Collider::resolve(a.5, a.6, a.7) else {
-            continue;
-        };
-        let Some(shape_b) = Collider::resolve(b.5, b.6, b.7) else {
-            continue;
-        };
-
-        let mut pos_a = a.0.0;
-        let mut pos_b = b.0.0;
-        let mut rot_a = a.1.as_deref().copied().unwrap_or(Rot::ZERO);
-        let mut rot_b = b.1.as_deref().copied().unwrap_or(Rot::ZERO);
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.4, a.2, a.3, a.1.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.4, b.2, b.3, b.1.is_some());
-        if inv_mass_a + inv_mass_b <= 0.0 {
-            continue;
-        }
-
-        let Some(manifold) = collide_shapes(pos_a, rot_a, shape_a, pos_b, rot_b, shape_b) else {
-            continue;
-        };
-
-        let normal = manifold.normal;
-        let pt_count = manifold.points.len();
-
-        let mut local_anchors: Vec<(Vec2, Vec2, f32)> = Vec::with_capacity(pt_count);
-        for cp in &manifold.points {
-            let surface_ra = cp.r_a + normal * (0.5 * cp.penetration);
-            let surface_rb = cp.r_b - normal * (0.5 * cp.penetration);
-            local_anchors.push((
-                rot_a.inv().rotate_vec(surface_ra),
-                rot_b.inv().rotate_vec(surface_rb),
-                cp.penetration,
-            ));
-        }
-
-        let mut point_lambdas = vec![0.0f32; pt_count];
-        let mut total_lambda = 0.0f32;
-        let micro_passes = if pt_count > 1 { 4 } else { 1 };
-
-        for _ in 0..micro_passes {
-            if pt_count == 2 {
-                let (lra0, lrb0, _) = local_anchors[0];
-                let (lra1, lrb1, _) = local_anchors[1];
-                let (ra0, rb0) = (rot_a.rotate_vec(lra0), rot_b.rotate_vec(lrb0));
-                let (ra1, rb1) = (rot_a.rotate_vec(lra1), rot_b.rotate_vec(lrb1));
-
-                let d0 = ((pos_a + ra0) - (pos_b + rb0)).dot(normal);
-                let d1 = ((pos_a + ra1) - (pos_b + rb1)).dot(normal);
-
-                let (rn_a0, rn_b0) = (cross_2d(ra0, normal), cross_2d(rb0, normal));
-                let (rn_a1, rn_b1) = (cross_2d(ra1, normal), cross_2d(rb1, normal));
-
-                let k00 = inv_mass_a
-                    + inv_mass_b
-                    + inv_inertia_a * rn_a0 * rn_a0
-                    + inv_inertia_b * rn_b0 * rn_b0;
-                let k11 = inv_mass_a
-                    + inv_mass_b
-                    + inv_inertia_a * rn_a1 * rn_a1
-                    + inv_inertia_b * rn_b1 * rn_b1;
-                let k01 = inv_mass_a
-                    + inv_mass_b
-                    + inv_inertia_a * rn_a0 * rn_a1
-                    + inv_inertia_b * rn_b0 * rn_b1;
-
-                let det = k00 * k11 - k01 * k01;
-                let (mut dl0, mut dl1, mut solved_block) = (0.0f32, 0.0f32, false);
-
-                if d0 > 0.0 && d1 > 0.0 && det > 1e-10 {
-                    let cand0 = (k11 * d0 - k01 * d1) / det;
-                    let cand1 = (k00 * d1 - k01 * d0) / det;
-                    if cand0 >= 0.0 && cand1 >= 0.0 {
-                        dl0 = cand0;
-                        dl1 = cand1;
-                        solved_block = true;
-                    }
-                }
-                if !solved_block {
-                    if d0 >= d1 && d0 > 0.0 && k00 > 1e-12 {
-                        dl0 = d0 / k00;
-                    } else if d1 > 0.0 && k11 > 1e-12 {
-                        dl1 = d1 / k11;
-                    }
-                }
-
-                let dl_sum = dl0 + dl1;
-                if dl_sum > 0.0 {
-                    let (imp0, imp1) = (dl0 * normal, dl1 * normal);
-                    let imp_total = imp0 + imp1;
-                    pos_a -= inv_mass_a * imp_total;
-                    pos_b += inv_mass_b * imp_total;
-                    if inv_inertia_a > 0.0 {
-                        let dtheta_a =
-                            -inv_inertia_a * (cross_2d(ra0, imp0) + cross_2d(ra1, imp1));
-                        rot_a = rot_a.mul(Rot::from_angle(dtheta_a)).normalize();
-                    }
-                    if inv_inertia_b > 0.0 {
-                        let dtheta_b =
-                            inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
-                        rot_b = rot_b.mul(Rot::from_angle(dtheta_b)).normalize();
-                    }
-                    point_lambdas[0] += dl0;
-                    point_lambdas[1] += dl1;
-                    total_lambda += dl_sum;
-                }
-            } else if pt_count == 1 {
-                let (local_ra, local_rb, _) = local_anchors[0];
-                let (curr_ra, curr_rb) = (rot_a.rotate_vec(local_ra), rot_b.rotate_vec(local_rb));
-                let depth = ((pos_a + curr_ra) - (pos_b + curr_rb)).dot(normal);
-                if depth > 0.0 {
-                    let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, curr_ra, normal);
-                    let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, curr_rb, normal);
-                    let denom = w_a + w_b;
-                    if denom > 1e-12 {
-                        let dl = depth / denom;
-                        let impulse = dl * normal;
-                        pos_a -= inv_mass_a * impulse;
-                        pos_b += inv_mass_b * impulse;
-                        if inv_inertia_a > 0.0 {
-                            rot_a = rot_a
-                                .mul(Rot::from_angle(-inv_inertia_a * cross_2d(curr_ra, impulse)))
-                                .normalize();
-                        }
-                        if inv_inertia_b > 0.0 {
-                            rot_b = rot_b
-                                .mul(Rot::from_angle(inv_inertia_b * cross_2d(curr_rb, impulse)))
-                                .normalize();
-                        }
-                        point_lambdas[0] += dl;
-                        total_lambda += dl;
-                    }
-                }
-            }
-        }
-
-        if total_lambda <= 0.0 {
-            continue;
-        }
-
+    // ...（第 5 章窄相检测与 Catto 双点法向投影保持不变，点击右上角 👁️ 展开完整函数）...
+#
+#     for &(entity_a, entity_b) in &pairs.0 {
+#         if entity_a == entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+#             continue;
+#         };
+#         let Some(shape_a) = Collider::resolve(a.5, a.6, a.7) else {
+#             continue;
+#         };
+#         let Some(shape_b) = Collider::resolve(b.5, b.6, b.7) else {
+#             continue;
+#         };
+#
+#         let mut pos_a = a.0.0;
+#         let mut pos_b = b.0.0;
+#         let mut rot_a = a.1.as_deref().copied().unwrap_or(Rot::ZERO);
+#         let mut rot_b = b.1.as_deref().copied().unwrap_or(Rot::ZERO);
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.4, a.2, a.3, a.1.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.4, b.2, b.3, b.1.is_some());
+#         if inv_mass_a + inv_mass_b <= 0.0 {
+#             continue;
+#         }
+#
+#         let Some(manifold) = collide_shapes(pos_a, rot_a, shape_a, pos_b, rot_b, shape_b) else {
+#             continue;
+#         };
+#
+#         let normal = manifold.normal;
+#         let pt_count = manifold.points.len();
+#
+#         let mut local_anchors: Vec<(Vec2, Vec2, f32)> = Vec::with_capacity(pt_count);
+#         for cp in &manifold.points {
+#             let surface_ra = cp.r_a + normal * (0.5 * cp.penetration);
+#             let surface_rb = cp.r_b - normal * (0.5 * cp.penetration);
+#             local_anchors.push((
+#                 rot_a.inv().rotate_vec(surface_ra),
+#                 rot_b.inv().rotate_vec(surface_rb),
+#                 cp.penetration,
+#             ));
+#         }
+#
+#         let mut point_lambdas = vec![0.0f32; pt_count];
+#         let mut total_lambda = 0.0f32;
+#         let micro_passes = if pt_count > 1 { 4 } else { 1 };
+#
+#         for _ in 0..micro_passes {
+#             if pt_count == 2 {
+#                 let (lra0, lrb0, _) = local_anchors[0];
+#                 let (lra1, lrb1, _) = local_anchors[1];
+#                 let (ra0, rb0) = (rot_a.rotate_vec(lra0), rot_b.rotate_vec(lrb0));
+#                 let (ra1, rb1) = (rot_a.rotate_vec(lra1), rot_b.rotate_vec(lrb1));
+#
+#                 let d0 = ((pos_a + ra0) - (pos_b + rb0)).dot(normal);
+#                 let d1 = ((pos_a + ra1) - (pos_b + rb1)).dot(normal);
+#
+#                 let (rn_a0, rn_b0) = (cross_2d(ra0, normal), cross_2d(rb0, normal));
+#                 let (rn_a1, rn_b1) = (cross_2d(ra1, normal), cross_2d(rb1, normal));
+#
+#                 let k00 = inv_mass_a
+#                     + inv_mass_b
+#                     + inv_inertia_a * rn_a0 * rn_a0
+#                     + inv_inertia_b * rn_b0 * rn_b0;
+#                 let k11 = inv_mass_a
+#                     + inv_mass_b
+#                     + inv_inertia_a * rn_a1 * rn_a1
+#                     + inv_inertia_b * rn_b1 * rn_b1;
+#                 let k01 = inv_mass_a
+#                     + inv_mass_b
+#                     + inv_inertia_a * rn_a0 * rn_a1
+#                     + inv_inertia_b * rn_b0 * rn_b1;
+#
+#                 let det = k00 * k11 - k01 * k01;
+#                 let (mut dl0, mut dl1, mut solved_block) = (0.0f32, 0.0f32, false);
+#
+#                 if d0 > 0.0 && d1 > 0.0 && det > 1e-10 {
+#                     let cand0 = (k11 * d0 - k01 * d1) / det;
+#                     let cand1 = (k00 * d1 - k01 * d0) / det;
+#                     if cand0 >= 0.0 && cand1 >= 0.0 {
+#                         dl0 = cand0;
+#                         dl1 = cand1;
+#                         solved_block = true;
+#                     }
+#                 }
+#                 if !solved_block {
+#                     if d0 >= d1 && d0 > 0.0 && k00 > 1e-12 {
+#                         dl0 = d0 / k00;
+#                     } else if d1 > 0.0 && k11 > 1e-12 {
+#                         dl1 = d1 / k11;
+#                     }
+#                 }
+#
+#                 let dl_sum = dl0 + dl1;
+#                 if dl_sum > 0.0 {
+#                     let (imp0, imp1) = (dl0 * normal, dl1 * normal);
+#                     let imp_total = imp0 + imp1;
+#                     pos_a -= inv_mass_a * imp_total;
+#                     pos_b += inv_mass_b * imp_total;
+#                     if inv_inertia_a > 0.0 {
+#                         let dtheta_a =
+#                             -inv_inertia_a * (cross_2d(ra0, imp0) + cross_2d(ra1, imp1));
+#                         rot_a = rot_a.mul(Rot::from_angle(dtheta_a)).normalize();
+#                     }
+#                     if inv_inertia_b > 0.0 {
+#                         let dtheta_b =
+#                             inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
+#                         rot_b = rot_b.mul(Rot::from_angle(dtheta_b)).normalize();
+#                     }
+#                     point_lambdas[0] += dl0;
+#                     point_lambdas[1] += dl1;
+#                     total_lambda += dl_sum;
+#                 }
+#             } else if pt_count == 1 {
+#                 let (local_ra, local_rb, _) = local_anchors[0];
+#                 let (curr_ra, curr_rb) = (rot_a.rotate_vec(local_ra), rot_b.rotate_vec(local_rb));
+#                 let depth = ((pos_a + curr_ra) - (pos_b + curr_rb)).dot(normal);
+#                 if depth > 0.0 {
+#                     let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, curr_ra, normal);
+#                     let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, curr_rb, normal);
+#                     let denom = w_a + w_b;
+#                     if denom > 1e-12 {
+#                         let dl = depth / denom;
+#                         let impulse = dl * normal;
+#                         pos_a -= inv_mass_a * impulse;
+#                         pos_b += inv_mass_b * impulse;
+#                         if inv_inertia_a > 0.0 {
+#                             rot_a = rot_a
+#                                 .mul(Rot::from_angle(-inv_inertia_a * cross_2d(curr_ra, impulse)))
+#                                 .normalize();
+#                         }
+#                         if inv_inertia_b > 0.0 {
+#                             rot_b = rot_b
+#                                 .mul(Rot::from_angle(inv_inertia_b * cross_2d(curr_rb, impulse)))
+#                                 .normalize();
+#                         }
+#                         point_lambdas[0] += dl;
+#                         total_lambda += dl;
+#                     }
+#                 }
+#             }
+#         }
+#
+#         if total_lambda <= 0.0 {
+#             continue;
+#         }
+#
         for (idx, &(local_ra, local_rb, init_depth)) in local_anchors.iter().enumerate() {
             if point_lambdas[idx] <= 0.0 {
                 continue;
@@ -459,36 +461,37 @@ pub fn solve_positions(
 }
 ```
 
-因为 `Contacts` 资源在暂停期间不会被清空，`Update` 里的渲染系统即使在物理暂停时也能一直读到最后一帧定格的接触流形！
+因为 `Contacts` 资源只有在 `solve_positions` 运行时才会被清空重建，所以一旦物理进入暂停态，`Update` 里的渲染系统就能稳稳读到最后一帧定格的接触流形！
 
-### 2. 新建 `src/debug.rs` 手敲矢量线框绘制系统
+### 2. 新建 `src/debug.rs` 手敲配置开关与矢量线框绘制系统
 
-现在新建 `src/debug.rs`，写入图层开关配置 `DebugGizmoConfig`、HUD 与弹弓状态标记，以及核心矢量绘制系统 `draw_physics_gizmos`：
+现在新建 `src/debug.rs`。我们分两小步敲入：先写入图层开关资源 `DebugGizmoConfig`（控制碰撞框、速度箭头、接触法线、质心坐标轴与宽相 AABB 的显隐及缩放比例）以及 HUD 和鼠标弹弓的状态标记：
 
-**📄 文件：`my_xpbd/src/debug.rs`（新建文件：写入 `DebugGizmoConfig` 与 `draw_physics_gizmos`）**
+**📄 文件：`my_xpbd/src/debug.rs`（新建文件：写入 `DebugGizmoConfig` 与调试状态结构体）**
 <!-- @step file="src/debug.rs" action="write" -->
 ```rust
-use std::path::{Path, PathBuf};
-
-use bevy::{
-    color::palettes::css::{AQUA, CORAL, GOLD, LIME, MAGENTA, ORANGE_RED, SLATE_GRAY, WHITE},
-    math::{Isometry2d, Rot2},
-    prelude::*,
-};
-
-use crate::{
-    builders::{DynamicBoxBuilder, DynamicCircleBuilder},
-    collision::update_aabbs,
-    components::{
-        Aabb, AngVel, BoxCollider, CircleCollider, Collider, DynamicBody, Gravity, Mass,
-        MomentOfInertia, PhysicsPaused, PhysicsStepOnce, Pos, PreSolveAngVel, PreSolveVel, PrevPos,
-        Restitution, StaticBody, SubstepCount, Vel,
-    },
-    integrator::sync_transforms,
-    rotation::{PrevRot, Rot},
-    solver::Contacts,
-};
-
+// ...（Bevy 调色板、Isometry2d 与本 crate 组件导入已折叠，点击右上角 👁️ 展开）...
+# use std::path::{Path, PathBuf};
+#
+# use bevy::{
+#     color::palettes::css::{AQUA, CORAL, GOLD, LIME, MAGENTA, ORANGE_RED, SLATE_GRAY, WHITE},
+#     math::{Isometry2d, Rot2},
+#     prelude::*,
+# };
+#
+# use crate::{
+#     builders::{DynamicBoxBuilder, DynamicCircleBuilder},
+#     collision::update_aabbs,
+#     components::{
+#         Aabb, AngVel, BoxCollider, CircleCollider, Collider, DynamicBody, Gravity, Mass,
+#         MomentOfInertia, PhysicsPaused, PhysicsStepOnce, Pos, PreSolveAngVel, PreSolveVel, PrevPos,
+#         Restitution, StaticBody, SubstepCount, Vel,
+#     },
+#     integrator::sync_transforms,
+#     rotation::{PrevRot, Rot},
+#     solver::Contacts,
+# };
+#
 #[derive(Resource, Debug, Clone)]
 pub struct DebugGizmoConfig {
     pub show_colliders: bool,
@@ -531,24 +534,31 @@ struct SlingshotState {
     right_drag_start: Option<Vec2>,
     cursor_world: Option<Vec2>,
 }
+```
 
-#[allow(clippy::type_complexity)]
+紧接着在 `src/debug.rs` 末尾追加核心矢量透视绘制系统 `draw_physics_gizmos`，用 Bevy 内置的即时模式 `Gizmos` 把每一类物理量画成不同颜色的几何图元：
+
+**📄 文件：`my_xpbd/src/debug.rs`（在文件末尾追加 `fn draw_physics_gizmos`）**
+<!-- @step file="src/debug.rs" action="append" -->
+```rust
+# #[allow(clippy::type_complexity)]
 fn draw_physics_gizmos(
     mut gizmos: Gizmos,
     config: Res<DebugGizmoConfig>,
     contacts: Res<Contacts>,
     slingshot: Res<SlingshotState>,
-    bodies: Query<(
-        &Pos,
-        Option<&Rot>,
-        Option<&Vel>,
-        Option<&Aabb>,
-        Option<&StaticBody>,
-        Option<&Mass>,
-        Option<&Collider>,
-        Option<&CircleCollider>,
-        Option<&BoxCollider>,
-    )>,
+    // ...（查询刚体 Pos / Rot / Vel / Aabb / Collider 组件元组，点击 👁️ 展开）...
+#     bodies: Query<(
+#         &Pos,
+#         Option<&Rot>,
+#         Option<&Vel>,
+#         Option<&Aabb>,
+#         Option<&StaticBody>,
+#         Option<&Mass>,
+#         Option<&Collider>,
+#         Option<&CircleCollider>,
+#         Option<&BoxCollider>,
+#     )>,
 ) {
     for (pos, rot, vel, aabb, static_marker, mass, col, circle, rbox) in &bodies {
         let Some(shape) = Collider::resolve(col, circle, rbox) else {
@@ -590,18 +600,18 @@ fn draw_physics_gizmos(
         {
             gizmos.arrow_2d(pos.0, pos.0 + v.0 * config.velocity_scale, AQUA);
         }
-
-        if config.show_aabbs
-            && let Some(box_aabb) = aabb
-        {
-            let center = 0.5 * (box_aabb.min + box_aabb.max);
-            let size = box_aabb.max - box_aabb.min;
-            gizmos.rect_2d(
-                Isometry2d::from_translation(center),
-                size,
-                Color::srgba(1.0, 0.85, 0.2, 0.35),
-            );
-        }
+#
+#         if config.show_aabbs
+#             && let Some(box_aabb) = aabb
+#         {
+#             let center = 0.5 * (box_aabb.min + box_aabb.max);
+#             let size = box_aabb.max - box_aabb.min;
+#             gizmos.rect_2d(
+#                 Isometry2d::from_translation(center),
+#                 size,
+#                 Color::srgba(1.0, 0.85, 0.2, 0.35),
+#             );
+#         }
     }
 
     if config.show_contacts {
@@ -611,20 +621,21 @@ fn draw_physics_gizmos(
         }
     }
 
-    if let Some(cursor) = slingshot.cursor_world {
-        if let Some(start) = slingshot.left_drag_start {
-            gizmos.circle_2d(Isometry2d::from_translation(start), 0.35, AQUA);
-            gizmos.arrow_2d(start, start + (start - cursor), WHITE);
-        }
-        if let Some(start) = slingshot.right_drag_start {
-            gizmos.rect_2d(
-                Isometry2d::from_translation(start),
-                Vec2::new(0.75, 0.55),
-                GOLD,
-            );
-            gizmos.arrow_2d(start, start + (start - cursor), GOLD);
-        }
-    }
+    // ...（鼠标弹弓拖拽瞄准预览箭头，点击 👁️ 展开）...
+#     if let Some(cursor) = slingshot.cursor_world {
+#         if let Some(start) = slingshot.left_drag_start {
+#             gizmos.circle_2d(Isometry2d::from_translation(start), 0.35, AQUA);
+#             gizmos.arrow_2d(start, start + (start - cursor), WHITE);
+#         }
+#         if let Some(start) = slingshot.right_drag_start {
+#             gizmos.rect_2d(
+#                 Isometry2d::from_translation(start),
+#                 Vec2::new(0.75, 0.55),
+#                 GOLD,
+#             );
+#             gizmos.arrow_2d(start, start + (start - cursor), GOLD);
+#         }
+#     }
 }
 ```
 
@@ -638,33 +649,34 @@ fn draw_physics_gizmos(
 
 ### 3. 手敲鼠标弹弓发射器（`debug_mouse_slingshot`）
 
-光看预设场景还不够过瘾，我们在 `src/debug.rs` 的 `draw_physics_gizmos` 上方插入交互式“鼠标弹弓系统”，左键拖拽发射圆球、右键拖拽发射带初始角速度的旋转木箱：
+光看预设场景还不够过瘾——抓物理边界 Bug 最快的方法，是能随时随地朝任意死角发射测试刚体。我们在 `src/debug.rs` 的 `draw_physics_gizmos` 上方插入交互式“鼠标弹弓系统”，左键拖拽发射圆球、右键拖拽发射带初始角速度的旋转木箱：
 
 **📄 文件：`my_xpbd/src/debug.rs`（插入在 `fn draw_physics_gizmos` 上方）**
 <!-- @step file="src/debug.rs" action="insert_before_item" item="fn draw_physics_gizmos" -->
 ```rust
-#[allow(clippy::too_many_arguments)]
+# #[allow(clippy::too_many_arguments)]
 fn debug_mouse_slingshot(
-    mut commands: Commands,
-    config: Res<DebugGizmoConfig>,
-    mouse: Option<Res<ButtonInput<MouseButton>>>,
-    windows: Query<&Window>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
-    mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut materials: Option<ResMut<Assets<ColorMaterial>>>,
-    mut slingshot: ResMut<SlingshotState>,
-) {
-    if !config.enable_mouse_spawn {
-        return;
-    }
-    let (Some(mouse), Some(meshes), Some(materials)) = (mouse, meshes.as_mut(), materials.as_mut())
-    else {
-        return;
-    };
-    let (Ok(window), Ok((camera, cam_transform))) = (windows.single(), cameras.single()) else {
-        return;
-    };
-
+    // ...（窗口、相机与 Mesh/Material 资源参数解包已折叠，点击 👁️ 展开）...
+#     mut commands: Commands,
+#     config: Res<DebugGizmoConfig>,
+#     mouse: Option<Res<ButtonInput<MouseButton>>>,
+#     windows: Query<&Window>,
+#     cameras: Query<(&Camera, &GlobalTransform)>,
+#     mut meshes: Option<ResMut<Assets<Mesh>>>,
+#     mut materials: Option<ResMut<Assets<ColorMaterial>>>,
+#     mut slingshot: ResMut<SlingshotState>,
+# ) {
+#     if !config.enable_mouse_spawn {
+#         return;
+#     }
+#     let (Some(mouse), Some(meshes), Some(materials)) = (mouse, meshes.as_mut(), materials.as_mut())
+#     else {
+#         return;
+#     };
+#     let (Ok(window), Ok((camera, cam_transform))) = (windows.single(), cameras.single()) else {
+#         return;
+#     };
+#
     let world_pos = window
         .cursor_position()
         .and_then(|cursor| camera.viewport_to_world_2d(cam_transform, cursor).ok());
@@ -726,7 +738,7 @@ fn debug_mouse_slingshot(
 
 ## Step 3：手敲确定性 JSON 快照系统（`PhysicsSnapshot`）
 
-单步执行解决了“往后慢慢看”，但万一手指按快了 `S` 跳过了第 142 帧怎么办？接下来我们正式引入 [`serde`](https://serde.rs/) 与 [`serde_json`](https://docs.rs/serde_json)，在 `src/debug.rs` 里敲出 `PhysicsSnapshot`，按 `K` 随时把整个世界存成可读的 JSON 文件、按 `L` 瞬间时光倒流。
+到现在为止，我们已经能随时冻结画面、透视接触法线、并用弹弓发射炮弹。但单步执行只能**往后走**——万一手指按快了一下 `S`，刚好跳过了第 142 帧的案发第一现场，难道要关掉程序重新摆半天场景吗？接下来我们引入 [`serde`](https://serde.rs/) 与 [`serde_json`](https://docs.rs/serde_json)，在 `src/debug.rs` 里敲出确定性快照系统 `PhysicsSnapshot`，按 `K` 随时把整个世界存成可读的 JSON 文件、按 `L` 瞬间时光倒流。
 
 ### 1. 引入 `serde` 并为已有组件补齐序列化派生
 
@@ -808,9 +820,9 @@ pub struct ContactManifold {
 }
 ```
 
-最后打开 `src/components.rs`，为其中的全部组件与资源补齐 `Reflect, Serialize, Deserialize`：
+最后打开 `src/components.rs`，为其中的全部组件与资源统一加上 `Reflect, Serialize, Deserialize` 派生（重复的中间组件与未改动的 `impl` 方法已折叠，点击右上角 `👁️` 可展开完整文件）：
 
-**📄 文件：`my_xpbd/src/components.rs`（补齐 `Reflect` 与 `Serialize`/`Deserialize` 后的完整文件）**
+**📄 文件：`my_xpbd/src/components.rs`（补齐 `Reflect` 与 `Serialize`/`Deserialize` 派生）**
 <!-- @step file="src/components.rs" action="write" -->
 ```rust
 use bevy::prelude::*;
@@ -835,308 +847,309 @@ pub struct PrevPos(pub Vec2);
 #[reflect(Component)]
 pub struct Vel(pub Vec2);
 
-#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct PreSolveVel(pub Vec2);
-
-#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct AngVel(pub f32);
-
-#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct PreSolveAngVel(pub f32);
-
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct Mass(pub f32);
-
-impl Mass {
-    pub const STATIC: Self = Self(0.0);
-
-    #[inline]
-    pub fn inv(self) -> f32 {
-        if self.0 > 0.0 && self.0.is_finite() {
-            1.0 / self.0
-        } else {
-            0.0
-        }
-    }
-}
-
-impl Default for Mass {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
-
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct MomentOfInertia(pub f32);
-
-impl MomentOfInertia {
-    pub const LOCKED: Self = Self(0.0);
-
-    #[inline]
-    pub fn for_circle(mass: f32, radius: f32) -> Self {
-        if mass > 0.0 && mass.is_finite() && radius > 0.0 {
-            Self(0.5 * mass * radius * radius)
-        } else {
-            Self::LOCKED
-        }
-    }
-
-    #[inline]
-    pub fn for_box(mass: f32, size: Vec2) -> Self {
-        if mass > 0.0 && mass.is_finite() && size.x > 0.0 && size.y > 0.0 {
-            Self((1.0 / 12.0) * mass * size.length_squared())
-        } else {
-            Self::LOCKED
-        }
-    }
-
-    #[inline]
-    pub fn inv(self) -> f32 {
-        if self.0 > 0.0 && self.0.is_finite() {
-            1.0 / self.0
-        } else {
-            0.0
-        }
-    }
-}
-
-impl Default for MomentOfInertia {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
-
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct Restitution(pub f32);
-
-impl Restitution {
-    pub const ZERO: Self = Self(0.0);
-    pub const PERFECT: Self = Self(1.0);
-
-    #[inline]
-    pub fn combine(a: Self, b: Self) -> f32 {
-        0.5 * (a.0 + b.0)
-    }
-}
-
-impl Default for Restitution {
-    fn default() -> Self {
-        Self(0.3)
-    }
-}
-
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct CircleCollider {
-    pub radius: f32,
-}
-
-impl CircleCollider {
-    #[inline]
-    pub const fn new(radius: f32) -> Self {
-        Self { radius }
-    }
-}
-
-impl Default for CircleCollider {
-    fn default() -> Self {
-        Self { radius: 0.5 }
-    }
-}
-
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct BoxCollider {
-    pub size: Vec2,
-}
-
-impl BoxCollider {
-    #[inline]
-    pub const fn new(width: f32, height: f32) -> Self {
-        Self {
-            size: Vec2::new(width, height),
-        }
-    }
-
-    #[inline]
-    pub const fn from_size(size: Vec2) -> Self {
-        Self { size }
-    }
-
-    #[inline]
-    pub fn half_extents(self) -> Vec2 {
-        self.size * 0.5
-    }
-}
-
-impl Default for BoxCollider {
-    fn default() -> Self {
-        Self { size: Vec2::ONE }
-    }
-}
-
-#[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub enum Collider {
-    Circle { radius: f32 },
-    Box { size: Vec2 },
-}
-
-impl Collider {
-    #[inline]
-    pub const fn circle(radius: f32) -> Self {
-        Self::Circle { radius }
-    }
-
-    #[inline]
-    pub const fn rectangle(width: f32, height: f32) -> Self {
-        Self::Box {
-            size: Vec2::new(width, height),
-        }
-    }
-
-    #[inline]
-    pub fn resolve(
-        col: Option<&Collider>,
-        circle: Option<&CircleCollider>,
-        rbox: Option<&BoxCollider>,
-    ) -> Option<Collider> {
-        if let Some(c) = col {
-            Some(*c)
-        } else if let Some(c) = circle {
-            Some(Collider::Circle { radius: c.radius })
-        } else {
-            rbox.map(|b| Collider::Box { size: b.size })
-        }
-    }
-}
-
-#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Component)]
-pub struct Aabb {
-    pub min: Vec2,
-    pub max: Vec2,
-}
-
-impl Aabb {
-    #[inline]
-    pub fn intersects(&self, other: &Self) -> bool {
-        self.max.x >= other.min.x
-            && self.max.y >= other.min.y
-            && self.min.x <= other.max.x
-            && self.min.y <= other.max.y
-    }
-}
-
-#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[reflect(Component)]
-#[require(
-    Transform,
-    Visibility,
-    Pos,
-    PrevPos,
-    Rot,
-    PrevRot,
-    Vel,
-    PreSolveVel,
-    AngVel,
-    PreSolveAngVel,
-    Mass,
-    MomentOfInertia,
-    Restitution,
-    Aabb
-)]
-pub struct DynamicBody;
-
-#[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[reflect(Component)]
-#[require(Transform, Visibility, Pos, Rot, Restitution, Aabb)]
-pub struct StaticBody;
-
-#[derive(Resource, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Resource)]
-pub struct Gravity(pub Vec2);
-
-impl Default for Gravity {
-    fn default() -> Self {
-        Self(Vec2::new(0.0, -9.81))
-    }
-}
-
-#[derive(Resource, Reflect, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[reflect(Resource)]
-pub struct SubstepCount(pub u32);
-
-impl Default for SubstepCount {
-    fn default() -> Self {
-        Self(DEFAULT_SUBSTEPS)
-    }
-}
-
-impl SubstepCount {
-    #[inline]
-    pub fn count(self) -> u32 {
-        self.0.max(1)
-    }
-
-    #[inline]
-    pub fn sub_dt(self, dt: f32) -> f32 {
-        dt / (self.count() as f32)
-    }
-}
-
-#[derive(Resource, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-#[reflect(Resource)]
-pub struct SubstepDt(pub f32);
-
-impl Default for SubstepDt {
-    fn default() -> Self {
-        Self(DEFAULT_SUB_DT)
-    }
-}
-
+// ...（其余刚体组件与资源同样补齐 Reflect, Serialize, Deserialize，点击右上角 👁️ 展开全部 324 行）...
+# #[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct PreSolveVel(pub Vec2);
+#
+# #[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct AngVel(pub f32);
+#
+# #[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct PreSolveAngVel(pub f32);
+#
+# #[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct Mass(pub f32);
+#
+# impl Mass {
+#     pub const STATIC: Self = Self(0.0);
+#
+#     #[inline]
+#     pub fn inv(self) -> f32 {
+#         if self.0 > 0.0 && self.0.is_finite() {
+#             1.0 / self.0
+#         } else {
+#             0.0
+#         }
+#     }
+# }
+#
+# impl Default for Mass {
+#     fn default() -> Self {
+#         Self(1.0)
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct MomentOfInertia(pub f32);
+#
+# impl MomentOfInertia {
+#     pub const LOCKED: Self = Self(0.0);
+#
+#     #[inline]
+#     pub fn for_circle(mass: f32, radius: f32) -> Self {
+#         if mass > 0.0 && mass.is_finite() && radius > 0.0 {
+#             Self(0.5 * mass * radius * radius)
+#         } else {
+#             Self::LOCKED
+#         }
+#     }
+#
+#     #[inline]
+#     pub fn for_box(mass: f32, size: Vec2) -> Self {
+#         if mass > 0.0 && mass.is_finite() && size.x > 0.0 && size.y > 0.0 {
+#             Self((1.0 / 12.0) * mass * size.length_squared())
+#         } else {
+#             Self::LOCKED
+#         }
+#     }
+#
+#     #[inline]
+#     pub fn inv(self) -> f32 {
+#         if self.0 > 0.0 && self.0.is_finite() {
+#             1.0 / self.0
+#         } else {
+#             0.0
+#         }
+#     }
+# }
+#
+# impl Default for MomentOfInertia {
+#     fn default() -> Self {
+#         Self(1.0)
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct Restitution(pub f32);
+#
+# impl Restitution {
+#     pub const ZERO: Self = Self(0.0);
+#     pub const PERFECT: Self = Self(1.0);
+#
+#     #[inline]
+#     pub fn combine(a: Self, b: Self) -> f32 {
+#         0.5 * (a.0 + b.0)
+#     }
+# }
+#
+# impl Default for Restitution {
+#     fn default() -> Self {
+#         Self(0.3)
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct CircleCollider {
+#     pub radius: f32,
+# }
+#
+# impl CircleCollider {
+#     #[inline]
+#     pub const fn new(radius: f32) -> Self {
+#         Self { radius }
+#     }
+# }
+#
+# impl Default for CircleCollider {
+#     fn default() -> Self {
+#         Self { radius: 0.5 }
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct BoxCollider {
+#     pub size: Vec2,
+# }
+#
+# impl BoxCollider {
+#     #[inline]
+#     pub const fn new(width: f32, height: f32) -> Self {
+#         Self {
+#             size: Vec2::new(width, height),
+#         }
+#     }
+#
+#     #[inline]
+#     pub const fn from_size(size: Vec2) -> Self {
+#         Self { size }
+#     }
+#
+#     #[inline]
+#     pub fn half_extents(self) -> Vec2 {
+#         self.size * 0.5
+#     }
+# }
+#
+# impl Default for BoxCollider {
+#     fn default() -> Self {
+#         Self { size: Vec2::ONE }
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub enum Collider {
+#     Circle { radius: f32 },
+#     Box { size: Vec2 },
+# }
+#
+# impl Collider {
+#     #[inline]
+#     pub const fn circle(radius: f32) -> Self {
+#         Self::Circle { radius }
+#     }
+#
+#     #[inline]
+#     pub const fn rectangle(width: f32, height: f32) -> Self {
+#         Self::Box {
+#             size: Vec2::new(width, height),
+#         }
+#     }
+#
+#     #[inline]
+#     pub fn resolve(
+#         col: Option<&Collider>,
+#         circle: Option<&CircleCollider>,
+#         rbox: Option<&BoxCollider>,
+#     ) -> Option<Collider> {
+#         if let Some(c) = col {
+#             Some(*c)
+#         } else if let Some(c) = circle {
+#             Some(Collider::Circle { radius: c.radius })
+#         } else {
+#             rbox.map(|b| Collider::Box { size: b.size })
+#         }
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# pub struct Aabb {
+#     pub min: Vec2,
+#     pub max: Vec2,
+# }
+#
+# impl Aabb {
+#     #[inline]
+#     pub fn intersects(&self, other: &Self) -> bool {
+#         self.max.x >= other.min.x
+#             && self.max.y >= other.min.y
+#             && self.min.x <= other.max.x
+#             && self.min.y <= other.max.y
+#     }
+# }
+#
+# #[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# #[require(
+#     Transform,
+#     Visibility,
+#     Pos,
+#     PrevPos,
+#     Rot,
+#     PrevRot,
+#     Vel,
+#     PreSolveVel,
+#     AngVel,
+#     PreSolveAngVel,
+#     Mass,
+#     MomentOfInertia,
+#     Restitution,
+#     Aabb
+# )]
+# pub struct DynamicBody;
+#
+# #[derive(Component, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+# #[reflect(Component)]
+# #[require(Transform, Visibility, Pos, Rot, Restitution, Aabb)]
+# pub struct StaticBody;
+#
+# #[derive(Resource, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Resource)]
+# pub struct Gravity(pub Vec2);
+#
+# impl Default for Gravity {
+#     fn default() -> Self {
+#         Self(Vec2::new(0.0, -9.81))
+#     }
+# }
+#
+# #[derive(Resource, Reflect, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+# #[reflect(Resource)]
+# pub struct SubstepCount(pub u32);
+#
+# impl Default for SubstepCount {
+#     fn default() -> Self {
+#         Self(DEFAULT_SUBSTEPS)
+#     }
+# }
+#
+# impl SubstepCount {
+#     #[inline]
+#     pub fn count(self) -> u32 {
+#         self.0.max(1)
+#     }
+#
+#     #[inline]
+#     pub fn sub_dt(self, dt: f32) -> f32 {
+#         dt / (self.count() as f32)
+#     }
+# }
+#
+# #[derive(Resource, Reflect, Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+# #[reflect(Resource)]
+# pub struct SubstepDt(pub f32);
+#
+# impl Default for SubstepDt {
+#     fn default() -> Self {
+#         Self(DEFAULT_SUB_DT)
+#     }
+# }
+#
 #[derive(Resource, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[reflect(Resource)]
 pub struct PhysicsPaused(pub bool);
 
-impl PhysicsPaused {
-    #[inline]
-    pub fn is_paused(self) -> bool {
-        self.0
-    }
-
-    #[inline]
-    pub fn pause(&mut self) {
-        self.0 = true;
-    }
-
-    #[inline]
-    pub fn resume(&mut self) {
-        self.0 = false;
-    }
-
-    #[inline]
-    pub fn toggle(&mut self) {
-        self.0 = !self.0;
-    }
-}
-
+# impl PhysicsPaused {
+#     #[inline]
+#     pub fn is_paused(self) -> bool {
+#         self.0
+#     }
+#
+#     #[inline]
+#     pub fn pause(&mut self) {
+#         self.0 = true;
+#     }
+#
+#     #[inline]
+#     pub fn resume(&mut self) {
+#         self.0 = false;
+#     }
+#
+#     #[inline]
+#     pub fn toggle(&mut self) {
+#         self.0 = !self.0;
+#     }
+# }
+#
 #[derive(Resource, Reflect, Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[reflect(Resource)]
 pub struct PhysicsStepOnce(pub bool);
 
-impl PhysicsStepOnce {
-    #[inline]
-    pub fn request(&mut self) {
-        self.0 = true;
-    }
-}
+# impl PhysicsStepOnce {
+#     #[inline]
+#     pub fn request(&mut self) {
+#         self.0 = true;
+#     }
+# }
 ```
 ````
 
@@ -1179,20 +1192,20 @@ pub struct PhysicsSnapshot {
 
 ### 2. 手敲 `capture` 与 `restore` 核心逻辑并逐行拆解
 
-紧跟在 `pub struct PhysicsSnapshot` 下方，敲入完整的 `capture`、`restore`、JSON 读写辅助方法以及内存快照槽 `SavedSnapshot`：
+紧跟在 `pub struct PhysicsSnapshot` 下方，敲入 `capture`、`restore`、JSON 序列化方法以及内存快照槽 `SavedSnapshot`（重复的逐字段读取与渲染网格重建样板已折叠，聚焦确定性排序与重生刷新主干；点击 `👁️` 可查看完整实现）：
 
 **📄 文件：`my_xpbd/src/debug.rs`（紧跟在 `pub struct PhysicsSnapshot` 下方插入）**
 <!-- @step file="src/debug.rs" action="insert_after_item" item="struct PhysicsSnapshot" -->
 ```rust
 impl PhysicsSnapshot {
     pub fn capture(world: &mut World) -> Self {
-        let gravity = world.get_resource::<Gravity>().copied().unwrap_or_default().0;
-        let substeps = world
-            .get_resource::<SubstepCount>()
-            .copied()
-            .unwrap_or_default()
-            .0;
-
+#         let gravity = world.get_resource::<Gravity>().copied().unwrap_or_default().0;
+#         let substeps = world
+#             .get_resource::<SubstepCount>()
+#             .copied()
+#             .unwrap_or_default()
+#             .0;
+#
         let mut entity_list: Vec<(Entity, BodySnapshot)> = Vec::new();
         let raw_entities: Vec<Entity> = {
             let mut q = world.query_filtered::<Entity, With<Pos>>();
@@ -1200,41 +1213,42 @@ impl PhysicsSnapshot {
         };
 
         for entity in raw_entities {
-            let col = world.get::<Collider>(entity);
-            let circle = world.get::<CircleCollider>(entity);
-            let rbox = world.get::<BoxCollider>(entity);
-            let Some(collider) = Collider::resolve(col, circle, rbox) else {
-                continue;
-            };
-
+#             let col = world.get::<Collider>(entity);
+#             let circle = world.get::<CircleCollider>(entity);
+#             let rbox = world.get::<BoxCollider>(entity);
+#             let Some(collider) = Collider::resolve(col, circle, rbox) else {
+#                 continue;
+#             };
+#
             let pos = world.get::<Pos>(entity).copied().unwrap_or_default().0;
             let prev_pos = world.get::<PrevPos>(entity).map_or(pos, |p| p.0);
             let rot = world.get::<Rot>(entity).copied().unwrap_or(Rot::ZERO);
             let prev_rot = world.get::<PrevRot>(entity).map_or(rot, |r| r.0);
-            let vel = world.get::<Vel>(entity).map_or(Vec2::ZERO, |v| v.0);
-            let pre_solve_vel = world.get::<PreSolveVel>(entity).map_or(vel, |v| v.0);
-            let ang_vel = world.get::<AngVel>(entity).map_or(0.0, |w| w.0);
-            let pre_solve_ang_vel = world.get::<PreSolveAngVel>(entity).map_or(ang_vel, |w| w.0);
-            let mass_opt = world.get::<Mass>(entity).copied();
-            let is_static =
-                world.get::<StaticBody>(entity).is_some() || mass_opt.is_none_or(|m| m.inv() == 0.0);
-            let mass = mass_opt.map_or(0.0, |m| m.0);
-            let inertia = world.get::<MomentOfInertia>(entity).map_or(0.0, |i| i.0);
-            let restitution = world
-                .get::<Restitution>(entity)
-                .copied()
-                .unwrap_or_default()
-                .0;
-
-            let color_rgba = world
-                .get::<MeshMaterial2d<ColorMaterial>>(entity)
-                .and_then(|mat_handle| {
-                    world
-                        .get_resource::<Assets<ColorMaterial>>()
-                        .and_then(|assets| assets.get(&mat_handle.0))
-                        .map(|mat| mat.color.to_srgba().to_f32_array())
-                });
-
+            // ...（逐一读取 prev_rot / vel / pre_solve_vel / mass / inertia / color_rgba，点击 👁️ 展开）...
+#             let vel = world.get::<Vel>(entity).map_or(Vec2::ZERO, |v| v.0);
+#             let pre_solve_vel = world.get::<PreSolveVel>(entity).map_or(vel, |v| v.0);
+#             let ang_vel = world.get::<AngVel>(entity).map_or(0.0, |w| w.0);
+#             let pre_solve_ang_vel = world.get::<PreSolveAngVel>(entity).map_or(ang_vel, |w| w.0);
+#             let mass_opt = world.get::<Mass>(entity).copied();
+#             let is_static =
+#                 world.get::<StaticBody>(entity).is_some() || mass_opt.is_none_or(|m| m.inv() == 0.0);
+#             let mass = mass_opt.map_or(0.0, |m| m.0);
+#             let inertia = world.get::<MomentOfInertia>(entity).map_or(0.0, |i| i.0);
+#             let restitution = world
+#                 .get::<Restitution>(entity)
+#                 .copied()
+#                 .unwrap_or_default()
+#                 .0;
+#
+#             let color_rgba = world
+#                 .get::<MeshMaterial2d<ColorMaterial>>(entity)
+#                 .and_then(|mat_handle| {
+#                     world
+#                         .get_resource::<Assets<ColorMaterial>>()
+#                         .and_then(|assets| assets.get(&mat_handle.0))
+#                         .map(|mat| mat.color.to_srgba().to_f32_array())
+#                 });
+#
             entity_list.push((
                 entity,
                 BodySnapshot {
@@ -1242,17 +1256,17 @@ impl PhysicsSnapshot {
                     pos,
                     prev_pos,
                     rot,
-                    prev_rot,
-                    vel,
-                    pre_solve_vel,
-                    ang_vel,
-                    pre_solve_ang_vel,
-                    mass,
-                    inertia,
-                    restitution,
-                    collider,
-                    color_rgba,
-                },
+#                     prev_rot,
+#                     vel,
+#                     pre_solve_vel,
+#                     ang_vel,
+#                     pre_solve_ang_vel,
+#                     mass,
+#                     inertia,
+#                     restitution,
+#                     collider,
+#                     color_rgba,
+#                 },
             ));
         }
 
@@ -1266,127 +1280,129 @@ impl PhysicsSnapshot {
     }
 
     pub fn restore(&self, world: &mut World) {
-        world.insert_resource(Gravity(self.gravity));
-        world.insert_resource(SubstepCount(self.substeps.max(1)));
-        if let Some(mut contacts) = world.get_resource_mut::<Contacts>() {
-            contacts.0.clear();
-        }
-
-        let to_despawn: Vec<Entity> = {
-            let mut q = world.query_filtered::<Entity, Or<(
-                With<Pos>,
-                With<CircleCollider>,
-                With<BoxCollider>,
-                With<Collider>,
-            )>>();
-            q.iter(world).collect()
-        };
+#         world.insert_resource(Gravity(self.gravity));
+#         world.insert_resource(SubstepCount(self.substeps.max(1)));
+#         if let Some(mut contacts) = world.get_resource_mut::<Contacts>() {
+#             contacts.0.clear();
+#         }
+#
+#         let to_despawn: Vec<Entity> = {
+#             let mut q = world.query_filtered::<Entity, Or<(
+#                 With<Pos>,
+#                 With<CircleCollider>,
+#                 With<BoxCollider>,
+#                 With<Collider>,
+#             )>>();
+#             q.iter(world).collect()
+#         };
         for entity in to_despawn {
             let _ = world.despawn(entity);
         }
-
-        let has_render_assets = world.contains_resource::<Assets<Mesh>>()
-            && world.contains_resource::<Assets<ColorMaterial>>();
-
+#
+#         let has_render_assets = world.contains_resource::<Assets<Mesh>>()
+#             && world.contains_resource::<Assets<ColorMaterial>>();
+#
         for b in &self.bodies {
             let mut entity_mut = if b.is_static {
                 world.spawn((
-                    StaticBody,
-                    Pos(b.pos),
-                    b.rot,
-                    Restitution(b.restitution),
-                    Aabb::default(),
-                    Transform {
-                        translation: b.pos.extend(0.0),
-                        rotation: Quat::from(b.rot),
-                        ..default()
-                    },
-                ))
-            } else {
-                world.spawn((
-                    (
-                        DynamicBody,
-                        Pos(b.pos),
-                        PrevPos(b.prev_pos),
-                        b.rot,
-                        PrevRot(b.prev_rot),
-                        Vel(b.vel),
-                        PreSolveVel(b.pre_solve_vel),
-                    ),
-                    (
-                        AngVel(b.ang_vel),
-                        PreSolveAngVel(b.pre_solve_ang_vel),
-                        Mass(b.mass),
-                        MomentOfInertia(b.inertia),
-                        Restitution(b.restitution),
-                        Aabb::default(),
-                        Transform {
-                            translation: b.pos.extend(0.0),
-                            rotation: Quat::from(b.rot),
-                            ..default()
-                        },
-                    ),
-                ))
-            };
-
-            match b.collider {
-                Collider::Circle { radius } => {
-                    entity_mut.insert(CircleCollider::new(radius));
-                }
-                Collider::Box { size } => {
-                    entity_mut.insert(BoxCollider::from_size(size));
-                }
-            }
-
-            let entity = entity_mut.id();
-
-            if has_render_assets {
-                let rgba = b.color_rgba.unwrap_or(if b.is_static {
-                    [0.28, 0.33, 0.42, 1.0]
-                } else {
-                    [0.22, 0.74, 0.97, 1.0]
-                });
-                let mesh_handle = {
-                    let mut meshes = world.resource_mut::<Assets<Mesh>>();
-                    match b.collider {
-                        Collider::Circle { radius } => meshes.add(Circle::new(radius)),
-                        Collider::Box { size } => meshes.add(Rectangle::new(size.x, size.y)),
-                    }
-                };
-                let mat_handle = {
-                    let mut mats = world.resource_mut::<Assets<ColorMaterial>>();
-                    mats.add(Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3]))
-                };
-                world
-                    .entity_mut(entity)
-                    .insert((Mesh2d(mesh_handle), MeshMaterial2d(mat_handle)));
-            }
+                // ...（按快照字段还原静态/动态刚体组件、碰撞体与 Mesh2d 材质，点击 👁️ 展开）...
+#                     StaticBody,
+#                     Pos(b.pos),
+#                     b.rot,
+#                     Restitution(b.restitution),
+#                     Aabb::default(),
+#                     Transform {
+#                         translation: b.pos.extend(0.0),
+#                         rotation: Quat::from(b.rot),
+#                         ..default()
+#                     },
+#                 ))
+#             } else {
+#                 world.spawn((
+#                     (
+#                         DynamicBody,
+#                         Pos(b.pos),
+#                         PrevPos(b.prev_pos),
+#                         b.rot,
+#                         PrevRot(b.prev_rot),
+#                         Vel(b.vel),
+#                         PreSolveVel(b.pre_solve_vel),
+#                     ),
+#                     (
+#                         AngVel(b.ang_vel),
+#                         PreSolveAngVel(b.pre_solve_ang_vel),
+#                         Mass(b.mass),
+#                         MomentOfInertia(b.inertia),
+#                         Restitution(b.restitution),
+#                         Aabb::default(),
+#                         Transform {
+#                             translation: b.pos.extend(0.0),
+#                             rotation: Quat::from(b.rot),
+#                             ..default()
+#                         },
+#                     ),
+#                 ))
+#             };
+#
+#             match b.collider {
+#                 Collider::Circle { radius } => {
+#                     entity_mut.insert(CircleCollider::new(radius));
+#                 }
+#                 Collider::Box { size } => {
+#                     entity_mut.insert(BoxCollider::from_size(size));
+#                 }
+#             }
+#
+#             let entity = entity_mut.id();
+#
+#             if has_render_assets {
+#                 let rgba = b.color_rgba.unwrap_or(if b.is_static {
+#                     [0.28, 0.33, 0.42, 1.0]
+#                 } else {
+#                     [0.22, 0.74, 0.97, 1.0]
+#                 });
+#                 let mesh_handle = {
+#                     let mut meshes = world.resource_mut::<Assets<Mesh>>();
+#                     match b.collider {
+#                         Collider::Circle { radius } => meshes.add(Circle::new(radius)),
+#                         Collider::Box { size } => meshes.add(Rectangle::new(size.x, size.y)),
+#                     }
+#                 };
+#                 let mat_handle = {
+#                     let mut mats = world.resource_mut::<Assets<ColorMaterial>>();
+#                     mats.add(Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3]))
+#                 };
+#                 world
+#                     .entity_mut(entity)
+#                     .insert((Mesh2d(mesh_handle), MeshMaterial2d(mat_handle)));
+#             }
         }
 
         let _ = world.run_system_cached(update_aabbs);
         let _ = world.run_system_cached(sync_transforms);
     }
-
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
-    }
-
-    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
-    }
-
-    pub fn save_to_file(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        let json = self
-            .to_json()
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        std::fs::write(path, json)
-    }
-
-    pub fn load_from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
-        let json = std::fs::read_to_string(path)?;
-        Self::from_json(&json)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-    }
+#
+#     pub fn to_json(&self) -> Result<String, serde_json::Error> {
+#         serde_json::to_string_pretty(self)
+#     }
+#
+#     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+#         serde_json::from_str(json)
+#     }
+    // ...（save_to_file / load_from_file 磁盘读写包装函数，点击 👁️ 展开）...
+#
+#     pub fn save_to_file(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
+#         let json = self
+#             .to_json()
+#             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+#         std::fs::write(path, json)
+#     }
+#
+#     pub fn load_from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
+#         let json = std::fs::read_to_string(path)?;
+#         Self::from_json(&json)
+#             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+#     }
 }
 
 #[derive(Resource, Debug, Default, Clone)]
@@ -1409,9 +1425,11 @@ pub struct SavedSnapshot {
 
 ## Step 4：组装 `NewtonDebugPlugin` 并实战抓出第 142 帧法线反号 Bug
 
-最后，把 `NewtonDebugPlugin`、HUD 初始化系统 `setup_debug_hud`、键盘快捷键系统 `debug_keyboard_controls`（监听 `Space` 暂停、`S`/`ArrowRight` 单步、`K`/`F5` 保存 JSON、`L`/`F9` 加载快照、`1..4` 开关线框图层）以及状态栏刷新系统 `update_debug_hud` 补齐进 `src/debug.rs`：
+三大核心部件（单步门控、矢量 Gizmos 与确定性快照）全部就位，最后一步是把它们绑上热键并挂上左上角实时状态栏（HUD）。
 
-**📄 文件：`my_xpbd/src/debug.rs`（紧跟在 `struct SlingshotState` 下方插入插件与键盘控制）**
+先在 `src/debug.rs` 的 `struct SlingshotState` 下方插入 `NewtonDebugPlugin` 与左上角状态栏文本初始化系统 `setup_debug_hud`——注意四个调试交互系统全部注册在每帧运行的 `Update` 调度中，完全不受 `FixedUpdate` 暂停门控影响：
+
+**📄 文件：`my_xpbd/src/debug.rs`（紧跟在 `struct SlingshotState` 下方插入 `NewtonDebugPlugin` 与 `setup_debug_hud`）**
 <!-- @step file="src/debug.rs" action="insert_after_item" item="struct SlingshotState" -->
 ```rust
 #[derive(Debug, Default)]
@@ -1455,17 +1473,24 @@ fn setup_debug_hud(mut commands: Commands, config: Res<DebugGizmoConfig>) {
         },
     ));
 }
+```
 
+紧跟在 `setup_debug_hud` 下方插入键盘总控系统 `debug_keyboard_controls`。注意它的函数签名直接接收**独占世界引用 `world: &mut World`**（Bevy 独占系统 Exclusive System）：这样按下 `K` 或 `L` 时，不用等下一帧命令队列刷新，当场就能把整座 `World` 传给 `PhysicsSnapshot::capture(world)` 或 `snap.restore(world)` 完成瞬间存档与回档！
+
+**📄 文件：`my_xpbd/src/debug.rs`（紧跟在 `fn setup_debug_hud` 下方插入 `fn debug_keyboard_controls`）**
+<!-- @step file="src/debug.rs" action="insert_after_item" item="fn setup_debug_hud" -->
+```rust
 fn debug_keyboard_controls(world: &mut World) {
-    let (enabled, snapshot_path) = {
-        let Some(cfg) = world.get_resource::<DebugGizmoConfig>() else {
-            return;
-        };
-        (cfg.enable_controls, cfg.snapshot_path.clone())
-    };
-    if !enabled {
-        return;
-    }
+    // ...（读取 DebugGizmoConfig::enable_controls 与快照路径，点击 👁️ 展开）...
+#     let (enabled, snapshot_path) = {
+#         let Some(cfg) = world.get_resource::<DebugGizmoConfig>() else {
+#             return;
+#         };
+#         (cfg.enable_controls, cfg.snapshot_path.clone())
+#     };
+#     if !enabled {
+#         return;
+#     }
 
     let (toggle_pause, step_once, save_pressed, load_pressed, t1, t2, t3, t4) = {
         let Some(keys) = world.get_resource::<ButtonInput<KeyCode>>() else {
@@ -1491,22 +1516,23 @@ fn debug_keyboard_controls(world: &mut World) {
         world.resource_mut::<PhysicsStepOnce>().request();
     }
 
-    if t1 || t2 || t3 || t4 {
-        let mut cfg = world.resource_mut::<DebugGizmoConfig>();
-        if t1 {
-            cfg.show_colliders = !cfg.show_colliders;
-        }
-        if t2 {
-            cfg.show_velocities = !cfg.show_velocities;
-        }
-        if t3 {
-            cfg.show_contacts = !cfg.show_contacts;
-        }
-        if t4 {
-            cfg.show_aabbs = !cfg.show_aabbs;
-        }
-    }
-
+    // ...（数字键 1..4 切换碰撞框 / 速度箭头 / 接触法线 / 宽相 AABB 图层开关，点击 👁️ 展开）...
+#     if t1 || t2 || t3 || t4 {
+#         let mut cfg = world.resource_mut::<DebugGizmoConfig>();
+#         if t1 {
+#             cfg.show_colliders = !cfg.show_colliders;
+#         }
+#         if t2 {
+#             cfg.show_velocities = !cfg.show_velocities;
+#         }
+#         if t3 {
+#             cfg.show_contacts = !cfg.show_contacts;
+#         }
+#         if t4 {
+#             cfg.show_aabbs = !cfg.show_aabbs;
+#         }
+#     }
+#
     if save_pressed {
         let snap = PhysicsSnapshot::capture(world);
         let file_msg = match snap.save_to_file(&snapshot_path) {
@@ -1541,6 +1567,8 @@ fn debug_keyboard_controls(world: &mut World) {
     }
 }
 ```
+
+再在 `src/debug.rs` 文件末尾追加每帧刷新左上角文本的状态栏系统 `update_debug_hud`：
 
 **📄 文件：`my_xpbd/src/debug.rs`（在文件末尾追加 `update_debug_hud` 状态栏刷新系统）**
 <!-- @step file="src/debug.rs" action="append" -->
@@ -1586,9 +1614,9 @@ fn update_debug_hud(
 }
 ```
 
-打开 `src/lib.rs`，导出 `pub mod debug; pub use debug::*;` 并在 `NewtonPlugin::build` 中注册全部反射类型：
+打开 `src/lib.rs`，导出 `pub mod debug; pub use debug::*;` 并在 `NewtonPlugin::build` 开头注册全部物理组件的类型反射（重复的 `.register_type` 与 Step 1 已写好的调度代码已折叠）：
 
-**📄 文件：`my_xpbd/src/lib.rs`（导出 `debug` 模块并注册反射类型后的完整文件）**
+**📄 文件：`my_xpbd/src/lib.rs`（导出 `debug` 模块并注册全部反射类型）**
 <!-- @step file="src/lib.rs" action="write" check="compile" -->
 ```rust
 use bevy::{ecs::schedule::ScheduleBuildSettings, prelude::*};
@@ -1620,85 +1648,87 @@ impl Plugin for NewtonPlugin {
         app.register_type::<Pos>()
             .register_type::<PrevPos>()
             .register_type::<Rot>()
-            .register_type::<PrevRot>()
-            .register_type::<Vel>()
-            .register_type::<PreSolveVel>()
-            .register_type::<AngVel>()
-            .register_type::<PreSolveAngVel>()
-            .register_type::<Mass>()
-            .register_type::<MomentOfInertia>()
-            .register_type::<Restitution>()
-            .register_type::<CircleCollider>()
-            .register_type::<BoxCollider>()
-            .register_type::<Collider>()
-            .register_type::<Aabb>()
-            .register_type::<DynamicBody>()
-            .register_type::<StaticBody>()
-            .register_type::<Gravity>()
-            .register_type::<SubstepCount>()
-            .register_type::<SubstepDt>()
-            .register_type::<PhysicsPaused>()
+            // ...（其余 18 个物理组件与资源的 register_type 调用已折叠，点击 👁️ 展开）...
+#             .register_type::<PrevRot>()
+#             .register_type::<Vel>()
+#             .register_type::<PreSolveVel>()
+#             .register_type::<AngVel>()
+#             .register_type::<PreSolveAngVel>()
+#             .register_type::<Mass>()
+#             .register_type::<MomentOfInertia>()
+#             .register_type::<Restitution>()
+#             .register_type::<CircleCollider>()
+#             .register_type::<BoxCollider>()
+#             .register_type::<Collider>()
+#             .register_type::<Aabb>()
+#             .register_type::<DynamicBody>()
+#             .register_type::<StaticBody>()
+#             .register_type::<Gravity>()
+#             .register_type::<SubstepCount>()
+#             .register_type::<SubstepDt>()
+#             .register_type::<PhysicsPaused>()
             .register_type::<PhysicsStepOnce>();
 
         app.init_resource::<Gravity>()
-            .init_resource::<SubstepCount>()
-            .init_resource::<SubstepDt>()
-            .init_resource::<PhysicsPaused>()
-            .init_resource::<PhysicsStepOnce>()
-            .init_resource::<CollisionPairs>()
-            .init_resource::<Contacts>()
-            .insert_resource(Time::<Fixed>::from_seconds(DELTA_TIME as f64));
-
-        let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
-        substep_schedule.set_build_settings(ScheduleBuildSettings::default());
-        substep_schedule.configure_sets(
-            (
-                SubstepSet::Integrate,
-                SubstepSet::SolvePositions,
-                SubstepSet::UpdateVelocities,
-                SubstepSet::SolveVelocities,
-            )
-                .chain(),
-        );
-        substep_schedule.add_systems(integrate.in_set(SubstepSet::Integrate));
-        substep_schedule.add_systems(solve_positions.in_set(SubstepSet::SolvePositions));
-        substep_schedule.add_systems(update_velocities.in_set(SubstepSet::UpdateVelocities));
-        substep_schedule.add_systems(solve_velocities.in_set(SubstepSet::SolveVelocities));
-        app.add_schedule(substep_schedule);
-
-        app.configure_sets(
-            FixedUpdate,
-            (
-                PhysicsSet::Broadphase,
-                PhysicsSet::Substeps,
-                PhysicsSet::SyncTransforms,
-            )
-                .chain()
-                .run_if(physics_should_run),
-        );
-        app.add_systems(
-            FixedUpdate,
-            (update_aabbs, collect_collision_pairs)
-                .chain()
-                .in_set(PhysicsSet::Broadphase),
-        );
-        app.add_systems(
-            FixedUpdate,
-            run_substep_schedule.in_set(PhysicsSet::Substeps),
-        );
-        app.add_systems(
-            FixedUpdate,
-            (sync_transforms, consume_step_once)
-                .chain()
-                .in_set(PhysicsSet::SyncTransforms),
-        );
+        // ...（与 Step 1 完全一致的资源初始化、子步调度与 FixedUpdate 暂停门控，点击 👁️ 展开）...
+#             .init_resource::<SubstepCount>()
+#             .init_resource::<SubstepDt>()
+#             .init_resource::<PhysicsPaused>()
+#             .init_resource::<PhysicsStepOnce>()
+#             .init_resource::<CollisionPairs>()
+#             .init_resource::<Contacts>()
+#             .insert_resource(Time::<Fixed>::from_seconds(DELTA_TIME as f64));
+#
+#         let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
+#         substep_schedule.set_build_settings(ScheduleBuildSettings::default());
+#         substep_schedule.configure_sets(
+#             (
+#                 SubstepSet::Integrate,
+#                 SubstepSet::SolvePositions,
+#                 SubstepSet::UpdateVelocities,
+#                 SubstepSet::SolveVelocities,
+#             )
+#                 .chain(),
+#         );
+#         substep_schedule.add_systems(integrate.in_set(SubstepSet::Integrate));
+#         substep_schedule.add_systems(solve_positions.in_set(SubstepSet::SolvePositions));
+#         substep_schedule.add_systems(update_velocities.in_set(SubstepSet::UpdateVelocities));
+#         substep_schedule.add_systems(solve_velocities.in_set(SubstepSet::SolveVelocities));
+#         app.add_schedule(substep_schedule);
+#
+#         app.configure_sets(
+#             FixedUpdate,
+#             (
+#                 PhysicsSet::Broadphase,
+#                 PhysicsSet::Substeps,
+#                 PhysicsSet::SyncTransforms,
+#             )
+#                 .chain()
+#                 .run_if(physics_should_run),
+#         );
+#         app.add_systems(
+#             FixedUpdate,
+#             (update_aabbs, collect_collision_pairs)
+#                 .chain()
+#                 .in_set(PhysicsSet::Broadphase),
+#         );
+#         app.add_systems(
+#             FixedUpdate,
+#             run_substep_schedule.in_set(PhysicsSet::Substeps),
+#         );
+#         app.add_systems(
+#             FixedUpdate,
+#             (sync_transforms, consume_step_once)
+#                 .chain()
+#                 .in_set(PhysicsSet::SyncTransforms),
+#         );
     }
 }
 ```
 
 现在新建 `examples/part6_debugging.rs`，只需在 `App::new()` 里把 `NewtonDebugPlugin` 挂在 `NewtonPlugin` 旁边，摆好地板、`-16°` 斜挡板、5 层木箱塔与飞来的红色破坏球：
 
-**📄 文件：`my_xpbd/examples/part6_debugging.rs`（新建完整调试沙盒示例）**
+**📄 文件：`my_xpbd/examples/part6_debugging.rs`（新建交互式物理调试器沙盒示例）**
 <!-- @step file="examples/part6_debugging.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
@@ -1717,26 +1747,27 @@ fn setup_sandbox(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
-    let floor_mat = materials.add(Color::srgb(0.18, 0.22, 0.30));
-    for (pos, size, deg) in [
-        (Vec2::new(0.0, -5.0), Vec2::new(18.0, 0.9), 0.0),
-        (Vec2::new(-8.6, -1.2), Vec2::new(0.8, 8.4), 0.0),
-        (Vec2::new(8.6, -1.2), Vec2::new(0.8, 8.4), 0.0),
-        (Vec2::new(-3.2, -1.8), Vec2::new(3.8, 0.4), -16.0),
-    ] {
-        let rot = Rot::from_degrees(deg);
-        commands.spawn((
-            Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
-            MeshMaterial2d(floor_mat.clone()),
-            Transform {
+    // ...（生成 2D 正交相机与地板/左右围墙/斜挡板循环头部，点击 👁️ 展开）...
+#     commands.spawn((
+#         Camera2d,
+#         Projection::Orthographic(OrthographicProjection {
+#             scale: 0.02,
+#             ..OrthographicProjection::default_2d()
+#         }),
+#     ));
+#
+#     let floor_mat = materials.add(Color::srgb(0.18, 0.22, 0.30));
+#     for (pos, size, deg) in [
+#         (Vec2::new(0.0, -5.0), Vec2::new(18.0, 0.9), 0.0),
+#         (Vec2::new(-8.6, -1.2), Vec2::new(0.8, 8.4), 0.0),
+#         (Vec2::new(8.6, -1.2), Vec2::new(0.8, 8.4), 0.0),
+#         (Vec2::new(-3.2, -1.8), Vec2::new(3.8, 0.4), -16.0),
+#     ] {
+#         let rot = Rot::from_degrees(deg);
+#         commands.spawn((
+#             Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
+#             MeshMaterial2d(floor_mat.clone()),
+#             Transform {
                 translation: pos.extend(0.0),
                 rotation: Quat::from(rot),
                 ..default()

@@ -259,11 +259,13 @@ Place a static `size = (4.0, 2.0)` platform at $\mathbf{p}_{\text{box}} = (0, 0)
 
 ## Step 3: Wiring One Unified Velocity Solver & Coding the Marble Pour
 
-Now let's wire static boxes into `my_xpbd/src/lib.rs` with three small, clean upgrades:
+Our narrowphase function `collide_circle_aabb` now computes exact normals and depths, yet wiring it straight into Chapter 01's schedule would hit two immediate snags: first, Chapter 01's `solve_pos` called `contacts.0.clear()` internally, so running a second position solver right after it would wipe out the first solver's contacts; second, Chapter 01's `solve_vel` queried `(&mut Vel, &PreSolveVel, &Mass, &Restitution)` directly—because `StaticBoxBundle` omits velocity and mass components, `get_many_mut` would fail and skip every wall bounce!
+
+Three small, clean upgrades in `my_xpbd/src/lib.rs` resolve both snags at once:
 
 1. **Add `Without<StaticBody>` to dynamic queries** (`integrate`, `update_vel`, `solve_pos_balls`) so static entities are never integrated as particles.
-2. **Pull `contacts.0.clear()` into a dedicated `clear_contacts` system** right before `solve_pos_balls` and `solve_pos_static_boxes`, so both systems append their `(entity_a, entity_b, n)` records into the same `Contacts` list.
-3. **Make one unified `solve_vel` handle both ball-ball and ball-wall bounces!**
+2. **Pull `contacts.0.clear()` into a dedicated `clear_contacts` system** right before `solve_pos_balls` and `solve_pos_static_boxes`, so both narrowphase passes append `(entity_a, entity_b, n)` records into one shared `Contacts` list.
+3. **Wrap `Option<...>` & `Has<StaticBody>` so one unified `solve_vel` handles both ball-ball and ball-wall bounces!**
    Instead of duplicating a separate `StaticContacts` resource and `solve_vel_statics` function (as in [Johan Helsing's 2022 Part 2 tutorial](https://johanhelsing.studio/posts/physics-02-static-boxes)), wrap `Vel` and `Mass` in `Option<...>` and query `Has<StaticBody>`: whenever an entity has `StaticBody`, its inverse mass is `0.0` and its velocity defaults to `Vec2::ZERO`. The exact same impulse formula handles both dynamic and static collisions!
 
 Update the systems and `NewtonPlugin` in `my_xpbd/src/lib.rs` item by item (`sync_transforms` stays unchanged; every iterative change from Chapter 01 is marked with `<-- NEW`):
@@ -303,37 +305,38 @@ fn solve_pos_balls(
     mut query: Query<(Entity, &mut Pos, &CircleCollider, &Mass), Without<StaticBody>>, // <-- NEW filter
     mut contacts: ResMut<Contacts>,
 ) {
-    let mut iter = query.iter_combinations_mut();
-    while let Some(
-        [(entity_a, mut pos_a, circle_a, mass_a), (entity_b, mut pos_b, circle_b, mass_b)],
-    ) = iter.fetch_next()
-    {
-        let w_a = mass_a.inv();
-        let w_b = mass_b.inv();
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        let ab = pos_b.0 - pos_a.0;
-        let combined_radius = circle_a.radius + circle_b.radius;
-        let dist_sq = ab.length_squared();
-        if dist_sq >= combined_radius * combined_radius {
-            continue;
-        }
-
-        let (n, depth) = if dist_sq > 1e-12 {
-            let dist = dist_sq.sqrt();
-            (ab / dist, combined_radius - dist)
-        } else {
-            (Vec2::Y, combined_radius)
-        };
-
-        let delta_lambda_n = depth / w_sum;
-        pos_a.0 -= n * (w_a * delta_lambda_n);
-        pos_b.0 += n * (w_b * delta_lambda_n);
-        contacts.0.push((entity_a, entity_b, n));
-    }
+    // (Inner circle-circle check & pushout unchanged from Ch 01 — click 👁️ to expand)
+    # let mut iter = query.iter_combinations_mut();
+    # while let Some(
+    #     [(entity_a, mut pos_a, circle_a, mass_a), (entity_b, mut pos_b, circle_b, mass_b)],
+    # ) = iter.fetch_next()
+    # {
+    #     let w_a = mass_a.inv();
+    #     let w_b = mass_b.inv();
+    #     let w_sum = w_a + w_b;
+    #     if w_sum <= 0.0 {
+    #         continue;
+    #     }
+    #
+    #     let ab = pos_b.0 - pos_a.0;
+    #     let combined_radius = circle_a.radius + circle_b.radius;
+    #     let dist_sq = ab.length_squared();
+    #     if dist_sq >= combined_radius * combined_radius {
+    #         continue;
+    #     }
+    #
+    #     let (n, depth) = if dist_sq > 1e-12 {
+    #         let dist = dist_sq.sqrt();
+    #         (ab / dist, combined_radius - dist)
+    #     } else {
+    #         (Vec2::Y, combined_radius)
+    #     };
+    #
+    #     let delta_lambda_n = depth / w_sum;
+    #     pos_a.0 -= n * (w_a * delta_lambda_n);
+    #     pos_b.0 += n * (w_b * delta_lambda_n);
+    #     contacts.0.push((entity_a, entity_b, n));
+    # }
 }
 
 /// <-- NEW Position Solve B: dynamic ball (A) vs. static box (B, w_b = 0)
@@ -470,7 +473,7 @@ Notice why `solve_pos_static_boxes` can use a simple nested `for` loop instead o
 
 ### Hand-Coding the Marble Pour Demo (`examples/marble_pour.rs`)
 
-Create `my_xpbd/examples/marble_pour.rs`: build a U-shaped catch basin below three staggered shelves, include a 5-line deterministic LCG helper `next_unit_f32` (so we don't even need an external `rand` crate!), and pour a colorful marble every `0.07` seconds:
+Create `my_xpbd/examples/marble_pour.rs`: build a U-shaped catch basin below three staggered shelves, include a 5-line deterministic LCG helper `next_unit_f32` (zero external `rand` dependency!), and pour a colorful marble every `0.07` seconds (camera and off-screen cleanup boilerplate are collapsed—click `👁️` to expand the full file):
 
 **📄 File: `my_xpbd/examples/marble_pour.rs` (create new Marble Pour demo file)**
 <!-- @step file="examples/marble_pour.rs" action="write" check="compile" -->
@@ -509,14 +512,14 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+    # commands.spawn((
+    #     Camera2d,
+    #     Projection::Orthographic(OrthographicProjection {
+    #         scale: 0.02,
+    #         ..OrthographicProjection::default_2d()
+    #     }),
+    # ));
+    #
     let shelf_mat = materials.add(Color::srgb(0.24, 0.30, 0.40));
     // U-shaped catch basin (floor + side walls) + three staggered horizontal shelves
     let static_boxes = [
@@ -590,17 +593,17 @@ fn pour_marbles(
         },
     ));
 }
-
-fn despawn_fallen_marbles(
-    mut commands: Commands,
-    query: Query<(Entity, &Pos), Without<StaticBody>>,
-) {
-    for (entity, pos) in &query {
-        if pos.0.y < -15.0 {
-            commands.entity(entity).despawn();
-        }
-    }
-}
+#
+# fn despawn_fallen_marbles(
+#     mut commands: Commands,
+#     query: Query<(Entity, &Pos), Without<StaticBody>>,
+# ) {
+#     for (entity, pos) in &query {
+#         if pos.0.y < -15.0 {
+#             commands.entity(entity).despawn();
+#         }
+#     }
+# }
 ```
 
 Launch your hand-typed Marble Pour right now:

@@ -259,12 +259,14 @@ pub fn collide_circle_aabb(
 
 ## 第 3 步：接入统一求解管线，手敲“弹珠倾泻”场景
 
-现在把 `collide_circle_aabb` 接进 `my_xpbd/src/lib.rs` 的系统流水线里。这里只需要做三处干净的小升级：
+几何求交函数 `collide_circle_aabb` 已经能精准返回法线和穿透深度了，但它现在还只是一个孤立的工具函数——如果直接把它塞进第 01 章的系统链，马上会撞上两处架构冲突：第一，第 01 章的 `solve_pos` 开头每次都会 `contacts.0.clear()`，再加第二个碰撞系统就会把前一个系统攒下的接触表冲掉；第二，第 01 章的 `solve_vel` 硬性查询 `(&mut Vel, &PreSolveVel, &Mass, &Restitution)`，而我们的 `StaticBoxBundle` 根本没挂速度和质量组件，`get_many_mut` 会直接报错跳过，导致静态地板丧失全部弹性！
+
+我们只需对 `my_xpbd/src/lib.rs` 做三处干净的小升级，就能把这两个冲突彻底化解：
 
 1. **给动态系统的查询加上 `Without<StaticBody>` 过滤器**：确保 `integrate`、`update_vel` 和双球互撞的 `solve_pos_balls` 绝不会把静态盒子误当成动态球处理。
-2. **把 `contacts.0.clear()` 拆成独立的 `clear_contacts` 系统**：因为现在有两个位置求解系统——`solve_pos_balls`（球撞球）和 `solve_pos_static_boxes`（球撞静态盒）——都会往同一个 `Contacts` 资源里塞接触记录，在它们俩前面统一清空一次最稳妥。
-3. **让同一个 `solve_vel` 通吃“球撞球”与“球撞静态墙”！**
-   在 [Johan Helsing 2022 年的第 2 篇原版教程](https://johanhelsing.studio/posts/physics-02-static-boxes)里，作者曾为静态碰撞单独复制了一套 `StaticContacts` 和 `solve_vel_statics`。其实只要在 `solve_vel` 的查询里把速度和质量包进 `Option<...>` 并查一下 `Has<StaticBody>`（如果是 `StaticBody` 就令逆质量 `w = 0.0`、速度视为 `Vec2::ZERO`），**同一个 `solve_vel` 函数一字不改就能同时算出球与球的动量交换、以及球撞静态地板的弹性反弹**！
+2. **把 `contacts.0.clear()` 拆成独立的 `clear_contacts` 系统**：排在 `solve_pos_balls`（球撞球）和 `solve_pos_static_boxes`（球撞静态盒）之前统一清空一次，让两路窄相都能往同一个 `Contacts` 里追加记录。
+3. **用 `Option<...>` 与 `Has<StaticBody>` 让同一个 `solve_vel` 通吃动静态反弹！**
+   在 [Johan Helsing 2022 年的第 2 篇原版教程](https://johanhelsing.studio/posts/physics-02-static-boxes)里，作者曾为静态碰撞单独复制了一套 `StaticContacts` 和 `solve_vel_statics`。其实只要在 `solve_vel` 的查询里把速度和质量包进 `Option<...>` 并查一下 `Has<StaticBody>`（静态体逆质量取 `w = 0.0`、速度缺省取 `Vec2::ZERO`），**同一个 `solve_vel` 函数一字不改就能同时算出球与球的动量交换、以及球撞静态地板的弹性反弹**！
 
 把 `my_xpbd/src/lib.rs` 下半部分的系统与 `NewtonPlugin` 按职责逐项更新如下（`sync_transforms` 原样保留无需改动，注意 `<-- 新增` 标注的迭代升级点）：
 
@@ -303,37 +305,38 @@ fn solve_pos_balls(
     mut query: Query<(Entity, &mut Pos, &CircleCollider, &Mass), Without<StaticBody>>, // <-- 新增过滤
     mut contacts: ResMut<Contacts>,
 ) {
-    let mut iter = query.iter_combinations_mut();
-    while let Some(
-        [(entity_a, mut pos_a, circle_a, mass_a), (entity_b, mut pos_b, circle_b, mass_b)],
-    ) = iter.fetch_next()
-    {
-        let w_a = mass_a.inv();
-        let w_b = mass_b.inv();
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        let ab = pos_b.0 - pos_a.0;
-        let combined_radius = circle_a.radius + circle_b.radius;
-        let dist_sq = ab.length_squared();
-        if dist_sq >= combined_radius * combined_radius {
-            continue;
-        }
-
-        let (n, depth) = if dist_sq > 1e-12 {
-            let dist = dist_sq.sqrt();
-            (ab / dist, combined_radius - dist)
-        } else {
-            (Vec2::Y, combined_radius)
-        };
-
-        let delta_lambda_n = depth / w_sum;
-        pos_a.0 -= n * (w_a * delta_lambda_n);
-        pos_b.0 += n * (w_b * delta_lambda_n);
-        contacts.0.push((entity_a, entity_b, n));
-    }
+    // （内部双圆距离检测与推开逻辑与第 01 章完全一致，点击右上角 👁️ 可展开完整代码）
+    # let mut iter = query.iter_combinations_mut();
+    # while let Some(
+    #     [(entity_a, mut pos_a, circle_a, mass_a), (entity_b, mut pos_b, circle_b, mass_b)],
+    # ) = iter.fetch_next()
+    # {
+    #     let w_a = mass_a.inv();
+    #     let w_b = mass_b.inv();
+    #     let w_sum = w_a + w_b;
+    #     if w_sum <= 0.0 {
+    #         continue;
+    #     }
+    #
+    #     let ab = pos_b.0 - pos_a.0;
+    #     let combined_radius = circle_a.radius + circle_b.radius;
+    #     let dist_sq = ab.length_squared();
+    #     if dist_sq >= combined_radius * combined_radius {
+    #         continue;
+    #     }
+    #
+    #     let (n, depth) = if dist_sq > 1e-12 {
+    #         let dist = dist_sq.sqrt();
+    #         (ab / dist, combined_radius - dist)
+    #     } else {
+    #         (Vec2::Y, combined_radius)
+    #     };
+    #
+    #     let delta_lambda_n = depth / w_sum;
+    #     pos_a.0 -= n * (w_a * delta_lambda_n);
+    #     pos_b.0 += n * (w_b * delta_lambda_n);
+    #     contacts.0.push((entity_a, entity_b, n));
+    # }
 }
 
 /// <-- 新增 位置求解 B：动态球 (A) vs 静态矩形 (B, w_b = 0)
@@ -470,7 +473,7 @@ impl Plugin for NewtonPlugin {
 
 ### 手敲经典“弹珠倾泻”场景（`examples/marble_pour.rs`）
 
-新建 `my_xpbd/examples/marble_pour.rs`：用 6 块 `StaticBoxBundle` 搭出一个底部 U 形接球盆和三级交错台阶（顺便手写一个 5 行的确定性线性同余伪随机数函数 `next_unit_f32`，连外部 `rand` 依赖都不用引！），每隔 `0.07` 秒从左上方喷出一颗彩色弹珠：
+新建 `my_xpbd/examples/marble_pour.rs`：用 6 块 `StaticBoxBundle` 搭出一个底部 U 形接球盆和三级交错台阶，手写一个 5 行的确定性伪随机数函数 `next_unit_f32`（无需外部 `rand` 依赖），每隔 `0.07` 秒从左上方喷出一颗彩色弹珠（相机与越界清理样板已默认折叠，点击 `👁️` 可展开完整文件）：
 
 **📄 文件：`my_xpbd/examples/marble_pour.rs`（新建弹珠倾泻瀑布场景文件）**
 <!-- @step file="examples/marble_pour.rs" action="write" check="compile" -->
@@ -509,14 +512,14 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+    # commands.spawn((
+    #     Camera2d,
+    #     Projection::Orthographic(OrthographicProjection {
+    #         scale: 0.02,
+    #         ..OrthographicProjection::default_2d()
+    #     }),
+    # ));
+    #
     let shelf_mat = materials.add(Color::srgb(0.24, 0.30, 0.40));
     // U 形接球盆（底板 + 左右围墙）+ 三级交错水平挡板：(中心位置, 宽高尺寸)
     let static_boxes = [
@@ -590,17 +593,17 @@ fn pour_marbles(
         },
     ));
 }
-
-fn despawn_fallen_marbles(
-    mut commands: Commands,
-    query: Query<(Entity, &Pos), Without<StaticBody>>,
-) {
-    for (entity, pos) in &query {
-        if pos.0.y < -15.0 {
-            commands.entity(entity).despawn();
-        }
-    }
-}
+#
+# fn despawn_fallen_marbles(
+#     mut commands: Commands,
+#     query: Query<(Entity, &Pos), Without<StaticBody>>,
+# ) {
+#     for (entity, pos) in &query {
+#         if pos.0.y < -15.0 {
+#             commands.entity(entity).despawn();
+#         }
+#     }
+# }
 ```
 
 立刻运行你亲手敲出来的弹珠瀑布：

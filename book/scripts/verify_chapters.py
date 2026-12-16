@@ -1256,6 +1256,28 @@ _ATTR_RE = re.compile(
 )
 _STEP_COMMENT_RE = re.compile(r"^\s*<!--\s*@step\b(.*?)-->\s*$", re.DOTALL)
 _FENCE_OPEN_RE = re.compile(r"^(\s*)(`{3,}|~{3,})(.*)$")
+_RUST_BORING_LINE_RE = re.compile(r"^(\s*)# (.*)$")
+_RUST_BORING_EMPTY_RE = re.compile(r"^\s*#\s*$")
+_RUST_ESCAPED_HASH_RE = re.compile(r"^(\s*)##(.*)$")
+
+
+def unhide_mdbook_rust_lines(lines: Sequence[str]) -> List[str]:
+    """Unhide mdBook/rustdoc `# ` boring lines while keeping `#[...]` and `#![...]` intact."""
+    out: List[str] = []
+    for line in lines:
+        m_boring = _RUST_BORING_LINE_RE.match(line)
+        if m_boring:
+            out.append(m_boring.group(1) + m_boring.group(2))
+            continue
+        if _RUST_BORING_EMPTY_RE.match(line):
+            out.append("")
+            continue
+        m_esc = _RUST_ESCAPED_HASH_RE.match(line)
+        if m_esc:
+            out.append(m_esc.group(1) + "#" + m_esc.group(2))
+            continue
+        out.append(line)
+    return out
 
 
 def _unescape_attr(val: str) -> str:
@@ -1440,7 +1462,12 @@ def parse_markdown_chapter(md_path: Path, expected_slug: str) -> ParsedChapterMa
                 raise VerificationError(
                     f"{_display_path(md_path)}:{fence_open_line}: unclosed `{fence_str}{info_str}` fence"
                 )
-            code_body = "\n".join(body_lines) + ("\n" if body_lines else "")
+            effective_lines = (
+                unhide_mdbook_rust_lines(body_lines)
+                if lang_token in ("rust", "rs")
+                else body_lines
+            )
+            code_body = "\n".join(effective_lines) + ("\n" if effective_lines else "")
 
             if lang_token in ("text", "plaintext", ""):
                 text_fences.append((fence_open_line, code_body))

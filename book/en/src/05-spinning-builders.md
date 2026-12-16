@@ -58,74 +58,74 @@ Just as 3D physics engines store unit quaternions rather than Euler angles, 2D e
 
 Create `my_xpbd/src/rotation.rs` for `Rot` and `PrevRot`, register `rotation` in `src/lib.rs`, and insert `AngVel`, `PreSolveAngVel`, and `MomentOfInertia` into `src/components.rs`:
 
-**📄 File: `my_xpbd/src/rotation.rs` (new file: 2D unit-circle rotor `Rot`, operator traits, trig-free `Quat` conversion, and `PrevRot`)**
+**📄 File: `my_xpbd/src/rotation.rs` (new file: 2D unit-circle rotor `Rot`, trig-free `Quat` conversion, and `PrevRot`; click `👁️` to expand radian/degree aliases and trait impls)**
 <!-- @step file="src/rotation.rs" action="write" -->
 ```rust
-use std::ops::Mul;
-
-use bevy::{math::Rot2, prelude::*};
-
+# use std::ops::Mul;
+#
+# use bevy::{math::Rot2, prelude::*};
+#
 /// 2D unit-circle rotor `(cos θ, sin θ)`: zero-trig vector transforms and immune to 2π wrap-around.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct Rot {
     pub cos: f32,
     pub sin: f32,
 }
-
-impl Default for Rot {
-    fn default() -> Self {
-        Self::ZERO
-    }
-}
+#
+# impl Default for Rot {
+#     fn default() -> Self {
+#         Self::ZERO
+#     }
+# }
 
 impl Rot {
     pub const ZERO: Self = Self { cos: 1.0, sin: 0.0 };
-    pub const IDENTITY: Self = Self::ZERO;
+#     pub const IDENTITY: Self = Self::ZERO;
 
     #[inline]
     pub fn from_angle(radians: f32) -> Self {
         let (sin, cos) = radians.sin_cos();
         Self { cos, sin }
     }
-
-    #[inline]
-    pub fn from_radians(radians: f32) -> Self {
-        Self::from_angle(radians)
-    }
-
-    #[inline]
-    pub fn from_degrees(degrees: f32) -> Self {
-        Self::from_angle(degrees.to_radians())
-    }
+#
+#     #[inline]
+#     pub fn from_radians(radians: f32) -> Self {
+#         Self::from_angle(radians)
+#     }
+#
+#     #[inline]
+#     pub fn from_degrees(degrees: f32) -> Self {
+#         Self::from_angle(degrees.to_radians())
+#     }
 
     #[inline]
     pub fn as_angle(self) -> f32 {
         self.sin.atan2(self.cos)
     }
-
-    #[inline]
-    pub fn as_radians(self) -> f32 {
-        self.as_angle()
-    }
-
-    #[inline]
-    pub fn as_degrees(self) -> f32 {
-        self.as_angle().to_degrees()
-    }
-
-    #[inline]
-    pub fn cos(self) -> f32 {
-        self.cos
-    }
-
-    #[inline]
-    pub fn sin(self) -> f32 {
-        self.sin
-    }
+#
+#     #[inline]
+#     pub fn as_radians(self) -> f32 {
+#         self.as_angle()
+#     }
+#
+#     #[inline]
+#     pub fn as_degrees(self) -> f32 {
+#         self.as_angle().to_degrees()
+#     }
+#
+#     #[inline]
+#     pub fn cos(self) -> f32 {
+#         self.cos
+#     }
+#
+#     #[inline]
+#     pub fn sin(self) -> f32 {
+#         self.sin
+#     }
 
     /// Compose two rotations (θ_self + θ_rhs) via unit-complex multiplication (c1 + i s1)(c2 + i s2).
     #[inline]
-    #[allow(clippy::should_implement_trait)]
+#     #[allow(clippy::should_implement_trait)]
     pub fn mul(self, rhs: Self) -> Self {
         Self {
             cos: self.cos * rhs.cos - self.sin * rhs.sin,
@@ -150,11 +150,11 @@ impl Rot {
             vec.x * self.sin + vec.y * self.cos,
         )
     }
-
-    #[inline]
-    pub fn rotate(self, vec: Vec2) -> Vec2 {
-        self.rotate_vec(vec)
-    }
+#
+#     #[inline]
+#     pub fn rotate(self, vec: Vec2) -> Vec2 {
+#         self.rotate_vec(vec)
+#     }
 
     /// Project back onto the unit circle so thousands of substep multiplies never drift.
     #[inline]
@@ -171,15 +171,15 @@ impl Rot {
         }
     }
 }
-
-impl Mul<Rot> for Rot {
-    type Output = Rot;
-
-    #[inline]
-    fn mul(self, rhs: Rot) -> Self::Output {
-        Self::mul(self, rhs)
-    }
-}
+#
+# impl Mul<Rot> for Rot {
+#     type Output = Rot;
+#
+#     #[inline]
+#     fn mul(self, rhs: Rot) -> Self::Output {
+#         Self::mul(self, rhs)
+#     }
+# }
 
 impl From<Rot> for Quat {
     /// Algebraic half-angle conversion to a Z-axis unit quaternion with zero `atan2` or `sin_cos` calls!
@@ -197,13 +197,13 @@ impl From<Rot> for Quat {
         }
     }
 }
-
-impl From<Rot> for Rot2 {
-    #[inline]
-    fn from(rot: Rot) -> Self {
-        Rot2::radians(rot.as_angle())
-    }
-}
+#
+# impl From<Rot> for Rot2 {
+#     #[inline]
+#     fn from(rot: Rot) -> Self {
+#         Rot2::radians(rot.as_angle())
+#     }
+# }
 
 /// Orientation at the start of the current substep (used to derive implicit angular velocity).
 #[derive(Component, Debug, Default, Clone, Copy, PartialEq)]
@@ -332,7 +332,7 @@ pub struct ContactPoint {
 }
 ```
 
-**📄 File: `my_xpbd/src/collision.rs` (update `collide_circle_circle` to populate `r_a` and `r_b`)**
+**📄 File: `my_xpbd/src/collision.rs` (update `collide_circle_circle` to populate `r_a` and `r_b`; click `👁️` to expand unchanged distance check)**
 <!-- @step file="src/collision.rs" action="replace_item" item="fn collide_circle_circle" -->
 ```rust
 pub fn collide_circle_circle(
@@ -341,22 +341,22 @@ pub fn collide_circle_circle(
     pos_b: Vec2,
     radius_b: f32,
 ) -> Option<ContactManifold> {
-    let ab = pos_b - pos_a;
-    let combined_radius = radius_a + radius_b;
-    let dist_sq = ab.length_squared();
-    if dist_sq >= combined_radius * combined_radius {
-        return None;
-    }
-
-    let (normal, penetration, point) = if dist_sq > 1e-12 {
-        let dist = dist_sq.sqrt();
-        let n = ab / dist;
-        let depth = combined_radius - dist;
-        (n, depth, pos_a + n * (radius_a - 0.5 * depth))
-    } else {
-        (Vec2::Y, combined_radius, pos_a)
-    };
-
+#     let ab = pos_b - pos_a;
+#     let combined_radius = radius_a + radius_b;
+#     let dist_sq = ab.length_squared();
+#     if dist_sq >= combined_radius * combined_radius {
+#         return None;
+#     }
+#
+#     let (normal, penetration, point) = if dist_sq > 1e-12 {
+#         let dist = dist_sq.sqrt();
+#         let n = ab / dist;
+#         let depth = combined_radius - dist;
+#         (n, depth, pos_a + n * (radius_a - 0.5 * depth))
+#     } else {
+#         (Vec2::Y, combined_radius, pos_a)
+#     };
+#
     Some(ContactManifold {
         normal,
         points: vec![ContactPoint {
@@ -369,7 +369,7 @@ pub fn collide_circle_circle(
 }
 ```
 
-**📄 File: `my_xpbd/src/collision.rs` (upgrade and rename `collide_circle_aabb` in-place to `collide_circle_box`)**
+**📄 File: `my_xpbd/src/collision.rs` (upgrade and rename `collide_circle_aabb` in-place to `collide_circle_box`; click `👁️` to expand unchanged Chapter 02 clamping)**
 <!-- @step file="src/collision.rs" action="replace_item" item="fn collide_circle_aabb" -->
 ```rust
 pub fn collide_circle_box(
@@ -383,36 +383,36 @@ pub fn collide_circle_box(
     // <-- NEW Line 1: pull circle center into the box's unrotated local frame!
     let local_c = box_rot.inv().rotate_vec(circle_pos - box_pos);
 
-    // Every single line of clamping & interior rescue below is unchanged from Chapter 02!
-    let clamped = local_c.clamp(-half, half);
-    let delta = local_c - clamped;
-    let dist_sq = delta.length_squared();
-
-    let (local_normal, penetration, local_point) = if dist_sq > 1e-12 {
-        if dist_sq >= circle_radius * circle_radius {
-            return None;
-        }
-        let dist = dist_sq.sqrt();
-        (-delta / dist, circle_radius - dist, clamped)
-    } else {
-        let dx = half.x - local_c.x.abs();
-        let dy = half.y - local_c.y.abs();
-        if dx < dy {
-            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
-            (
-                Vec2::new(-out_x, 0.0),
-                circle_radius + dx,
-                Vec2::new(out_x * half.x, local_c.y),
-            )
-        } else {
-            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
-            (
-                Vec2::new(0.0, -out_y),
-                circle_radius + dy,
-                Vec2::new(local_c.x, out_y * half.y),
-            )
-        }
-    };
+    // Clamping & interior rescue below are unchanged from Chapter 02 (click 👁️ to expand)
+#     let clamped = local_c.clamp(-half, half);
+#     let delta = local_c - clamped;
+#     let dist_sq = delta.length_squared();
+#
+#     let (local_normal, penetration, local_point) = if dist_sq > 1e-12 {
+#         if dist_sq >= circle_radius * circle_radius {
+#             return None;
+#         }
+#         let dist = dist_sq.sqrt();
+#         (-delta / dist, circle_radius - dist, clamped)
+#     } else {
+#         let dx = half.x - local_c.x.abs();
+#         let dy = half.y - local_c.y.abs();
+#         if dx < dy {
+#             let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+#             (
+#                 Vec2::new(-out_x, 0.0),
+#                 circle_radius + dx,
+#                 Vec2::new(out_x * half.x, local_c.y),
+#             )
+#         } else {
+#             let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+#             (
+#                 Vec2::new(0.0, -out_y),
+#                 circle_radius + dy,
+#                 Vec2::new(local_c.x, out_y * half.y),
+#             )
+#         }
+#     };
 
     // <-- NEW Lines 2 & 3: rotate local normal and surface contact point back to world space!
     let normal = box_rot.rotate_vec(local_normal);
@@ -436,119 +436,120 @@ And look how Chapter 04's `collide_box_box`, `collide_shapes`, and Chapter 03's 
 - **`collide_shapes`** threads `rot_a` and `rot_b` into every arm, and in `(Collider::Box, Collider::Circle)` swaps `std::mem::swap(&mut pt.r_a, &mut pt.r_b)` right below `manifold.normal = -manifold.normal;` (because passing `(Circle B, Box A)` returned Circle B's lever arm in `r_a` and Box A's lever arm in `r_b`!).
 - **`update_aabbs`** projects rotated box extents onto world $X$ and $Y$ using `rot.cos().abs()` and `rot.sin().abs()` with zero trig calls so a $4.0 \times 0.4$ plank rotated $90^\circ$ never pokes outside its broadphase `Aabb`:
 
-**📄 File: `my_xpbd/src/collision.rs` (replace `collide_box_box` to take `rot_a: Rot` and `rot_b: Rot` and populate `r_a, r_b`)**
+**📄 File: `my_xpbd/src/collision.rs` (replace `collide_box_box` to take `rot_a: Rot` and `rot_b: Rot` and populate `r_a, r_b`; click `👁️` to expand unchanged Chapter 04 SAT & clipping)**
 <!-- @step file="src/collision.rs" action="replace_item" item="fn collide_box_box" -->
 ```rust
 pub fn collide_box_box(
     pos_a: Vec2,
-    rot_a: Rot,
+    rot_a: Rot, // <-- NEW: Box A's rotor orientation
     size_a: Vec2,
     pos_b: Vec2,
-    rot_b: Rot,
+    rot_b: Rot, // <-- NEW: Box B's rotor orientation
     size_b: Vec2,
 ) -> Option<ContactManifold> {
-    let half_a = size_a * 0.5;
-    let half_b = size_b * 0.5;
-
+#     let half_a = size_a * 0.5;
+#     let half_b = size_b * 0.5;
+#
+    // Compute rotated local axes via rotors; 4-axis SAT & clipping below are unchanged from Ch 04 (click 👁️)
     let u_a = rot_a.rotate_vec(Vec2::X);
     let v_a = rot_a.rotate_vec(Vec2::Y);
     let u_b = rot_b.rotate_vec(Vec2::X);
     let v_b = rot_b.rotate_vec(Vec2::Y);
-    let d = pos_b - pos_a;
-
-    let axes = [
-        (u_a, true, 0usize),
-        (v_a, true, 1usize),
-        (u_b, false, 0usize),
-        (v_b, false, 1usize),
-    ];
-
-    let mut min_overlap = f32::MAX;
-    let mut best_axis = u_a;
-    let mut ref_is_a = true;
-    let mut best_local_idx = 0usize;
-
-    for (axis, is_a, local_idx) in axes {
-        let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
-        let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
-        let dist = d.dot(axis).abs();
-        let overlap = proj_a + proj_b - dist;
-
-        if overlap <= 0.0 {
-            return None;
-        }
-
-        let bias = if is_a { 0.0 } else { 1e-5 };
-        if overlap < min_overlap - bias {
-            min_overlap = overlap;
-            best_axis = axis;
-            ref_is_a = is_a;
-            best_local_idx = local_idx;
-        }
-    }
-
-    let mut normal = best_axis;
-    if d.dot(normal) < 0.0 {
-        normal = -normal;
-    }
-
-    let (ref_pos, ref_u, ref_v, ref_half, ref_outward_dir, inc_pos, inc_u, inc_v, inc_half) =
-        if ref_is_a {
-            (pos_a, u_a, v_a, half_a, normal, pos_b, u_b, v_b, half_b)
-        } else {
-            (pos_b, u_b, v_b, half_b, -normal, pos_a, u_a, v_a, half_a)
-        };
-
-    let (face_normal, face_center, side_dir, side_extent) = if best_local_idx == 0 {
-        let sign = if ref_u.dot(ref_outward_dir) >= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        let fn_vec = ref_u * sign;
-        (fn_vec, ref_pos + fn_vec * ref_half.x, ref_v, ref_half.y)
-    } else {
-        let sign = if ref_v.dot(ref_outward_dir) >= 0.0 {
-            1.0
-        } else {
-            -1.0
-        };
-        let fn_vec = ref_v * sign;
-        (fn_vec, ref_pos + fn_vec * ref_half.y, ref_u, ref_half.x)
-    };
-
-    let du = inc_u.dot(face_normal);
-    let dv = inc_v.dot(face_normal);
-    let incident_edge = if du.abs() >= dv.abs() {
-        let s = if du > 0.0 { -1.0 } else { 1.0 };
-        let c = inc_pos + inc_u * (s * inc_half.x);
-        [c - inc_v * inc_half.y, c + inc_v * inc_half.y]
-    } else {
-        let s = if dv > 0.0 { -1.0 } else { 1.0 };
-        let c = inc_pos + inc_v * (s * inc_half.y);
-        [c - inc_u * inc_half.x, c + inc_u * inc_half.x]
-    };
-
-    let max_pos_side = ref_pos.dot(side_dir) + side_extent;
-    let (clipped1, count1) = clip_segment_to_line(incident_edge, side_dir, max_pos_side);
-    if count1 < 2 {
-        let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
-        return Some(ContactManifold {
-            normal,
-            points: vec![ContactPoint {
-                point: fallback_pt,
-                r_a: fallback_pt - pos_a,
-                r_b: fallback_pt - pos_b,
-                penetration: min_overlap,
-            }],
-        });
-    }
-
-    let max_neg_side = ref_pos.dot(-side_dir) + side_extent;
-    let (clipped2, count2) = clip_segment_to_line(clipped1, -side_dir, max_neg_side);
-
-    let front_offset = face_center.dot(face_normal);
-    let mut points = Vec::with_capacity(2);
+#     let d = pos_b - pos_a;
+#
+#     let axes = [
+#         (u_a, true, 0usize),
+#         (v_a, true, 1usize),
+#         (u_b, false, 0usize),
+#         (v_b, false, 1usize),
+#     ];
+#
+#     let mut min_overlap = f32::MAX;
+#     let mut best_axis = u_a;
+#     let mut ref_is_a = true;
+#     let mut best_local_idx = 0usize;
+#
+#     for (axis, is_a, local_idx) in axes {
+#         let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
+#         let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
+#         let dist = d.dot(axis).abs();
+#         let overlap = proj_a + proj_b - dist;
+#
+#         if overlap <= 0.0 {
+#             return None;
+#         }
+#
+#         let bias = if is_a { 0.0 } else { 1e-5 };
+#         if overlap < min_overlap - bias {
+#             min_overlap = overlap;
+#             best_axis = axis;
+#             ref_is_a = is_a;
+#             best_local_idx = local_idx;
+#         }
+#     }
+#
+#     let mut normal = best_axis;
+#     if d.dot(normal) < 0.0 {
+#         normal = -normal;
+#     }
+#
+#     let (ref_pos, ref_u, ref_v, ref_half, ref_outward_dir, inc_pos, inc_u, inc_v, inc_half) =
+#         if ref_is_a {
+#             (pos_a, u_a, v_a, half_a, normal, pos_b, u_b, v_b, half_b)
+#         } else {
+#             (pos_b, u_b, v_b, half_b, -normal, pos_a, u_a, v_a, half_a)
+#         };
+#
+#     let (face_normal, face_center, side_dir, side_extent) = if best_local_idx == 0 {
+#         let sign = if ref_u.dot(ref_outward_dir) >= 0.0 {
+#             1.0
+#         } else {
+#             -1.0
+#         };
+#         let fn_vec = ref_u * sign;
+#         (fn_vec, ref_pos + fn_vec * ref_half.x, ref_v, ref_half.y)
+#     } else {
+#         let sign = if ref_v.dot(ref_outward_dir) >= 0.0 {
+#             1.0
+#         } else {
+#             -1.0
+#         };
+#         let fn_vec = ref_v * sign;
+#         (fn_vec, ref_pos + fn_vec * ref_half.y, ref_u, ref_half.x)
+#     };
+#
+#     let du = inc_u.dot(face_normal);
+#     let dv = inc_v.dot(face_normal);
+#     let incident_edge = if du.abs() >= dv.abs() {
+#         let s = if du > 0.0 { -1.0 } else { 1.0 };
+#         let c = inc_pos + inc_u * (s * inc_half.x);
+#         [c - inc_v * inc_half.y, c + inc_v * inc_half.y]
+#     } else {
+#         let s = if dv > 0.0 { -1.0 } else { 1.0 };
+#         let c = inc_pos + inc_v * (s * inc_half.y);
+#         [c - inc_u * inc_half.x, c + inc_u * inc_half.x]
+#     };
+#
+#     let max_pos_side = ref_pos.dot(side_dir) + side_extent;
+#     let (clipped1, count1) = clip_segment_to_line(incident_edge, side_dir, max_pos_side);
+#     if count1 < 2 {
+#         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
+#         return Some(ContactManifold {
+#             normal,
+#             points: vec![ContactPoint {
+#                 point: fallback_pt,
+#                 r_a: fallback_pt - pos_a,
+#                 r_b: fallback_pt - pos_b,
+#                 penetration: min_overlap,
+#             }],
+#         });
+#     }
+#
+#     let max_neg_side = ref_pos.dot(-side_dir) + side_extent;
+#     let (clipped2, count2) = clip_segment_to_line(clipped1, -side_dir, max_neg_side);
+#
+#     let front_offset = face_center.dot(face_normal);
+#     let mut points = Vec::with_capacity(2);
     for v in clipped2.iter().take(count2) {
         let depth = front_offset - v.dot(face_normal);
         if depth >= -1e-6 {
@@ -556,7 +557,7 @@ pub fn collide_box_box(
             let contact_pt = *v + face_normal * (0.5 * clamped_depth);
             points.push(ContactPoint {
                 point: contact_pt,
-                r_a: contact_pt - pos_a,
+                r_a: contact_pt - pos_a, // <-- NEW: populate contact lever arms
                 r_b: contact_pt - pos_b,
                 penetration: if clamped_depth > 0.0 {
                     clamped_depth
@@ -566,16 +567,16 @@ pub fn collide_box_box(
             });
         }
     }
-
-    if points.is_empty() {
-        let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
-        points.push(ContactPoint {
-            point: fallback_pt,
-            r_a: fallback_pt - pos_a,
-            r_b: fallback_pt - pos_b,
-            penetration: min_overlap,
-        });
-    }
+#
+#     if points.is_empty() {
+#         let fallback_pt = face_center - face_normal * (0.5 * min_overlap);
+#         points.push(ContactPoint {
+#             point: fallback_pt,
+#             r_a: fallback_pt - pos_a,
+#             r_b: fallback_pt - pos_b,
+#             penetration: min_overlap,
+#         });
+#     }
 
     Some(ContactManifold { normal, points })
 }
@@ -615,41 +616,41 @@ pub fn collide_shapes(
 }
 ```
 
-**📄 File: `my_xpbd/src/collision.rs` (replace `update_aabbs` to compute tight rotated-box AABBs with zero trig)**
+**📄 File: `my_xpbd/src/collision.rs` (replace `update_aabbs` to compute tight rotated-box AABBs with zero trig; click `👁️` to expand timestep setup)**
 <!-- @step file="src/collision.rs" action="replace_item" item="fn update_aabbs" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn update_aabbs(
     time: Option<Res<Time<Fixed>>>,
     mut query: Query<(
         &mut Aabb,
         &Pos,
-        Option<&Rot>,
+        Option<&Rot>, // <-- NEW: optional rotor orientation
         Option<&Vel>,
         Option<&Collider>,
         Option<&CircleCollider>,
         Option<&BoxCollider>,
     )>,
 ) {
-    let dt = time
-        .map(|t| {
-            let d = t.delta_secs();
-            if d > 0.0 {
-                d
-            } else {
-                t.timestep().as_secs_f32()
-            }
-        })
-        .filter(|&d| d > 0.0)
-        .unwrap_or(DELTA_TIME);
-
+#     let dt = time
+#         .map(|t| {
+#             let d = t.delta_secs();
+#             if d > 0.0 {
+#                 d
+#             } else {
+#                 t.timestep().as_secs_f32()
+#             }
+#         })
+#         .filter(|&d| d > 0.0)
+#         .unwrap_or(DELTA_TIME);
+#
     for (mut aabb, pos, rot, vel, col, circle, rbox) in &mut query {
-        let Some(shape) = Collider::resolve(col, circle, rbox) else {
-            continue;
-        };
+#         let Some(shape) = Collider::resolve(col, circle, rbox) else {
+#             continue;
+#         };
         let rot = rot.copied().unwrap_or(Rot::ZERO);
-        let speed = vel.map_or(0.0, |v| v.0.length());
-        let margin = AABB_VEL_MARGIN_FACTOR * dt * speed;
+#         let speed = vel.map_or(0.0, |v| v.0.length());
+#         let margin = AABB_VEL_MARGIN_FACTOR * dt * speed;
 
         let half_extents = match shape {
             Collider::Circle { radius } => Vec2::splat(radius + margin),
@@ -672,22 +673,24 @@ pub fn update_aabbs(
 
 ## Step 2: Upgrade `integrate`, `update_velocities` & `sync_transforms`
 
-Next, rewrite `src/integrator.rs` to thread `(Rot, PrevRot, AngVel, PreSolveAngVel)` through our inner substep integrator, implicit velocity update, and outer `Transform` sync:
+After Step 1, our narrowphase and broadphase already know how to collide rotated boxes and report contact lever arms `(r_a, r_b)`—yet nothing in our substep loop actually advances `Rot` over time, recovers `AngVel` after constraint projection, or copies `Rot` onto Bevy's rendered `Transform`.
 
-**📄 File: `my_xpbd/src/integrator.rs` (replace file: rotational `integrate`, wrap-proof `update_velocities`, and `Quat` `sync_transforms`)**
+Now rewrite `src/integrator.rs` to thread `(Rot, PrevRot, AngVel, PreSolveAngVel)` through our inner substep integrator, implicit velocity update, and outer `Transform` sync:
+
+**📄 File: `my_xpbd/src/integrator.rs` (replace file: rotational `integrate`, wrap-proof `update_velocities`, and `Quat` `sync_transforms`; click `👁️` to expand unchanged linear integration)**
 <!-- @step file="src/integrator.rs" action="write" -->
 ```rust
-use bevy::prelude::*;
-
-use crate::{
-    components::{
-        AngVel, Gravity, Mass, Pos, PreSolveAngVel, PreSolveVel, PrevPos, StaticBody, SubstepDt,
-        Vel,
-    },
-    rotation::{PrevRot, Rot},
-};
-
-#[allow(clippy::type_complexity)]
+# use bevy::prelude::*;
+#
+# use crate::{
+#     components::{
+#         AngVel, Gravity, Mass, Pos, PreSolveAngVel, PreSolveVel, PrevPos, StaticBody, SubstepDt,
+#         Vel,
+#     },
+#     rotation::{PrevRot, Rot},
+# };
+#
+# #[allow(clippy::type_complexity)]
 pub fn integrate(
     sub_dt: Res<SubstepDt>,
     gravity: Res<Gravity>,
@@ -704,23 +707,23 @@ pub fn integrate(
         Without<StaticBody>,
     >,
 ) {
-    let h = sub_dt.0;
-    if h <= 0.0 {
-        return;
-    }
-
+#     let h = sub_dt.0;
+#     if h <= 0.0 {
+#         return;
+#     }
+#
     for (mut pos, mut prev_pos, mut vel, pre_solve_vel, rot_bundle, mass) in &mut bodies {
-        if mass.inv() == 0.0 {
-            continue;
-        }
-
-        prev_pos.0 = pos.0;
-        vel.0 += gravity.0 * h;
-        pos.0 += vel.0 * h;
-        if let Some(mut pre_vel) = pre_solve_vel {
-            pre_vel.0 = vel.0;
-        }
-
+#         if mass.inv() == 0.0 {
+#             continue;
+#         }
+#
+#         prev_pos.0 = pos.0;
+#         vel.0 += gravity.0 * h;
+#         pos.0 += vel.0 * h;
+#         if let Some(mut pre_vel) = pre_solve_vel {
+#             pre_vel.0 = vel.0;
+#         }
+#
         // <-- NEW: snapshot PrevRot, advance Rot by ω·h, and record PreSolveAngVel
         if let Some((mut rot, mut prev_rot, ang_vel, pre_solve_ang)) = rot_bundle {
             prev_rot.0 = *rot;
@@ -734,7 +737,7 @@ pub fn integrate(
     }
 }
 
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn update_velocities(
     sub_dt: Res<SubstepDt>,
     mut bodies: Query<
@@ -749,25 +752,25 @@ pub fn update_velocities(
         Without<StaticBody>,
     >,
 ) {
-    let h = sub_dt.0;
-    if h <= 0.0 {
-        return;
-    }
+#     let h = sub_dt.0;
+#     if h <= 0.0 {
+#         return;
+#     }
     let inv_h = 1.0 / h;
 
     for (pos, prev_pos, mut vel, pre_solve_vel, rot_bundle, mass) in &mut bodies {
-        if mass.inv() == 0.0 {
-            continue;
-        }
-
-        if let Some(pre_v) = pre_solve_vel
-            && pos.0 == prev_pos.0 + pre_v.0 * h
-        {
-            vel.0 = pre_v.0;
-        } else {
-            vel.0 = (pos.0 - prev_pos.0) * inv_h;
-        }
-
+#         if mass.inv() == 0.0 {
+#             continue;
+#         }
+#
+#         if let Some(pre_v) = pre_solve_vel
+#             && pos.0 == prev_pos.0 + pre_v.0 * h
+#         {
+#             vel.0 = pre_v.0;
+#         } else {
+#             vel.0 = (pos.0 - prev_pos.0) * inv_h;
+#         }
+#
         // <-- NEW: relative rotor ΔR = R_prev⁻¹ ⊗ R recovers implicit ω with zero ±π wrap bugs!
         if let Some((rot, prev_rot, mut ang_vel, pre_ang)) = rot_bundle {
             if let Some(pre_w) = pre_ang
@@ -802,7 +805,7 @@ Trace `let delta_rot = pr.0.inv().mul(*r); w.0 = delta_rot.as_angle() * inv_h;` 
 
 ## Step 3: Evolve from Single-Point Rotational XPBD to the `2×2` Block Solver
 
-Now for the central physics question of the chapter: when two bodies overlap at an off-center contact point, **how much of the correction translates their centers of mass and how much twists their orientations?**
+With `integrator.rs` wired up, any body spawned with an initial `AngVel` already spins smoothly in free flight—yet the instant it hits an obstacle, Chapter 04's `solver.rs` still pushes only `Pos` and ignores `Rot`, producing zero collision torque. That brings us to the central physics question of the chapter: when two bodies overlap at an off-center contact point, **how much of the correction translates their centers of mass and how much twists their orientations?**
 
 ### 1. Derive Lever-Arm Cross Products, Contact Velocity $\mathbf{v}_c$ & Generalized Inverse Mass $w_{\text{eff}}$
 
@@ -933,57 +936,57 @@ fn effective_inv_mass_inertia(
 }
 ```
 
-**📄 File: `my_xpbd/src/solver.rs` (replace `solve_positions` with `v1` point-by-point rotational XPBD)**
+**📄 File: `my_xpbd/src/solver.rs` (replace `solve_positions` with `v1` point-by-point rotational XPBD; click `👁️` to expand pair borrowing and shape resolution)**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn solve_positions(
     pairs: Res<CollisionPairs>,
     mut contacts: ResMut<Contacts>,
     mut bodies: Query<(
         &mut Pos,
-        Option<&mut Rot>,
+        Option<&mut Rot>,         // <-- NEW: mutable rotor orientation
         Option<&Mass>,
-        Option<&MomentOfInertia>,
+        Option<&MomentOfInertia>, // <-- NEW: rotational inertia
         Option<&StaticBody>,
         Option<&Collider>,
         Option<&CircleCollider>,
         Option<&BoxCollider>,
     )>,
 ) {
-    contacts.0.clear();
-
+#     contacts.0.clear();
+#
     for &(entity_a, entity_b) in &pairs.0 {
-        if entity_a == entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
-            continue;
-        };
-        let Some(shape_a) = Collider::resolve(a.5, a.6, a.7) else {
-            continue;
-        };
-        let Some(shape_b) = Collider::resolve(b.5, b.6, b.7) else {
-            continue;
-        };
-
-        let mut pos_a = a.0.0;
-        let mut pos_b = b.0.0;
-        let mut rot_a = a.1.as_deref().copied().unwrap_or(Rot::ZERO);
-        let mut rot_b = b.1.as_deref().copied().unwrap_or(Rot::ZERO);
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.4, a.2, a.3, a.1.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.4, b.2, b.3, b.1.is_some());
-        if inv_mass_a + inv_mass_b <= 0.0 {
-            continue;
-        }
-
-        let Some(manifold) = collide_shapes(pos_a, rot_a, shape_a, pos_b, rot_b, shape_b) else {
-            continue;
-        };
-
+#         if entity_a == entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+#             continue;
+#         };
+#         let Some(shape_a) = Collider::resolve(a.5, a.6, a.7) else {
+#             continue;
+#         };
+#         let Some(shape_b) = Collider::resolve(b.5, b.6, b.7) else {
+#             continue;
+#         };
+#
+#         let mut pos_a = a.0.0;
+#         let mut pos_b = b.0.0;
+#         let mut rot_a = a.1.as_deref().copied().unwrap_or(Rot::ZERO);
+#         let mut rot_b = b.1.as_deref().copied().unwrap_or(Rot::ZERO);
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.4, a.2, a.3, a.1.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.4, b.2, b.3, b.1.is_some());
+#         if inv_mass_a + inv_mass_b <= 0.0 {
+#             continue;
+#         }
+#
+#         let Some(manifold) = collide_shapes(pos_a, rot_a, shape_a, pos_b, rot_b, shape_b) else {
+#             continue;
+#         };
+#
         let normal = manifold.normal;
         let mut local_anchors: Vec<(Vec2, Vec2)> = Vec::with_capacity(manifold.points.len());
         for cp in &manifold.points {
@@ -1043,10 +1046,10 @@ pub fn solve_positions(
 }
 ```
 
-**📄 File: `my_xpbd/src/solver.rs` (replace `solve_velocities` with `v1` point-by-point rotational velocity restitution and verify compilation)**
+**📄 File: `my_xpbd/src/solver.rs` (replace `solve_velocities` with `v1` point-by-point rotational velocity restitution and verify compilation; click `👁️` to expand component extraction)**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_velocities" check="compile" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn solve_velocities(
     sub_dt: Res<SubstepDt>,
     gravity: Res<Gravity>,
@@ -1054,65 +1057,66 @@ pub fn solve_velocities(
     mut bodies: Query<(
         Option<&mut Vel>,
         Option<&PreSolveVel>,
-        Option<&mut AngVel>,
-        Option<&PreSolveAngVel>,
+        Option<&mut AngVel>,       // <-- NEW: mutable angular velocity
+        Option<&PreSolveAngVel>,   // <-- NEW: pre-solve angular velocity snapshot
         Option<&Mass>,
-        Option<&MomentOfInertia>,
+        Option<&MomentOfInertia>,  // <-- NEW: moment of inertia
         Option<&Restitution>,
         Option<&StaticBody>,
     )>,
 ) {
-    let h = sub_dt.0;
-    if h <= 0.0 {
-        return;
-    }
-    let bounce_threshold = 2.0 * gravity.0.length() * h;
-
+#     let h = sub_dt.0;
+#     if h <= 0.0 {
+#         return;
+#     }
+#     let bounce_threshold = 2.0 * gravity.0.length() * h;
+#
     for c in &contacts.0 {
-        if c.entity_a == c.entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([c.entity_a, c.entity_b]) else {
-            continue;
-        };
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.7, a.4, a.5, a.2.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.7, b.4, b.5, b.2.is_some());
+#         if c.entity_a == c.entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([c.entity_a, c.entity_b]) else {
+#             continue;
+#         };
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.7, a.4, a.5, a.2.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.7, b.4, b.5, b.2.is_some());
         let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, c.r_a, c.normal);
         let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, c.r_b, c.normal);
         let w_sum = w_a + w_b;
         if w_sum <= 1e-12 {
             continue;
         }
+#
+#         let vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let ang_vel_a = a.2.as_deref().map_or(0.0, |w| w.0);
+#         let ang_vel_b = b.2.as_deref().map_or(0.0, |w| w.0);
+#
+#         let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
+#         let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
+#         let pre_ang_a = a.3.map_or(ang_vel_a, |w| w.0);
+#         let pre_ang_b = b.3.map_or(ang_vel_b, |w| w.0);
 
-        let vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let ang_vel_a = a.2.as_deref().map_or(0.0, |w| w.0);
-        let ang_vel_b = b.2.as_deref().map_or(0.0, |w| w.0);
-
-        let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
-        let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
-        let pre_ang_a = a.3.map_or(ang_vel_a, |w| w.0);
-        let pre_ang_b = b.3.map_or(ang_vel_b, |w| w.0);
-
+        // Evaluate relative normal speed at the contact point via v + ω·r⊥
         let vn = (contact_velocity(vel_a, ang_vel_a, c.r_a)
             - contact_velocity(vel_b, ang_vel_b, c.r_b))
         .dot(c.normal);
         let pre_vn = (contact_velocity(pre_vel_a, pre_ang_a, c.r_a)
             - contact_velocity(pre_vel_b, pre_ang_b, c.r_b))
         .dot(c.normal);
-
-        let base_e = Restitution::combine(
-            a.6.copied().unwrap_or_default(),
-            b.6.copied().unwrap_or_default(),
-        );
-        let e = if pre_vn.abs() <= bounce_threshold {
-            0.0
-        } else {
-            base_e
-        };
+#
+#         let base_e = Restitution::combine(
+#             a.6.copied().unwrap_or_default(),
+#             b.6.copied().unwrap_or_default(),
+#         );
+#         let e = if pre_vn.abs() <= bounce_threshold {
+#             0.0
+#         } else {
+#             base_e
+#         };
         let target_vn = if pre_vn > 0.0 { -e * pre_vn } else { 0.0 };
         let delta_vn = (target_vn - vn).min(0.0);
 
@@ -1170,72 +1174,72 @@ On a centered flat stack ($\mathbf{r}_{A0}\times\mathbf{n} = -\mathbf{r}_{A1}\ti
 
 Upgrade `solve_positions` and `solve_velocities` in `src/solver.rs` to `v2`, handling both `pt_count == 1` and `pt_count == 2` via the `2×2` Catto block solver:
 
-**📄 File: `my_xpbd/src/solver.rs` (upgrade `solve_positions` to `v2` with the `pt_count == 2` `2×2` Catto Simultaneous Block Solver)**
+**📄 File: `my_xpbd/src/solver.rs` (upgrade `solve_positions` to `v2` with the `pt_count == 2` `2×2` Catto Simultaneous Block Solver; click `👁️` to expand unchanged `v1` single-point fallback)**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn solve_positions(
-    pairs: Res<CollisionPairs>,
-    mut contacts: ResMut<Contacts>,
-    mut bodies: Query<(
-        &mut Pos,
-        Option<&mut Rot>,             // <-- NEW: mutable rotor orientation
-        Option<&Mass>,
-        Option<&MomentOfInertia>,     // <-- NEW: rotational inertia
-        Option<&StaticBody>,
-        Option<&Collider>,
-        Option<&CircleCollider>,
-        Option<&BoxCollider>,
-    )>,
-) {
-    contacts.0.clear();
-
-    for &(entity_a, entity_b) in &pairs.0 {
-        if entity_a == entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
-            continue;
-        };
-        let Some(shape_a) = Collider::resolve(a.5, a.6, a.7) else {
-            continue;
-        };
-        let Some(shape_b) = Collider::resolve(b.5, b.6, b.7) else {
-            continue;
-        };
-
-        let mut pos_a = a.0.0;
-        let mut pos_b = b.0.0;
-        let mut rot_a = a.1.as_deref().copied().unwrap_or(Rot::ZERO);
-        let mut rot_b = b.1.as_deref().copied().unwrap_or(Rot::ZERO);
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.4, a.2, a.3, a.1.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.4, b.2, b.3, b.1.is_some());
-        if inv_mass_a + inv_mass_b <= 0.0 {
-            continue;
-        }
-
-        let Some(manifold) = collide_shapes(pos_a, rot_a, shape_a, pos_b, rot_b, shape_b) else {
-            continue;
-        };
-
-        let normal = manifold.normal;
-        let pt_count = manifold.points.len();
-
-        // Cache body-local surface anchors so lever arms track orientation updates across micro-passes
-        let mut local_anchors: Vec<(Vec2, Vec2, f32)> = Vec::with_capacity(pt_count);
-        for cp in &manifold.points {
-            let surface_ra = cp.r_a + normal * (0.5 * cp.penetration);
-            let surface_rb = cp.r_b - normal * (0.5 * cp.penetration);
-            local_anchors.push((
-                rot_a.inv().rotate_vec(surface_ra),
-                rot_b.inv().rotate_vec(surface_rb),
-                cp.penetration,
-            ));
-        }
-
+#     pairs: Res<CollisionPairs>,
+#     mut contacts: ResMut<Contacts>,
+#     mut bodies: Query<(
+#         &mut Pos,
+#         Option<&mut Rot>,
+#         Option<&Mass>,
+#         Option<&MomentOfInertia>,
+#         Option<&StaticBody>,
+#         Option<&Collider>,
+#         Option<&CircleCollider>,
+#         Option<&BoxCollider>,
+#     )>,
+# ) {
+#     contacts.0.clear();
+#
+#     for &(entity_a, entity_b) in &pairs.0 {
+#         if entity_a == entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+#             continue;
+#         };
+#         let Some(shape_a) = Collider::resolve(a.5, a.6, a.7) else {
+#             continue;
+#         };
+#         let Some(shape_b) = Collider::resolve(b.5, b.6, b.7) else {
+#             continue;
+#         };
+#
+#         let mut pos_a = a.0.0;
+#         let mut pos_b = b.0.0;
+#         let mut rot_a = a.1.as_deref().copied().unwrap_or(Rot::ZERO);
+#         let mut rot_b = b.1.as_deref().copied().unwrap_or(Rot::ZERO);
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.4, a.2, a.3, a.1.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.4, b.2, b.3, b.1.is_some());
+#         if inv_mass_a + inv_mass_b <= 0.0 {
+#             continue;
+#         }
+#
+#         let Some(manifold) = collide_shapes(pos_a, rot_a, shape_a, pos_b, rot_b, shape_b) else {
+#             continue;
+#         };
+#
+#         let normal = manifold.normal;
+#         let pt_count = manifold.points.len();
+#
+#         let mut local_anchors: Vec<(Vec2, Vec2, f32)> = Vec::with_capacity(pt_count);
+#         for cp in &manifold.points {
+#             let surface_ra = cp.r_a + normal * (0.5 * cp.penetration);
+#             let surface_rb = cp.r_b - normal * (0.5 * cp.penetration);
+#             local_anchors.push((
+#                 rot_a.inv().rotate_vec(surface_ra),
+#                 rot_b.inv().rotate_vec(surface_rb),
+#                 cp.penetration,
+#             ));
+#         }
+#
+        // Query header, local surface anchor setup, and pt_count == 1 match v1 (click 👁️ to expand)
         let mut point_lambdas = vec![0.0f32; pt_count];
         let mut total_lambda = 0.0f32;
         let micro_passes = if pt_count > 1 { 4 } else { 1 };
@@ -1310,63 +1314,63 @@ pub fn solve_positions(
                     total_lambda += dl_sum;
                 }
             } else if pt_count == 1 {
-                // Single-point rotational projection
-                let (local_ra, local_rb, _) = local_anchors[0];
-                let (curr_ra, curr_rb) = (rot_a.rotate_vec(local_ra), rot_b.rotate_vec(local_rb));
-                let depth = ((pos_a + curr_ra) - (pos_b + curr_rb)).dot(normal);
-                if depth > 0.0 {
-                    let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, curr_ra, normal);
-                    let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, curr_rb, normal);
-                    let denom = w_a + w_b;
-                    if denom > 1e-12 {
-                        let dl = depth / denom;
-                        let impulse = dl * normal;
-                        pos_a -= inv_mass_a * impulse;
-                        pos_b += inv_mass_b * impulse;
-                        if inv_inertia_a > 0.0 {
-                            rot_a = rot_a
-                                .mul(Rot::from_angle(-inv_inertia_a * cross_2d(curr_ra, impulse)))
-                                .normalize();
-                        }
-                        if inv_inertia_b > 0.0 {
-                            rot_b = rot_b
-                                .mul(Rot::from_angle(inv_inertia_b * cross_2d(curr_rb, impulse)))
-                                .normalize();
-                        }
-                        point_lambdas[0] += dl;
-                        total_lambda += dl;
-                    }
-                }
+                // Single-point rotational projection (identical to v1; click 👁️ to expand)
+#                 let (local_ra, local_rb, _) = local_anchors[0];
+#                 let (curr_ra, curr_rb) = (rot_a.rotate_vec(local_ra), rot_b.rotate_vec(local_rb));
+#                 let depth = ((pos_a + curr_ra) - (pos_b + curr_rb)).dot(normal);
+#                 if depth > 0.0 {
+#                     let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, curr_ra, normal);
+#                     let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, curr_rb, normal);
+#                     let denom = w_a + w_b;
+#                     if denom > 1e-12 {
+#                         let dl = depth / denom;
+#                         let impulse = dl * normal;
+#                         pos_a -= inv_mass_a * impulse;
+#                         pos_b += inv_mass_b * impulse;
+#                         if inv_inertia_a > 0.0 {
+#                             rot_a = rot_a
+#                                 .mul(Rot::from_angle(-inv_inertia_a * cross_2d(curr_ra, impulse)))
+#                                 .normalize();
+#                         }
+#                         if inv_inertia_b > 0.0 {
+#                             rot_b = rot_b
+#                                 .mul(Rot::from_angle(inv_inertia_b * cross_2d(curr_rb, impulse)))
+#                                 .normalize();
+#                         }
+#                         point_lambdas[0] += dl;
+#                         total_lambda += dl;
+#                     }
+#                 }
             }
         }
-
-        if total_lambda <= 0.0 {
-            continue;
-        }
-
-        for (idx, &(local_ra, local_rb, _init_depth)) in local_anchors.iter().enumerate() {
-            if point_lambdas[idx] <= 0.0 {
-                continue;
-            }
-            let (r_a_final, r_b_final) = (rot_a.rotate_vec(local_ra), rot_b.rotate_vec(local_rb));
-            contacts.0.push(SolvedContact {
-                entity_a,
-                entity_b,
-                r_a: r_a_final,
-                r_b: r_b_final,
-                normal,
-            });
-        }
-
-        a.0.0 = pos_a;
-        b.0.0 = pos_b;
-        if let Some(ref mut ra_c) = a.1 {
-            **ra_c = rot_a;
-        }
-        if let Some(ref mut rb_c) = b.1 {
-            **rb_c = rot_b;
-        }
-    }
+#
+#         if total_lambda <= 0.0 {
+#             continue;
+#         }
+#
+#         for (idx, &(local_ra, local_rb, _init_depth)) in local_anchors.iter().enumerate() {
+#             if point_lambdas[idx] <= 0.0 {
+#                 continue;
+#             }
+#             let (r_a_final, r_b_final) = (rot_a.rotate_vec(local_ra), rot_b.rotate_vec(local_rb));
+#             contacts.0.push(SolvedContact {
+#                 entity_a,
+#                 entity_b,
+#                 r_a: r_a_final,
+#                 r_b: r_b_final,
+#                 normal,
+#             });
+#         }
+#
+#         a.0.0 = pos_a;
+#         b.0.0 = pos_b;
+#         if let Some(ref mut ra_c) = a.1 {
+#             **ra_c = rot_a;
+#         }
+#         if let Some(ref mut rb_c) = b.1 {
+#             **rb_c = rot_b;
+#         }
+#     }
 }
 ```
 
@@ -1376,31 +1380,32 @@ Check the two non-obvious lines inside that `pt_count == 2` block:
 2. **Matching `2×2` block upgrade in `solve_velocities`**:
    Velocity restitution mirrors `solve_positions` directly—pairing consecutive same-normal `SolvedContact` entries (`if let Some(c2) = second`) and inverting the exact same `(k00, k11, k01)` $2\times 2$ matrix (`cand0 <= 0.0 && cand1 <= 0.0`) so flat drops rebound level:
 
-**📄 File: `my_xpbd/src/solver.rs` (upgrade `solve_velocities` to `v2` with `2×2` block velocity restitution and verify compilation)**
+**📄 File: `my_xpbd/src/solver.rs` (upgrade `solve_velocities` to `v2` with `2×2` block velocity restitution and verify compilation; click `👁️` to expand unchanged single-point fallback)**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_velocities" check="compile" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn solve_velocities(
-    sub_dt: Res<SubstepDt>,
-    gravity: Res<Gravity>,
-    contacts: Res<Contacts>,
-    mut bodies: Query<(
-        Option<&mut Vel>,
-        Option<&PreSolveVel>,
-        Option<&mut AngVel>,
-        Option<&PreSolveAngVel>,
-        Option<&Mass>,
-        Option<&MomentOfInertia>,
-        Option<&Restitution>,
-        Option<&StaticBody>,
-    )>,
-) {
-    let h = sub_dt.0;
-    if h <= 0.0 {
-        return;
-    }
-    let bounce_threshold = 2.0 * gravity.0.length() * h;
-
+#     sub_dt: Res<SubstepDt>,
+#     gravity: Res<Gravity>,
+#     contacts: Res<Contacts>,
+#     mut bodies: Query<(
+#         Option<&mut Vel>,
+#         Option<&PreSolveVel>,
+#         Option<&mut AngVel>,
+#         Option<&PreSolveAngVel>,
+#         Option<&Mass>,
+#         Option<&MomentOfInertia>,
+#         Option<&Restitution>,
+#         Option<&StaticBody>,
+#     )>,
+# ) {
+#     let h = sub_dt.0;
+#     if h <= 0.0 {
+#         return;
+#     }
+#     let bounce_threshold = 2.0 * gravity.0.length() * h;
+#
+    // Pair consecutive same-normal contacts on the same body pair for 2×2 block restitution (click 👁️ to expand)
     let mut ci = 0usize;
     while ci < contacts.0.len() {
         let first = contacts.0[ci];
@@ -1410,52 +1415,52 @@ pub fn solve_velocities(
                 && (c2.normal - first.normal).length_squared() < 1e-6
         });
         ci += if second.is_some() { 2 } else { 1 };
-
-        if first.entity_a == first.entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([first.entity_a, first.entity_b]) else {
-            continue;
-        };
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.7, a.4, a.5, a.2.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.7, b.4, b.5, b.2.is_some());
-        if inv_mass_a + inv_inertia_a + inv_mass_b + inv_inertia_b <= 0.0 {
-            continue;
-        }
-
-        let mut vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let mut vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let mut ang_vel_a = a.2.as_deref().map_or(0.0, |w| w.0);
-        let mut ang_vel_b = b.2.as_deref().map_or(0.0, |w| w.0);
-
-        let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
-        let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
-        let pre_ang_a = a.3.map_or(ang_vel_a, |w| w.0);
-        let pre_ang_b = b.3.map_or(ang_vel_b, |w| w.0);
-
-        let n = first.normal;
-        let base_e = Restitution::combine(
-            a.6.copied().unwrap_or_default(),
-            b.6.copied().unwrap_or_default(),
-        );
-
-        let compute_target_dvn =
-            |ra: Vec2, rb: Vec2, va: Vec2, wa: f32, vb: Vec2, wb: f32| -> f32 {
-                let vn = (contact_velocity(va, wa, ra) - contact_velocity(vb, wb, rb)).dot(n);
-                let pre_vn = (contact_velocity(pre_vel_a, pre_ang_a, ra)
-                    - contact_velocity(pre_vel_b, pre_ang_b, rb))
-                .dot(n);
-                let e = if pre_vn.abs() <= bounce_threshold {
-                    0.0
-                } else {
-                    base_e
-                };
-                let target_vn = if pre_vn > 0.0 { -e * pre_vn } else { 0.0 };
-                (target_vn - vn).min(0.0)
-            };
+#
+#         if first.entity_a == first.entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([first.entity_a, first.entity_b]) else {
+#             continue;
+#         };
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.7, a.4, a.5, a.2.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.7, b.4, b.5, b.2.is_some());
+#         if inv_mass_a + inv_inertia_a + inv_mass_b + inv_inertia_b <= 0.0 {
+#             continue;
+#         }
+#
+#         let mut vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let mut vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let mut ang_vel_a = a.2.as_deref().map_or(0.0, |w| w.0);
+#         let mut ang_vel_b = b.2.as_deref().map_or(0.0, |w| w.0);
+#
+#         let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
+#         let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
+#         let pre_ang_a = a.3.map_or(ang_vel_a, |w| w.0);
+#         let pre_ang_b = b.3.map_or(ang_vel_b, |w| w.0);
+#
+#         let n = first.normal;
+#         let base_e = Restitution::combine(
+#             a.6.copied().unwrap_or_default(),
+#             b.6.copied().unwrap_or_default(),
+#         );
+#
+#         let compute_target_dvn =
+#             |ra: Vec2, rb: Vec2, va: Vec2, wa: f32, vb: Vec2, wb: f32| -> f32 {
+#                 let vn = (contact_velocity(va, wa, ra) - contact_velocity(vb, wb, rb)).dot(n);
+#                 let pre_vn = (contact_velocity(pre_vel_a, pre_ang_a, ra)
+#                     - contact_velocity(pre_vel_b, pre_ang_b, rb))
+#                 .dot(n);
+#                 let e = if pre_vn.abs() <= bounce_threshold {
+#                     0.0
+#                 } else {
+#                     base_e
+#                 };
+#                 let target_vn = if pre_vn > 0.0 { -e * pre_vn } else { 0.0 };
+#                 (target_vn - vn).min(0.0)
+#             };
 
         if let Some(c2) = second {
             let (ra0, rb0, ra1, rb1) = (first.r_a, first.r_b, c2.r_a, c2.r_b);
@@ -1507,34 +1512,35 @@ pub fn solve_velocities(
                 ang_vel_b -= inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
             }
         } else {
-            let (r_a, r_b) = (first.r_a, first.r_b);
-            let delta_vn = compute_target_dvn(r_a, r_b, vel_a, ang_vel_a, vel_b, ang_vel_b);
-            if delta_vn < 0.0 {
-                let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, r_a, n);
-                let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, r_b, n);
-                let w_sum = w_a + w_b;
-                if w_sum > 1e-12 {
-                    let vel_impulse = (delta_vn / w_sum) * n;
-                    vel_a += inv_mass_a * vel_impulse;
-                    vel_b -= inv_mass_b * vel_impulse;
-                    ang_vel_a += inv_inertia_a * cross_2d(r_a, vel_impulse);
-                    ang_vel_b -= inv_inertia_b * cross_2d(r_b, vel_impulse);
-                }
-            }
+            // Single-point velocity impulse fallback (identical to v1; click 👁️ to expand)
+#             let (r_a, r_b) = (first.r_a, first.r_b);
+#             let delta_vn = compute_target_dvn(r_a, r_b, vel_a, ang_vel_a, vel_b, ang_vel_b);
+#             if delta_vn < 0.0 {
+#                 let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, r_a, n);
+#                 let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, r_b, n);
+#                 let w_sum = w_a + w_b;
+#                 if w_sum > 1e-12 {
+#                     let vel_impulse = (delta_vn / w_sum) * n;
+#                     vel_a += inv_mass_a * vel_impulse;
+#                     vel_b -= inv_mass_b * vel_impulse;
+#                     ang_vel_a += inv_inertia_a * cross_2d(r_a, vel_impulse);
+#                     ang_vel_b -= inv_inertia_b * cross_2d(r_b, vel_impulse);
+#                 }
+#             }
         }
-
-        if let Some(ref mut v_a) = a.0 {
-            v_a.0 = vel_a;
-        }
-        if let Some(ref mut v_b) = b.0 {
-            v_b.0 = vel_b;
-        }
-        if let Some(ref mut w_a) = a.2 {
-            w_a.0 = ang_vel_a;
-        }
-        if let Some(ref mut w_b) = b.2 {
-            w_b.0 = ang_vel_b;
-        }
+#
+#         if let Some(ref mut v_a) = a.0 {
+#             v_a.0 = vel_a;
+#         }
+#         if let Some(ref mut v_b) = b.0 {
+#             v_b.0 = vel_b;
+#         }
+#         if let Some(ref mut w_a) = a.2 {
+#             w_a.0 = ang_vel_a;
+#         }
+#         if let Some(ref mut w_b) = b.2 {
+#             w_b.0 = ang_vel_b;
+#         }
     }
 }
 ```
@@ -1545,7 +1551,7 @@ pub fn solve_velocities(
 
 ### 1. Tame the 14-Component Spawning Explosion in Bevy `0.20`
 
-Count how many components a dynamic crate now requires: **14 components** (`Transform`, `Visibility`, `Pos`, `PrevPos`, `Rot`, `PrevRot`, `Vel`, `PreSolveVel`, `AngVel`, `PreSolveAngVel`, `Mass`, `MomentOfInertia`, `Restitution`, `Aabb`, plus a collider)! Writing raw struct literals every time you spawn a prop invites copy-paste bugs—especially forgetting to recompute `MomentOfInertia::for_box` when changing `size`.
+Our 2D rotational physics pipeline (`rotation` + `collision` + `integrator` + `2×2` block `solver`) is now mathematically complete! Before launching the interactive demo, one ergonomic hurdle remains: Chapter 04's bundles in `components.rs` still lack rotation fields, and a full dynamic crate now carries **14 components** (`Transform`, `Visibility`, `Pos`, `PrevPos`, `Rot`, `PrevRot`, `Vel`, `PreSolveVel`, `AngVel`, `PreSolveAngVel`, `Mass`, `MomentOfInertia`, `Restitution`, `Aabb`, plus a collider)! Writing raw struct literals every time you spawn a prop invites copy-paste bugs—especially forgetting to recompute `MomentOfInertia::for_box` when changing `size`.
 
 In **Bevy `0.20`**, we combine native **Required Components (`#[require(...)]`)** with zero-macro **shape-coupled builders**:
 
@@ -1643,74 +1649,74 @@ pub struct StaticBody;
 
 Now create `my_xpbd/src/builders.rs` containing the upgraded 14-field `ParticleBundle`, `DynamicBoxBundle`, `StaticBoxBundle` (now carrying `rot: Rot`), and our three shape-coupled builders (`DynamicCircleBuilder`, `DynamicBoxBuilder`, and `StaticBoxBuilder`):
 
-**📄 File: `my_xpbd/src/builders.rs` (new file: 14-field rigid-body Bundles and area-mass-inertia coupled Builders)**
+**📄 File: `my_xpbd/src/builders.rs` (new file: 14-field `DynamicBoxBundle` and area-mass-inertia coupled `DynamicBoxBuilder`; click `👁️` to expand circle/static builders and chainable setters)**
 <!-- @step file="src/builders.rs" action="write" -->
 ```rust
-use std::f32::consts::PI;
-
-use bevy::prelude::*;
-
-use crate::{
-    components::{
-        Aabb, AngVel, BoxCollider, CircleCollider, DEFAULT_SUB_DT, DynamicBody, Mass,
-        MomentOfInertia, Pos, PreSolveAngVel, PreSolveVel, PrevPos, Restitution, StaticBody, Vel,
-    },
-    rotation::{PrevRot, Rot},
-};
-
-#[derive(Bundle, Debug, Clone)]
-pub struct ParticleBundle {
-    pub marker: DynamicBody,
-    pub pos: Pos,
-    pub prev_pos: PrevPos,
-    pub rot: Rot,
-    pub prev_rot: PrevRot,
-    pub vel: Vel,
-    pub pre_solve_vel: PreSolveVel,
-    pub ang_vel: AngVel,
-    pub pre_solve_ang_vel: PreSolveAngVel,
-    pub mass: Mass,
-    pub inertia: MomentOfInertia,
-    pub collider: CircleCollider,
-    pub restitution: Restitution,
-    pub aabb: Aabb,
-}
-
-impl Default for ParticleBundle {
-    fn default() -> Self {
-        let radius = 0.5;
-        let mass = 1.0;
-        Self {
-            marker: DynamicBody,
-            pos: Pos::default(),
-            prev_pos: PrevPos::default(),
-            rot: Rot::ZERO,
-            prev_rot: PrevRot(Rot::ZERO),
-            vel: Vel::default(),
-            pre_solve_vel: PreSolveVel::default(),
-            ang_vel: AngVel::default(),
-            pre_solve_ang_vel: PreSolveAngVel::default(),
-            mass: Mass(mass),
-            inertia: MomentOfInertia::for_circle(mass, radius),
-            collider: CircleCollider::new(radius),
-            restitution: Restitution::default(),
-            aabb: Aabb::default(),
-        }
-    }
-}
-
-impl ParticleBundle {
-    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
-        Self {
-            pos: Pos(pos),
-            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
-            vel: Vel(vel),
-            pre_solve_vel: PreSolveVel(vel),
-            ..Default::default()
-        }
-    }
-}
-
+# use std::f32::consts::PI;
+#
+# use bevy::prelude::*;
+#
+# use crate::{
+#     components::{
+#         Aabb, AngVel, BoxCollider, CircleCollider, DEFAULT_SUB_DT, DynamicBody, Mass,
+#         MomentOfInertia, Pos, PreSolveAngVel, PreSolveVel, PrevPos, Restitution, StaticBody, Vel,
+#     },
+#     rotation::{PrevRot, Rot},
+# };
+#
+# #[derive(Bundle, Debug, Clone)]
+# pub struct ParticleBundle {
+#     pub marker: DynamicBody,
+#     pub pos: Pos,
+#     pub prev_pos: PrevPos,
+#     pub rot: Rot,
+#     pub prev_rot: PrevRot,
+#     pub vel: Vel,
+#     pub pre_solve_vel: PreSolveVel,
+#     pub ang_vel: AngVel,
+#     pub pre_solve_ang_vel: PreSolveAngVel,
+#     pub mass: Mass,
+#     pub inertia: MomentOfInertia,
+#     pub collider: CircleCollider,
+#     pub restitution: Restitution,
+#     pub aabb: Aabb,
+# }
+#
+# impl Default for ParticleBundle {
+#     fn default() -> Self {
+#         let radius = 0.5;
+#         let mass = 1.0;
+#         Self {
+#             marker: DynamicBody,
+#             pos: Pos::default(),
+#             prev_pos: PrevPos::default(),
+#             rot: Rot::ZERO,
+#             prev_rot: PrevRot(Rot::ZERO),
+#             vel: Vel::default(),
+#             pre_solve_vel: PreSolveVel::default(),
+#             ang_vel: AngVel::default(),
+#             pre_solve_ang_vel: PreSolveAngVel::default(),
+#             mass: Mass(mass),
+#             inertia: MomentOfInertia::for_circle(mass, radius),
+#             collider: CircleCollider::new(radius),
+#             restitution: Restitution::default(),
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
+#
+# impl ParticleBundle {
+#     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+#         Self {
+#             pos: Pos(pos),
+#             prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+#             vel: Vel(vel),
+#             pre_solve_vel: PreSolveVel(vel),
+#             ..Default::default()
+#         }
+#     }
+# }
+#
 /// Upgrade Chapter 04's DynamicBoxBundle with rotor orientation, angular velocity, and inertia (14 fields).
 #[derive(Bundle, Debug, Clone)]
 pub struct DynamicBoxBundle {
@@ -1729,157 +1735,157 @@ pub struct DynamicBoxBundle {
     pub restitution: Restitution,
     pub aabb: Aabb,
 }
-
-impl Default for DynamicBoxBundle {
-    fn default() -> Self {
-        let size = Vec2::ONE;
-        let mass = 1.0;
-        Self {
-            marker: DynamicBody,
-            pos: Pos::default(),
-            prev_pos: PrevPos::default(),
-            rot: Rot::ZERO,
-            prev_rot: PrevRot(Rot::ZERO),
-            vel: Vel::default(),
-            pre_solve_vel: PreSolveVel::default(),
-            ang_vel: AngVel::default(),
-            pre_solve_ang_vel: PreSolveAngVel::default(),
-            mass: Mass(mass),
-            inertia: MomentOfInertia::for_box(mass, size),
-            collider: BoxCollider::from_size(size),
-            restitution: Restitution::default(),
-            aabb: Aabb::default(),
-        }
-    }
-}
-
-impl DynamicBoxBundle {
-    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
-        Self {
-            pos: Pos(pos),
-            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
-            vel: Vel(vel),
-            pre_solve_vel: PreSolveVel(vel),
-            ..Default::default()
-        }
-    }
-}
-
-#[derive(Bundle, Debug, Default, Clone)]
-pub struct StaticBoxBundle {
-    pub marker: StaticBody,
-    pub pos: Pos,
-    pub rot: Rot,
-    pub collider: BoxCollider,
-    pub restitution: Restitution,
-    pub aabb: Aabb,
-}
-
-#[derive(Debug, Clone)]
-pub struct DynamicCircleBuilder {
-    radius: f32,
-    pos: Vec2,
-    rot: Rot,
-    vel: Vec2,
-    ang_vel: f32,
-    density: f32,
-    explicit_mass: Option<f32>,
-    explicit_inertia: Option<MomentOfInertia>,
-    restitution: Restitution,
-}
-
-impl Default for DynamicCircleBuilder {
-    fn default() -> Self {
-        Self::new(0.5)
-    }
-}
-
-impl DynamicCircleBuilder {
-    pub fn new(radius: f32) -> Self {
-        Self {
-            radius: radius.max(1e-4),
-            pos: Vec2::ZERO,
-            rot: Rot::ZERO,
-            vel: Vec2::ZERO,
-            ang_vel: 0.0,
-            density: 1.0,
-            explicit_mass: None,
-            explicit_inertia: None,
-            restitution: Restitution::default(),
-        }
-    }
-
-    pub fn pos(mut self, pos: Vec2) -> Self {
-        self.pos = pos;
-        self
-    }
-
-    pub fn rot(mut self, rot: Rot) -> Self {
-        self.rot = rot;
-        self
-    }
-
-    pub fn vel(mut self, vel: Vec2) -> Self {
-        self.vel = vel;
-        self
-    }
-
-    pub fn ang_vel(mut self, ang_vel: f32) -> Self {
-        self.ang_vel = ang_vel;
-        self
-    }
-
-    pub fn density(mut self, density: f32) -> Self {
-        self.density = density.max(1e-4);
-        self
-    }
-
-    pub fn mass(mut self, mass: f32) -> Self {
-        self.explicit_mass = Some(mass);
-        self
-    }
-
-    pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
-        self.explicit_inertia = Some(inertia);
-        self
-    }
-
-    pub fn restitution(mut self, e: f32) -> Self {
-        self.restitution = Restitution(e);
-        self
-    }
-
-    pub fn build(self) -> ParticleBundle {
-        let mass_val = self
-            .explicit_mass
-            .unwrap_or(PI * self.radius * self.radius * self.density);
-        let inertia = self
-            .explicit_inertia
-            .unwrap_or_else(|| MomentOfInertia::for_circle(mass_val, self.radius));
-        let prev_pos = self.pos - self.vel * DEFAULT_SUB_DT;
-        let prev_rot = self
-            .rot
-            .mul(Rot::from_angle(-self.ang_vel * DEFAULT_SUB_DT))
-            .normalize();
-
-        ParticleBundle {
-            marker: DynamicBody,
-            pos: Pos(self.pos),
-            prev_pos: PrevPos(prev_pos),
-            rot: self.rot,
-            prev_rot: PrevRot(prev_rot),
-            vel: Vel(self.vel),
-            pre_solve_vel: PreSolveVel(self.vel),
-            ang_vel: AngVel(self.ang_vel),
-            pre_solve_ang_vel: PreSolveAngVel(self.ang_vel),
-            mass: Mass(mass_val),
-            inertia,
-            collider: CircleCollider::new(self.radius),
-            restitution: self.restitution,
-            aabb: Aabb::default(),
-        }
-    }
-}
+#
+# impl Default for DynamicBoxBundle {
+#     fn default() -> Self {
+#         let size = Vec2::ONE;
+#         let mass = 1.0;
+#         Self {
+#             marker: DynamicBody,
+#             pos: Pos::default(),
+#             prev_pos: PrevPos::default(),
+#             rot: Rot::ZERO,
+#             prev_rot: PrevRot(Rot::ZERO),
+#             vel: Vel::default(),
+#             pre_solve_vel: PreSolveVel::default(),
+#             ang_vel: AngVel::default(),
+#             pre_solve_ang_vel: PreSolveAngVel::default(),
+#             mass: Mass(mass),
+#             inertia: MomentOfInertia::for_box(mass, size),
+#             collider: BoxCollider::from_size(size),
+#             restitution: Restitution::default(),
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
+#
+# impl DynamicBoxBundle {
+#     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+#         Self {
+#             pos: Pos(pos),
+#             prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+#             vel: Vel(vel),
+#             pre_solve_vel: PreSolveVel(vel),
+#             ..Default::default()
+#         }
+#     }
+# }
+#
+# #[derive(Bundle, Debug, Default, Clone)]
+# pub struct StaticBoxBundle {
+#     pub marker: StaticBody,
+#     pub pos: Pos,
+#     pub rot: Rot,
+#     pub collider: BoxCollider,
+#     pub restitution: Restitution,
+#     pub aabb: Aabb,
+# }
+#
+# #[derive(Debug, Clone)]
+# pub struct DynamicCircleBuilder {
+#     radius: f32,
+#     pos: Vec2,
+#     rot: Rot,
+#     vel: Vec2,
+#     ang_vel: f32,
+#     density: f32,
+#     explicit_mass: Option<f32>,
+#     explicit_inertia: Option<MomentOfInertia>,
+#     restitution: Restitution,
+# }
+#
+# impl Default for DynamicCircleBuilder {
+#     fn default() -> Self {
+#         Self::new(0.5)
+#     }
+# }
+#
+# impl DynamicCircleBuilder {
+#     pub fn new(radius: f32) -> Self {
+#         Self {
+#             radius: radius.max(1e-4),
+#             pos: Vec2::ZERO,
+#             rot: Rot::ZERO,
+#             vel: Vec2::ZERO,
+#             ang_vel: 0.0,
+#             density: 1.0,
+#             explicit_mass: None,
+#             explicit_inertia: None,
+#             restitution: Restitution::default(),
+#         }
+#     }
+#
+#     pub fn pos(mut self, pos: Vec2) -> Self {
+#         self.pos = pos;
+#         self
+#     }
+#
+#     pub fn rot(mut self, rot: Rot) -> Self {
+#         self.rot = rot;
+#         self
+#     }
+#
+#     pub fn vel(mut self, vel: Vec2) -> Self {
+#         self.vel = vel;
+#         self
+#     }
+#
+#     pub fn ang_vel(mut self, ang_vel: f32) -> Self {
+#         self.ang_vel = ang_vel;
+#         self
+#     }
+#
+#     pub fn density(mut self, density: f32) -> Self {
+#         self.density = density.max(1e-4);
+#         self
+#     }
+#
+#     pub fn mass(mut self, mass: f32) -> Self {
+#         self.explicit_mass = Some(mass);
+#         self
+#     }
+#
+#     pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
+#         self.explicit_inertia = Some(inertia);
+#         self
+#     }
+#
+#     pub fn restitution(mut self, e: f32) -> Self {
+#         self.restitution = Restitution(e);
+#         self
+#     }
+#
+#     pub fn build(self) -> ParticleBundle {
+#         let mass_val = self
+#             .explicit_mass
+#             .unwrap_or(PI * self.radius * self.radius * self.density);
+#         let inertia = self
+#             .explicit_inertia
+#             .unwrap_or_else(|| MomentOfInertia::for_circle(mass_val, self.radius));
+#         let prev_pos = self.pos - self.vel * DEFAULT_SUB_DT;
+#         let prev_rot = self
+#             .rot
+#             .mul(Rot::from_angle(-self.ang_vel * DEFAULT_SUB_DT))
+#             .normalize();
+#
+#         ParticleBundle {
+#             marker: DynamicBody,
+#             pos: Pos(self.pos),
+#             prev_pos: PrevPos(prev_pos),
+#             rot: self.rot,
+#             prev_rot: PrevRot(prev_rot),
+#             vel: Vel(self.vel),
+#             pre_solve_vel: PreSolveVel(self.vel),
+#             ang_vel: AngVel(self.ang_vel),
+#             pre_solve_ang_vel: PreSolveAngVel(self.ang_vel),
+#             mass: Mass(mass_val),
+#             inertia,
+#             collider: CircleCollider::new(self.radius),
+#             restitution: self.restitution,
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
 
 #[derive(Debug, Clone)]
 pub struct DynamicBoxBuilder {
@@ -1893,12 +1899,12 @@ pub struct DynamicBoxBuilder {
     explicit_inertia: Option<MomentOfInertia>,
     restitution: Restitution,
 }
-
-impl Default for DynamicBoxBuilder {
-    fn default() -> Self {
-        Self::new(Vec2::ONE)
-    }
-}
+#
+# impl Default for DynamicBoxBuilder {
+#     fn default() -> Self {
+#         Self::new(Vec2::ONE)
+#     }
+# }
 
 impl DynamicBoxBuilder {
     pub fn new(size: Vec2) -> Self {
@@ -1914,51 +1920,52 @@ impl DynamicBoxBuilder {
             restitution: Restitution::default(),
         }
     }
+#
+#     pub fn from_wh(width: f32, height: f32) -> Self {
+#         Self::new(Vec2::new(width, height))
+#     }
+#
+#     pub fn pos(mut self, pos: Vec2) -> Self {
+#         self.pos = pos;
+#         self
+#     }
+#
+#     pub fn rot(mut self, rot: Rot) -> Self {
+#         self.rot = rot;
+#         self
+#     }
+#
+#     pub fn vel(mut self, vel: Vec2) -> Self {
+#         self.vel = vel;
+#         self
+#     }
+#
+#     pub fn ang_vel(mut self, ang_vel: f32) -> Self {
+#         self.ang_vel = ang_vel;
+#         self
+#     }
+#
+#     pub fn density(mut self, density: f32) -> Self {
+#         self.density = density.max(1e-4);
+#         self
+#     }
+#
+#     pub fn mass(mut self, mass: f32) -> Self {
+#         self.explicit_mass = Some(mass);
+#         self
+#     }
+#
+#     pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
+#         self.explicit_inertia = Some(inertia);
+#         self
+#     }
+#
+#     pub fn restitution(mut self, e: f32) -> Self {
+#         self.restitution = Restitution(e);
+#         self
+#     }
 
-    pub fn from_wh(width: f32, height: f32) -> Self {
-        Self::new(Vec2::new(width, height))
-    }
-
-    pub fn pos(mut self, pos: Vec2) -> Self {
-        self.pos = pos;
-        self
-    }
-
-    pub fn rot(mut self, rot: Rot) -> Self {
-        self.rot = rot;
-        self
-    }
-
-    pub fn vel(mut self, vel: Vec2) -> Self {
-        self.vel = vel;
-        self
-    }
-
-    pub fn ang_vel(mut self, ang_vel: f32) -> Self {
-        self.ang_vel = ang_vel;
-        self
-    }
-
-    pub fn density(mut self, density: f32) -> Self {
-        self.density = density.max(1e-4);
-        self
-    }
-
-    pub fn mass(mut self, mass: f32) -> Self {
-        self.explicit_mass = Some(mass);
-        self
-    }
-
-    pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
-        self.explicit_inertia = Some(inertia);
-        self
-    }
-
-    pub fn restitution(mut self, e: f32) -> Self {
-        self.restitution = Restitution(e);
-        self
-    }
-
+    // Chainable setters (.pos(), .rot(), .vel(), .ang_vel(), .mass(), ...) & circle/static builders collapsed (click 👁️)
     pub fn build(self) -> DynamicBoxBundle {
         // 1. Scale default mass by collider area × density so large crates weigh more than small blocks!
         let mass_val = self
@@ -1993,55 +2000,55 @@ impl DynamicBoxBuilder {
         }
     }
 }
-
-#[derive(Debug, Clone)]
-pub struct StaticBoxBuilder {
-    size: Vec2,
-    pos: Vec2,
-    rot: Rot,
-    restitution: Restitution,
-}
-
-impl StaticBoxBuilder {
-    pub fn new(size: Vec2) -> Self {
-        Self {
-            size: size.max(Vec2::splat(1e-4)),
-            pos: Vec2::ZERO,
-            rot: Rot::ZERO,
-            restitution: Restitution::default(),
-        }
-    }
-
-    pub fn from_wh(width: f32, height: f32) -> Self {
-        Self::new(Vec2::new(width, height))
-    }
-
-    pub fn pos(mut self, pos: Vec2) -> Self {
-        self.pos = pos;
-        self
-    }
-
-    pub fn rot(mut self, rot: Rot) -> Self {
-        self.rot = rot;
-        self
-    }
-
-    pub fn restitution(mut self, e: f32) -> Self {
-        self.restitution = Restitution(e);
-        self
-    }
-
-    pub fn build(self) -> StaticBoxBundle {
-        StaticBoxBundle {
-            marker: StaticBody,
-            pos: Pos(self.pos),
-            rot: self.rot,
-            collider: BoxCollider::from_size(self.size),
-            restitution: self.restitution,
-            aabb: Aabb::default(),
-        }
-    }
-}
+#
+# #[derive(Debug, Clone)]
+# pub struct StaticBoxBuilder {
+#     size: Vec2,
+#     pos: Vec2,
+#     rot: Rot,
+#     restitution: Restitution,
+# }
+#
+# impl StaticBoxBuilder {
+#     pub fn new(size: Vec2) -> Self {
+#         Self {
+#             size: size.max(Vec2::splat(1e-4)),
+#             pos: Vec2::ZERO,
+#             rot: Rot::ZERO,
+#             restitution: Restitution::default(),
+#         }
+#     }
+#
+#     pub fn from_wh(width: f32, height: f32) -> Self {
+#         Self::new(Vec2::new(width, height))
+#     }
+#
+#     pub fn pos(mut self, pos: Vec2) -> Self {
+#         self.pos = pos;
+#         self
+#     }
+#
+#     pub fn rot(mut self, rot: Rot) -> Self {
+#         self.rot = rot;
+#         self
+#     }
+#
+#     pub fn restitution(mut self, e: f32) -> Self {
+#         self.restitution = Restitution(e);
+#         self
+#     }
+#
+#     pub fn build(self) -> StaticBoxBundle {
+#         StaticBoxBundle {
+#             marker: StaticBody,
+#             pos: Pos(self.pos),
+#             rot: self.rot,
+#             collider: BoxCollider::from_size(self.size),
+#             restitution: self.restitution,
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
 ```
 
 Register `builders` in `src/lib.rs`, then create `my_xpbd/examples/part5_spinning.rs`—combining `#[require(...)]`-spawned tilted static ramps, a floating `2.0 kg` beam struck off-center at its right corner by a fast coral ball, and four pre-spinning tumbling crates:
@@ -2064,39 +2071,39 @@ pub use rotation::*;
 pub use solver::*;
 ```
 
-**📄 File: `my_xpbd/examples/part5_spinning.rs` (new file: off-center floating-beam impact and pre-spinning tumbling crates)**
+**📄 File: `my_xpbd/examples/part5_spinning.rs` (new file: off-center floating-beam impact and pre-spinning tumbling crates; click `👁️` to expand `main`, camera, and material handles)**
 <!-- @step file="examples/part5_spinning.rs" action="write" check="compile" -->
 ```rust
-use bevy::prelude::*;
-use my_xpbd::*;
-
-fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.13)))
-        .add_plugins((DefaultPlugins, NewtonPlugin))
-        .add_systems(Startup, setup)
-        .run();
-}
-
+# use bevy::prelude::*;
+# use my_xpbd::*;
+#
+# fn main() {
+#     App::new()
+#         .insert_resource(ClearColor(Color::srgb(0.05, 0.07, 0.13)))
+#         .add_plugins((DefaultPlugins, NewtonPlugin))
+#         .add_systems(Startup, setup)
+#         .run();
+# }
+#
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
-    let slate = materials.add(Color::srgb(0.24, 0.29, 0.39));
-    let amber = materials.add(Color::srgb(0.98, 0.66, 0.22));
-    let coral = materials.add(Color::srgb(0.96, 0.38, 0.46));
-    let cyan = materials.add(Color::srgb(0.20, 0.80, 0.96));
-
-    // Spawn floor and tilted static ramps using Bevy 0.20 #[require(...)] tuples
+#     commands.spawn((
+#         Camera2d,
+#         Projection::Orthographic(OrthographicProjection {
+#             scale: 0.02,
+#             ..OrthographicProjection::default_2d()
+#         }),
+#     ));
+#
+#     let slate = materials.add(Color::srgb(0.24, 0.29, 0.39));
+#     let amber = materials.add(Color::srgb(0.98, 0.66, 0.22));
+#     let coral = materials.add(Color::srgb(0.96, 0.38, 0.46));
+#     let cyan = materials.add(Color::srgb(0.20, 0.80, 0.96));
+#
+    // 1. Spawn floor and tilted static ramps using Bevy 0.20 #[require(...)] tuples
     for (pos, size, deg) in [
         (Vec2::new(0.0, -5.2), Vec2::new(18.0, 0.9), 0.0),
         (Vec2::new(-3.6, -1.2), Vec2::new(3.6, 0.4), -12.0),
@@ -2109,21 +2116,21 @@ fn setup(
             rot,
             BoxCollider::from_size(size),
             Restitution(0.25),
-            Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
-            MeshMaterial2d(slate.clone()),
-            Transform {
-                translation: pos.extend(0.0),
-                rotation: Quat::from(rot),
-                ..default()
-            },
+#             Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
+#             MeshMaterial2d(slate.clone()),
+#             Transform {
+#                 translation: pos.extend(0.0),
+#                 rotation: Quat::from(rot),
+#                 ..default()
+#             },
         ));
     }
 
-    // Floating 2.0 kg beam waiting for an off-center right-end impact
+    // 2. Floating 2.0 kg beam + fast 1.0 kg coral ball fired downward at x = 1.05 onto its right tip
     let beam_size = Vec2::new(2.4, 0.7);
     commands.spawn((
-        Mesh2d(meshes.add(Rectangle::new(beam_size.x, beam_size.y))),
-        MeshMaterial2d(amber.clone()),
+#         Mesh2d(meshes.add(Rectangle::new(beam_size.x, beam_size.y))),
+#         MeshMaterial2d(amber.clone()),
         DynamicBoxBuilder::new(beam_size)
             .pos(Vec2::new(0.0, 2.8))
             .mass(2.0)
@@ -2131,10 +2138,9 @@ fn setup(
             .build(),
     ));
 
-    // Fast 1.0 kg coral ball fired downward at x = 1.05 onto the beam's right tip
     commands.spawn((
-        Mesh2d(meshes.add(Circle::new(0.35))),
-        MeshMaterial2d(coral),
+#         Mesh2d(meshes.add(Circle::new(0.35))),
+#         MeshMaterial2d(coral),
         DynamicCircleBuilder::new(0.35)
             .pos(Vec2::new(1.05, 5.4))
             .vel(Vec2::new(0.0, -7.5))
@@ -2143,9 +2149,9 @@ fn setup(
             .build(),
     ));
 
-    // Four tilted dynamic crates dropped with initial angular velocity
+    // 3. Four tilted dynamic crates dropped with initial angular velocity
     let crate_size = Vec2::new(1.1, 0.7);
-    let crate_mesh = meshes.add(Rectangle::new(crate_size.x, crate_size.y));
+#     let crate_mesh = meshes.add(Rectangle::new(crate_size.x, crate_size.y));
     for (i, (pos, angle_deg, spin)) in [
         (Vec2::new(-4.8, 2.5), 28.0, -2.2),
         (Vec2::new(-2.1, 3.8), -35.0, 2.8),
@@ -2155,20 +2161,20 @@ fn setup(
     .into_iter()
     .enumerate()
     {
-        let mat = if i % 2 == 0 {
-            cyan.clone()
-        } else {
-            amber.clone()
-        };
+#         let mat = if i % 2 == 0 {
+#             cyan.clone()
+#         } else {
+#             amber.clone()
+#         };
         let rot = Rot::from_degrees(angle_deg);
         commands.spawn((
-            Mesh2d(crate_mesh.clone()),
-            MeshMaterial2d(mat),
-            Transform {
-                translation: pos.extend(0.0),
-                rotation: Quat::from(rot),
-                ..default()
-            },
+#             Mesh2d(crate_mesh.clone()),
+#             MeshMaterial2d(mat),
+#             Transform {
+#                 translation: pos.extend(0.0),
+#                 rotation: Quat::from(rot),
+#                 ..default()
+#             },
             DynamicBoxBuilder::new(crate_size)
                 .pos(pos)
                 .rot(rot)

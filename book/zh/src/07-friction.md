@@ -10,10 +10,10 @@
 
 ### 本章手敲路线图与目录结构
 
-我们将分 4 步把摩擦力织进现有的 `my_xpbd` 管线：
-1. **Step 1 — 库仑摩擦锥与 `Friction` 组件**：从微观咬合直觉建立库仑摩擦锥（$|F_t| \le \mu_s F_n$），在 `src/components.rs` 中敲入 `Friction` 组件与合成规则，并接入构建器与快照；
-2. **Step 2 — 位置空间静摩擦：从“魔术贴无限摩擦 v1”迭代到“库仑静摩擦锥 v2”**：新建 `src/friction.rs`，先手敲无条件拉回滑移的 v1 原型并亲眼看到“$85^\circ$ 悬崖吸住木箱”的缺陷，再找回第 1、5 章丢弃的法向冲量 `dl`（升级 `SolvedContact::normal_lambda`），重构出零蠕变的 `solve_static_friction`；
-3. **Step 3 — 速度空间动摩擦 `solve_dynamic_friction`（v3）与求解器接入**：解决破锥后“金属坡滑得和冰面一样快”的半成品问题，手敲滑动阻尼冲量接入 `src/solver.rs`，并用真实数字手算 $30^\circ$ 斜坡上的滑块与滚球；
+我们将按“先核心物理算法、后外围配套工具”的顺序，分 4 步把摩擦力织进 `my_xpbd` 管线：
+1. **Step 1 — 库仑摩擦锥与 `Friction` 组件**：从微观咬合直觉建立库仑摩擦锥（$|F_t| \le \mu_s F_n$），在 `src/components.rs` 中敲入 `Friction` 组件与合成规则，并挂入刚体默认依赖；
+2. **Step 2 — 位置空间静摩擦：从“魔术贴无限摩擦 v1”迭代到“库仑静摩擦锥 v2”**：新建 `src/friction.rs`，先手敲无条件拉回滑移的 `v1` 原型并亲眼看到“$85^\circ$ 悬崖吸住木箱”的缺陷，再找回第 1、5 章随手丢弃的法向冲量 `dl`，重构出零蠕变的 `solve_static_friction`（`v2`）；
+3. **Step 3 — 速度空间动摩擦 `solve_dynamic_friction`（v3）、求解器接线与手算验证**：解决破锥后“金属坡滑得和冰面一样快”的半成品问题，把两阶段摩擦接入 `src/solver.rs`，同步更新 `builders.rs` 与 `debug.rs`，并用真实数字手算 $30^\circ$ 斜坡上的滑块与滚球；
 4. **Step 4 — 手敲三坡道对比实验室（`examples/part7_friction.rs`）**：同屏跑通冰面（$\mu = 0.0$）、金属坡（$\mu = 0.25$）与高抓地橡胶坡（$\mu = 0.80$ 双层倾斜堆叠），并为第 8 章的柔性约束埋下伏笔！
 
 完成本章后，你的 `my_xpbd/` 工作区目录结构如下：
@@ -52,7 +52,7 @@ my_xpbd/
 
 ![库仑摩擦锥与静/动摩擦几何](images/svg/coulomb-friction-cone.svg)
 
-现在打开 `src/components.rs`，紧跟在 `impl Default for Restitution` 下方敲入 `Friction` 组件：
+现在打开 `src/components.rs`，紧跟在 `impl Default for Restitution` 下方敲入 `Friction` 组件与材质合成方法 `Friction::combine`：
 
 **📄 文件：`my_xpbd/src/components.rs`（紧跟在 `impl Default for Restitution` 下方插入 `Friction`）**
 <!-- @step file="src/components.rs" action="insert_after_item" item="impl Default for Restitution" -->
@@ -105,7 +105,7 @@ impl Default for Friction {
 }
 ```
 
-接着在同一文件下方更新 `DynamicBody` 与 `StaticBody` 的 `#[require(...)]` 列表，让所有刚体默认带上 `Friction`（$\mu_s = 0.5, \mu_d = 0.4$）：
+接着在同一文件下方更新 `DynamicBody` 与 `StaticBody` 的 `#[require(...)]` 列表，让所有刚体自动带上默认摩擦系数（$\mu_s = 0.5, \mu_d = 0.4$）：
 
 **📄 文件：`my_xpbd/src/components.rs`（更新 `pub struct DynamicBody` 的 `#[require(...)]` 列表）**
 <!-- @step file="src/components.rs" action="replace_item" item="struct DynamicBody" -->
@@ -141,790 +141,7 @@ pub struct DynamicBody;
 pub struct StaticBody;
 ```
 
-摩擦力由一对接触表面共同决定，我们在 `Friction::combine(a, b)` 中先采用最简洁的非负算术平均值（本章末尾的“延伸视野”会进一步探讨冰面与橡胶相撞时各主流引擎的进阶合成规则）。最后，顺手把 `Friction` 接进刚体构建器 `src/builders.rs` 与上一章的快照系统 `src/debug.rs`：
-
-````admonish note title="同步更新 src/builders.rs 与 src/debug.rs 支持 Friction"
-打开 `src/builders.rs`，为三个 Bundle 与三个 Builder 补上 `friction: Friction` 字段以及 `.friction(...)` / `.friction_coeff(mu)` 链式设置方法：
-
-**📄 文件：`my_xpbd/src/builders.rs`（加入 `Friction` 字段与链式方法后的完整文件）**
-<!-- @step file="src/builders.rs" action="write" -->
-```rust
-use std::f32::consts::PI;
-
-use bevy::prelude::*;
-
-use crate::{
-    components::{
-        Aabb, AngVel, BoxCollider, CircleCollider, DEFAULT_SUB_DT, DynamicBody, Friction, Mass,
-        MomentOfInertia, Pos, PreSolveAngVel, PreSolveVel, PrevPos, Restitution, StaticBody, Vel,
-    },
-    rotation::{PrevRot, Rot},
-};
-
-#[derive(Bundle, Debug, Clone)]
-pub struct ParticleBundle {
-    pub marker: DynamicBody,
-    pub pos: Pos,
-    pub prev_pos: PrevPos,
-    pub rot: Rot,
-    pub prev_rot: PrevRot,
-    pub vel: Vel,
-    pub pre_solve_vel: PreSolveVel,
-    pub ang_vel: AngVel,
-    pub pre_solve_ang_vel: PreSolveAngVel,
-    pub mass: Mass,
-    pub inertia: MomentOfInertia,
-    pub collider: CircleCollider,
-    pub restitution: Restitution,
-    pub friction: Friction,
-    pub aabb: Aabb,
-}
-
-impl Default for ParticleBundle {
-    fn default() -> Self {
-        let radius = 0.5;
-        let mass = 1.0;
-        Self {
-            marker: DynamicBody,
-            pos: Pos::default(),
-            prev_pos: PrevPos::default(),
-            rot: Rot::ZERO,
-            prev_rot: PrevRot(Rot::ZERO),
-            vel: Vel::default(),
-            pre_solve_vel: PreSolveVel::default(),
-            ang_vel: AngVel::default(),
-            pre_solve_ang_vel: PreSolveAngVel::default(),
-            mass: Mass(mass),
-            inertia: MomentOfInertia::for_circle(mass, radius),
-            collider: CircleCollider::new(radius),
-            restitution: Restitution::default(),
-            friction: Friction::default(),
-            aabb: Aabb::default(),
-        }
-    }
-}
-
-impl ParticleBundle {
-    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
-        Self {
-            pos: Pos(pos),
-            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
-            vel: Vel(vel),
-            pre_solve_vel: PreSolveVel(vel),
-            ..Default::default()
-        }
-    }
-}
-
-#[derive(Bundle, Debug, Clone)]
-pub struct DynamicBoxBundle {
-    pub marker: DynamicBody,
-    pub pos: Pos,
-    pub prev_pos: PrevPos,
-    pub rot: Rot,
-    pub prev_rot: PrevRot,
-    pub vel: Vel,
-    pub pre_solve_vel: PreSolveVel,
-    pub ang_vel: AngVel,
-    pub pre_solve_ang_vel: PreSolveAngVel,
-    pub mass: Mass,
-    pub inertia: MomentOfInertia,
-    pub collider: BoxCollider,
-    pub restitution: Restitution,
-    pub friction: Friction,
-    pub aabb: Aabb,
-}
-
-impl Default for DynamicBoxBundle {
-    fn default() -> Self {
-        let size = Vec2::ONE;
-        let mass = 1.0;
-        Self {
-            marker: DynamicBody,
-            pos: Pos::default(),
-            prev_pos: PrevPos::default(),
-            rot: Rot::ZERO,
-            prev_rot: PrevRot(Rot::ZERO),
-            vel: Vel::default(),
-            pre_solve_vel: PreSolveVel::default(),
-            ang_vel: AngVel::default(),
-            pre_solve_ang_vel: PreSolveAngVel::default(),
-            mass: Mass(mass),
-            inertia: MomentOfInertia::for_box(mass, size),
-            collider: BoxCollider::from_size(size),
-            restitution: Restitution::default(),
-            friction: Friction::default(),
-            aabb: Aabb::default(),
-        }
-    }
-}
-
-impl DynamicBoxBundle {
-    pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
-        Self {
-            pos: Pos(pos),
-            prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
-            vel: Vel(vel),
-            pre_solve_vel: PreSolveVel(vel),
-            ..Default::default()
-        }
-    }
-}
-
-#[derive(Bundle, Debug, Default, Clone)]
-pub struct StaticBoxBundle {
-    pub marker: StaticBody,
-    pub pos: Pos,
-    pub rot: Rot,
-    pub collider: BoxCollider,
-    pub restitution: Restitution,
-    pub friction: Friction,
-    pub aabb: Aabb,
-}
-
-#[derive(Debug, Clone)]
-pub struct DynamicCircleBuilder {
-    radius: f32,
-    pos: Vec2,
-    rot: Rot,
-    vel: Vec2,
-    ang_vel: f32,
-    density: f32,
-    explicit_mass: Option<f32>,
-    explicit_inertia: Option<MomentOfInertia>,
-    restitution: Restitution,
-    friction: Friction,
-}
-
-impl Default for DynamicCircleBuilder {
-    fn default() -> Self {
-        Self::new(0.5)
-    }
-}
-
-impl DynamicCircleBuilder {
-    pub fn new(radius: f32) -> Self {
-        Self {
-            radius: radius.max(1e-4),
-            pos: Vec2::ZERO,
-            rot: Rot::ZERO,
-            vel: Vec2::ZERO,
-            ang_vel: 0.0,
-            density: 1.0,
-            explicit_mass: None,
-            explicit_inertia: None,
-            restitution: Restitution::default(),
-            friction: Friction::default(),
-        }
-    }
-
-    pub fn pos(mut self, pos: Vec2) -> Self {
-        self.pos = pos;
-        self
-    }
-
-    pub fn rot(mut self, rot: Rot) -> Self {
-        self.rot = rot;
-        self
-    }
-
-    pub fn vel(mut self, vel: Vec2) -> Self {
-        self.vel = vel;
-        self
-    }
-
-    pub fn ang_vel(mut self, ang_vel: f32) -> Self {
-        self.ang_vel = ang_vel;
-        self
-    }
-
-    pub fn density(mut self, density: f32) -> Self {
-        self.density = density.max(1e-4);
-        self
-    }
-
-    pub fn mass(mut self, mass: f32) -> Self {
-        self.explicit_mass = Some(mass);
-        self
-    }
-
-    pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
-        self.explicit_inertia = Some(inertia);
-        self
-    }
-
-    pub fn restitution(mut self, e: f32) -> Self {
-        self.restitution = Restitution(e);
-        self
-    }
-
-    pub fn friction(mut self, friction: Friction) -> Self {
-        self.friction = friction;
-        self
-    }
-
-    pub fn friction_coeff(mut self, mu: f32) -> Self {
-        self.friction = Friction::coefficient(mu);
-        self
-    }
-
-    pub fn build(self) -> ParticleBundle {
-        let mass_val = self
-            .explicit_mass
-            .unwrap_or(PI * self.radius * self.radius * self.density);
-        let inertia = self
-            .explicit_inertia
-            .unwrap_or_else(|| MomentOfInertia::for_circle(mass_val, self.radius));
-        let prev_pos = self.pos - self.vel * DEFAULT_SUB_DT;
-        let prev_rot = self
-            .rot
-            .mul(Rot::from_angle(-self.ang_vel * DEFAULT_SUB_DT))
-            .normalize();
-
-        ParticleBundle {
-            marker: DynamicBody,
-            pos: Pos(self.pos),
-            prev_pos: PrevPos(prev_pos),
-            rot: self.rot,
-            prev_rot: PrevRot(prev_rot),
-            vel: Vel(self.vel),
-            pre_solve_vel: PreSolveVel(self.vel),
-            ang_vel: AngVel(self.ang_vel),
-            pre_solve_ang_vel: PreSolveAngVel(self.ang_vel),
-            mass: Mass(mass_val),
-            inertia,
-            collider: CircleCollider::new(self.radius),
-            restitution: self.restitution,
-            friction: self.friction,
-            aabb: Aabb::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct DynamicBoxBuilder {
-    size: Vec2,
-    pos: Vec2,
-    rot: Rot,
-    vel: Vec2,
-    ang_vel: f32,
-    density: f32,
-    explicit_mass: Option<f32>,
-    explicit_inertia: Option<MomentOfInertia>,
-    restitution: Restitution,
-    friction: Friction,
-}
-
-impl Default for DynamicBoxBuilder {
-    fn default() -> Self {
-        Self::new(Vec2::ONE)
-    }
-}
-
-impl DynamicBoxBuilder {
-    pub fn new(size: Vec2) -> Self {
-        Self {
-            size: size.max(Vec2::splat(1e-4)),
-            pos: Vec2::ZERO,
-            rot: Rot::ZERO,
-            vel: Vec2::ZERO,
-            ang_vel: 0.0,
-            density: 1.0,
-            explicit_mass: None,
-            explicit_inertia: None,
-            restitution: Restitution::default(),
-            friction: Friction::default(),
-        }
-    }
-
-    pub fn from_wh(width: f32, height: f32) -> Self {
-        Self::new(Vec2::new(width, height))
-    }
-
-    pub fn pos(mut self, pos: Vec2) -> Self {
-        self.pos = pos;
-        self
-    }
-
-    pub fn rot(mut self, rot: Rot) -> Self {
-        self.rot = rot;
-        self
-    }
-
-    pub fn vel(mut self, vel: Vec2) -> Self {
-        self.vel = vel;
-        self
-    }
-
-    pub fn ang_vel(mut self, ang_vel: f32) -> Self {
-        self.ang_vel = ang_vel;
-        self
-    }
-
-    pub fn density(mut self, density: f32) -> Self {
-        self.density = density.max(1e-4);
-        self
-    }
-
-    pub fn mass(mut self, mass: f32) -> Self {
-        self.explicit_mass = Some(mass);
-        self
-    }
-
-    pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
-        self.explicit_inertia = Some(inertia);
-        self
-    }
-
-    pub fn restitution(mut self, e: f32) -> Self {
-        self.restitution = Restitution(e);
-        self
-    }
-
-    pub fn friction(mut self, friction: Friction) -> Self {
-        self.friction = friction;
-        self
-    }
-
-    pub fn friction_coeff(mut self, mu: f32) -> Self {
-        self.friction = Friction::coefficient(mu);
-        self
-    }
-
-    pub fn build(self) -> DynamicBoxBundle {
-        let mass_val = self
-            .explicit_mass
-            .unwrap_or(self.size.x * self.size.y * self.density);
-        let inertia = self
-            .explicit_inertia
-            .unwrap_or_else(|| MomentOfInertia::for_box(mass_val, self.size));
-        let prev_pos = self.pos - self.vel * DEFAULT_SUB_DT;
-        let prev_rot = self
-            .rot
-            .mul(Rot::from_angle(-self.ang_vel * DEFAULT_SUB_DT))
-            .normalize();
-
-        DynamicBoxBundle {
-            marker: DynamicBody,
-            pos: Pos(self.pos),
-            prev_pos: PrevPos(prev_pos),
-            rot: self.rot,
-            prev_rot: PrevRot(prev_rot),
-            vel: Vel(self.vel),
-            pre_solve_vel: PreSolveVel(self.vel),
-            ang_vel: AngVel(self.ang_vel),
-            pre_solve_ang_vel: PreSolveAngVel(self.ang_vel),
-            mass: Mass(mass_val),
-            inertia,
-            collider: BoxCollider::from_size(self.size),
-            restitution: self.restitution,
-            friction: self.friction,
-            aabb: Aabb::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub struct StaticBoxBuilder {
-    size: Vec2,
-    pos: Vec2,
-    rot: Rot,
-    restitution: Restitution,
-    friction: Friction,
-}
-
-impl StaticBoxBuilder {
-    pub fn new(size: Vec2) -> Self {
-        Self {
-            size: size.max(Vec2::splat(1e-4)),
-            pos: Vec2::ZERO,
-            rot: Rot::ZERO,
-            restitution: Restitution::default(),
-            friction: Friction::default(),
-        }
-    }
-
-    pub fn from_wh(width: f32, height: f32) -> Self {
-        Self::new(Vec2::new(width, height))
-    }
-
-    pub fn pos(mut self, pos: Vec2) -> Self {
-        self.pos = pos;
-        self
-    }
-
-    pub fn rot(mut self, rot: Rot) -> Self {
-        self.rot = rot;
-        self
-    }
-
-    pub fn restitution(mut self, e: f32) -> Self {
-        self.restitution = Restitution(e);
-        self
-    }
-
-    pub fn friction(mut self, friction: Friction) -> Self {
-        self.friction = friction;
-        self
-    }
-
-    pub fn friction_coeff(mut self, mu: f32) -> Self {
-        self.friction = Friction::coefficient(mu);
-        self
-    }
-
-    pub fn build(self) -> StaticBoxBundle {
-        StaticBoxBundle {
-            marker: StaticBody,
-            pos: Pos(self.pos),
-            rot: self.rot,
-            collider: BoxCollider::from_size(self.size),
-            restitution: self.restitution,
-            friction: self.friction,
-            aabb: Aabb::default(),
-        }
-    }
-}
-```
-
-再打开上一章写好的 `src/debug.rs`，在顶部导入 `Friction`，给 `BodySnapshot`、`PhysicsSnapshot` 的存取逻辑以及鼠标弹弓补上摩擦系数字段（完成后即可运行一次 `cargo check` 校验编译）：
-
-**📄 文件：`my_xpbd/src/debug.rs`（在顶部 `use crate::{ ... };` 中导入 `Friction`）**
-<!-- @step file="src/debug.rs" action="replace_between" start="use crate::{" end="};" -->
-```rust
-use crate::{
-    builders::{DynamicBoxBuilder, DynamicCircleBuilder},
-    collision::update_aabbs,
-    components::{
-        Aabb, AngVel, BoxCollider, CircleCollider, Collider, DynamicBody, Friction, Gravity, Mass,
-        MomentOfInertia, PhysicsPaused, PhysicsStepOnce, Pos, PreSolveAngVel, PreSolveVel, PrevPos,
-        Restitution, StaticBody, SubstepCount, Vel,
-    },
-    integrator::sync_transforms,
-    rotation::{PrevRot, Rot},
-    solver::Contacts,
-};
-```
-
-**📄 文件：`my_xpbd/src/debug.rs`（更新 `pub struct BodySnapshot`，新增 `pub friction: Friction`）**
-<!-- @step file="src/debug.rs" action="replace_item" item="struct BodySnapshot" -->
-```rust
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BodySnapshot {
-    pub is_static: bool,
-    pub pos: Vec2,
-    pub prev_pos: Vec2,
-    pub rot: Rot,
-    pub prev_rot: Rot,
-    pub vel: Vec2,
-    pub pre_solve_vel: Vec2,
-    pub ang_vel: f32,
-    pub pre_solve_ang_vel: f32,
-    pub mass: f32,
-    pub inertia: f32,
-    pub restitution: f32,
-    pub friction: Friction,
-    pub collider: Collider,
-    pub color_rgba: Option<[f32; 4]>,
-}
-```
-
-**📄 文件：`my_xpbd/src/debug.rs`（更新 `impl PhysicsSnapshot` 以保存与还原 `friction`）**
-<!-- @step file="src/debug.rs" action="replace_item" item="impl PhysicsSnapshot" -->
-```rust
-impl PhysicsSnapshot {
-    pub fn capture(world: &mut World) -> Self {
-        let gravity = world.get_resource::<Gravity>().copied().unwrap_or_default().0;
-        let substeps = world
-            .get_resource::<SubstepCount>()
-            .copied()
-            .unwrap_or_default()
-            .0;
-
-        let mut entity_list: Vec<(Entity, BodySnapshot)> = Vec::new();
-        let raw_entities: Vec<Entity> = {
-            let mut q = world.query_filtered::<Entity, With<Pos>>();
-            q.iter(world).collect()
-        };
-
-        for entity in raw_entities {
-            let col = world.get::<Collider>(entity);
-            let circle = world.get::<CircleCollider>(entity);
-            let rbox = world.get::<BoxCollider>(entity);
-            let Some(collider) = Collider::resolve(col, circle, rbox) else {
-                continue;
-            };
-
-            let pos = world.get::<Pos>(entity).copied().unwrap_or_default().0;
-            let prev_pos = world.get::<PrevPos>(entity).map_or(pos, |p| p.0);
-            let rot = world.get::<Rot>(entity).copied().unwrap_or(Rot::ZERO);
-            let prev_rot = world.get::<PrevRot>(entity).map_or(rot, |r| r.0);
-            let vel = world.get::<Vel>(entity).map_or(Vec2::ZERO, |v| v.0);
-            let pre_solve_vel = world.get::<PreSolveVel>(entity).map_or(vel, |v| v.0);
-            let ang_vel = world.get::<AngVel>(entity).map_or(0.0, |w| w.0);
-            let pre_solve_ang_vel = world.get::<PreSolveAngVel>(entity).map_or(ang_vel, |w| w.0);
-            let mass_opt = world.get::<Mass>(entity).copied();
-            let is_static =
-                world.get::<StaticBody>(entity).is_some() || mass_opt.is_none_or(|m| m.inv() == 0.0);
-            let mass = mass_opt.map_or(0.0, |m| m.0);
-            let inertia = world.get::<MomentOfInertia>(entity).map_or(0.0, |i| i.0);
-            let restitution = world
-                .get::<Restitution>(entity)
-                .copied()
-                .unwrap_or_default()
-                .0;
-            let friction = world
-                .get::<Friction>(entity)
-                .copied()
-                .unwrap_or_default();
-
-            let color_rgba = world
-                .get::<MeshMaterial2d<ColorMaterial>>(entity)
-                .and_then(|mat_handle| {
-                    world
-                        .get_resource::<Assets<ColorMaterial>>()
-                        .and_then(|assets| assets.get(&mat_handle.0))
-                        .map(|mat| mat.color.to_srgba().to_f32_array())
-                });
-
-            entity_list.push((
-                entity,
-                BodySnapshot {
-                    is_static,
-                    pos,
-                    prev_pos,
-                    rot,
-                    prev_rot,
-                    vel,
-                    pre_solve_vel,
-                    ang_vel,
-                    pre_solve_ang_vel,
-                    mass,
-                    inertia,
-                    restitution,
-                    friction,
-                    collider,
-                    color_rgba,
-                },
-            ));
-        }
-
-        entity_list.sort_by_key(|(e, _)| e.to_bits());
-
-        Self {
-            gravity,
-            substeps,
-            bodies: entity_list.into_iter().map(|(_, b)| b).collect(),
-        }
-    }
-
-    pub fn restore(&self, world: &mut World) {
-        world.insert_resource(Gravity(self.gravity));
-        world.insert_resource(SubstepCount(self.substeps.max(1)));
-        if let Some(mut contacts) = world.get_resource_mut::<Contacts>() {
-            contacts.0.clear();
-        }
-
-        let to_despawn: Vec<Entity> = {
-            let mut q = world.query_filtered::<Entity, Or<(
-                With<Pos>,
-                With<CircleCollider>,
-                With<BoxCollider>,
-                With<Collider>,
-            )>>();
-            q.iter(world).collect()
-        };
-        for entity in to_despawn {
-            let _ = world.despawn(entity);
-        }
-
-        let has_render_assets = world.contains_resource::<Assets<Mesh>>()
-            && world.contains_resource::<Assets<ColorMaterial>>();
-
-        for b in &self.bodies {
-            let mut entity_mut = if b.is_static {
-                world.spawn((
-                    StaticBody,
-                    Pos(b.pos),
-                    b.rot,
-                    Restitution(b.restitution),
-                    b.friction,
-                    Aabb::default(),
-                    Transform {
-                        translation: b.pos.extend(0.0),
-                        rotation: Quat::from(b.rot),
-                        ..default()
-                    },
-                ))
-            } else {
-                world.spawn((
-                    (
-                        DynamicBody,
-                        Pos(b.pos),
-                        PrevPos(b.prev_pos),
-                        b.rot,
-                        PrevRot(b.prev_rot),
-                        Vel(b.vel),
-                        PreSolveVel(b.pre_solve_vel),
-                    ),
-                    (
-                        AngVel(b.ang_vel),
-                        PreSolveAngVel(b.pre_solve_ang_vel),
-                        Mass(b.mass),
-                        MomentOfInertia(b.inertia),
-                        Restitution(b.restitution),
-                        b.friction,
-                        Aabb::default(),
-                        Transform {
-                            translation: b.pos.extend(0.0),
-                            rotation: Quat::from(b.rot),
-                            ..default()
-                        },
-                    ),
-                ))
-            };
-
-            match b.collider {
-                Collider::Circle { radius } => {
-                    entity_mut.insert(CircleCollider::new(radius));
-                }
-                Collider::Box { size } => {
-                    entity_mut.insert(BoxCollider::from_size(size));
-                }
-            }
-
-            let entity = entity_mut.id();
-
-            if has_render_assets {
-                let rgba = b.color_rgba.unwrap_or(if b.is_static {
-                    [0.28, 0.33, 0.42, 1.0]
-                } else {
-                    [0.22, 0.74, 0.97, 1.0]
-                });
-                let mesh_handle = {
-                    let mut meshes = world.resource_mut::<Assets<Mesh>>();
-                    match b.collider {
-                        Collider::Circle { radius } => meshes.add(Circle::new(radius)),
-                        Collider::Box { size } => meshes.add(Rectangle::new(size.x, size.y)),
-                    }
-                };
-                let mat_handle = {
-                    let mut mats = world.resource_mut::<Assets<ColorMaterial>>();
-                    mats.add(Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3]))
-                };
-                world
-                    .entity_mut(entity)
-                    .insert((Mesh2d(mesh_handle), MeshMaterial2d(mat_handle)));
-            }
-        }
-
-        let _ = world.run_system_cached(update_aabbs);
-        let _ = world.run_system_cached(sync_transforms);
-    }
-
-    pub fn to_json(&self) -> Result<String, serde_json::Error> {
-        serde_json::to_string_pretty(self)
-    }
-
-    pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
-        serde_json::from_str(json)
-    }
-
-    pub fn save_to_file(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
-        let json = self
-            .to_json()
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
-        std::fs::write(path, json)
-    }
-
-    pub fn load_from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
-        let json = std::fs::read_to_string(path)?;
-        Self::from_json(&json)
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
-    }
-}
-```
-
-**📄 文件：`my_xpbd/src/debug.rs`（更新 `fn debug_mouse_slingshot`，为弹射物附带默认摩擦系数）**
-<!-- @step file="src/debug.rs" action="replace_item" item="fn debug_mouse_slingshot" check="compile" -->
-```rust
-#[allow(clippy::too_many_arguments)]
-fn debug_mouse_slingshot(
-    mut commands: Commands,
-    config: Res<DebugGizmoConfig>,
-    mouse: Option<Res<ButtonInput<MouseButton>>>,
-    windows: Query<&Window>,
-    cameras: Query<(&Camera, &GlobalTransform)>,
-    mut meshes: Option<ResMut<Assets<Mesh>>>,
-    mut materials: Option<ResMut<Assets<ColorMaterial>>>,
-    mut slingshot: ResMut<SlingshotState>,
-) {
-    if !config.enable_mouse_spawn {
-        return;
-    }
-    let (Some(mouse), Some(meshes), Some(materials)) = (mouse, meshes.as_mut(), materials.as_mut())
-    else {
-        return;
-    };
-    let (Ok(window), Ok((camera, cam_transform))) = (windows.single(), cameras.single()) else {
-        return;
-    };
-
-    let world_pos = window
-        .cursor_position()
-        .and_then(|cursor| camera.viewport_to_world_2d(cam_transform, cursor).ok());
-    slingshot.cursor_world = world_pos;
-
-    let Some(pos) = world_pos else {
-        return;
-    };
-
-    if mouse.just_pressed(MouseButton::Left) {
-        slingshot.left_drag_start = Some(pos);
-    }
-    if mouse.just_released(MouseButton::Left)
-        && let Some(start) = slingshot.left_drag_start.take()
-    {
-        let launch_vel = (start - pos) * 3.5;
-        let radius = 0.35;
-        commands.spawn((
-            Mesh2d(meshes.add(Circle::new(radius))),
-            MeshMaterial2d(materials.add(Color::srgb(0.25, 0.82, 0.96))),
-            Transform::from_translation(start.extend(0.0)),
-            DynamicCircleBuilder::new(radius)
-                .pos(start)
-                .vel(launch_vel)
-                .restitution(0.55)
-                .friction_coeff(0.45)
-                .build(),
-        ));
-    }
-
-    if mouse.just_pressed(MouseButton::Right) {
-        slingshot.right_drag_start = Some(pos);
-    }
-    if mouse.just_released(MouseButton::Right)
-        && let Some(start) = slingshot.right_drag_start.take()
-    {
-        let launch_vel = (start - pos) * 3.5;
-        let size = Vec2::new(0.75, 0.55);
-        commands.spawn((
-            Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
-            MeshMaterial2d(materials.add(Color::srgb(0.98, 0.62, 0.24))),
-            Transform::from_translation(start.extend(0.0)),
-            DynamicBoxBuilder::new(size)
-                .pos(start)
-                .rot(Rot::from_degrees(18.0))
-                .vel(launch_vel)
-                .ang_vel(1.5)
-                .restitution(0.35)
-                .friction_coeff(0.5)
-                .build(),
-        ));
-    }
-}
-```
-````
+摩擦力由一对接触表面共同决定，我们在 `Friction::combine(a, b)` 中先采用最简洁的非负算术平均值（本章末尾的“延伸视野”会进一步探讨冰面与橡胶相撞时各主流引擎的进阶合成规则）。借着 [Bevy 0.20](https://bevyengine.org/) 的 `#[require(Friction)]` 自动补全机制，现有代码不用改半行构建器就能直接进入核心摩擦求解器的编写！
 
 ---
 
@@ -954,9 +171,9 @@ $$w_{a,t} = m_a^{-1} + I_a^{-1} (\mathbf{r}_a \times \mathbf{t})^2, \qquad w_{b,
 
 ### 2. 第一版尝试（v1）：像 Johan 原版草稿一样“无条件抹平切向滑移”
 
-先别急着一步到位写复杂判据！新建 `src/friction.rs`，先把三个二维刚体辅助函数抽离进来，并写出一个仅有十几行核心逻辑的**第一版无限静摩擦原型 `solve_infinite_friction_v1`**——只要检测到切向滑移 $s > 0$，就不问青红皂白把两个接触点拉回对齐：
+先别急着一步到位写复杂判据！新建 `src/friction.rs`，先把三个通用二维刚体接触辅助函数（`cross_2d`、`contact_velocity`、`generalized_inverse_mass`）与位置状态切片 `FrictionBodyPos` 放进来：
 
-**📄 文件：`my_xpbd/src/friction.rs`（新建文件：敲入二维辅助函数与第一版 `solve_infinite_friction_v1`）**
+**📄 文件：`my_xpbd/src/friction.rs`（新建文件：写入二维刚体接触辅助函数与 `FrictionBodyPos`）**
 <!-- @step file="src/friction.rs" action="write" -->
 ```rust
 use bevy::prelude::*;
@@ -993,7 +210,13 @@ pub struct FrictionBodyPos {
     pub inv_mass: f32,
     pub inv_inertia: f32,
 }
+```
 
+紧接着在 `src/friction.rs` 末尾追加**第一版无限静摩擦原型 `solve_infinite_friction_v1`**——只要检测到切向滑移 $s > 0$，就不问青红皂白把两个接触点拉回对齐：
+
+**📄 文件：`my_xpbd/src/friction.rs`（在文件末尾追加第一版 `solve_infinite_friction_v1`）**
+<!-- @step file="src/friction.rs" action="append" -->
+```rust
 /// 第一版尝试（v1）：无条件把切向滑移拉回零（Johan 原版第 7 篇草稿的“无限摩擦”模型）。
 pub fn solve_infinite_friction_v1(
     body_a: &mut FrictionBodyPos,
@@ -1034,115 +257,116 @@ pub fn solve_infinite_friction_v1(
 }
 ```
 
-同步打开 `src/lib.rs`，导出 `pub mod friction; pub use friction::*;` 并在 `NewtonPlugin::build` 中补上 `.register_type::<Friction>()`（此时 `v1` 模块即可独立通过 `cargo check` 编译）：
+同步打开 `src/lib.rs`，导出 `pub mod friction; pub use friction::*;` 并在 `NewtonPlugin::build` 中补上 `.register_type::<Friction>()`（未改动的第 6 章反射与调度代码已折叠；此时 `v1` 模块即可通过 `cargo check` 编译）：
 
-**📄 文件：`my_xpbd/src/lib.rs`（导出 `friction` 模块并注册 `Friction` 反射后的完整文件）**
+**📄 文件：`my_xpbd/src/lib.rs`（导出 `friction` 模块并注册 `Friction` 类型反射）**
 <!-- @step file="src/lib.rs" action="write" check="compile" -->
 ```rust
-use bevy::{ecs::schedule::ScheduleBuildSettings, prelude::*};
-
-pub mod builders;
-pub mod collision;
-pub mod components;
+# use bevy::{ecs::schedule::ScheduleBuildSettings, prelude::*};
+#
+# pub mod builders;
+# pub mod collision;
+# pub mod components;
 pub mod debug;
 pub mod friction;
-pub mod integrator;
-pub mod rotation;
-pub mod solver;
-
-pub use builders::*;
-pub use collision::*;
-pub use components::*;
+# pub mod integrator;
+# pub mod rotation;
+# pub mod solver;
+#
+# pub use builders::*;
+# pub use collision::*;
+# pub use components::*;
 pub use debug::*;
 pub use friction::*;
-pub use integrator::*;
-pub use rotation::*;
-pub use solver::*;
-
-pub const DELTA_TIME: f32 = 1.0 / 60.0;
-pub const DEFAULT_SUBSTEPS: u32 = 12;
-
-#[derive(Debug, Default)]
-pub struct NewtonPlugin;
-
+# pub use integrator::*;
+# pub use rotation::*;
+# pub use solver::*;
+#
+# pub const DELTA_TIME: f32 = 1.0 / 60.0;
+# pub const DEFAULT_SUBSTEPS: u32 = 12;
+#
+# #[derive(Debug, Default)]
+# pub struct NewtonPlugin;
+#
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
-        app.register_type::<Pos>()
-            .register_type::<PrevPos>()
-            .register_type::<Rot>()
-            .register_type::<PrevRot>()
-            .register_type::<Vel>()
-            .register_type::<PreSolveVel>()
-            .register_type::<AngVel>()
-            .register_type::<PreSolveAngVel>()
-            .register_type::<Mass>()
-            .register_type::<MomentOfInertia>()
+        // ...（第 6 章其余反射注册与调度管线不变，仅补上 Friction 反射，点击 👁️ 展开）...
+#         app.register_type::<Pos>()
+#             .register_type::<PrevPos>()
+#             .register_type::<Rot>()
+#             .register_type::<PrevRot>()
+#             .register_type::<Vel>()
+#             .register_type::<PreSolveVel>()
+#             .register_type::<AngVel>()
+#             .register_type::<PreSolveAngVel>()
+#             .register_type::<Mass>()
+#             .register_type::<MomentOfInertia>()
             .register_type::<Restitution>()
             .register_type::<Friction>()
-            .register_type::<CircleCollider>()
-            .register_type::<BoxCollider>()
-            .register_type::<Collider>()
-            .register_type::<Aabb>()
-            .register_type::<DynamicBody>()
-            .register_type::<StaticBody>()
-            .register_type::<Gravity>()
-            .register_type::<SubstepCount>()
-            .register_type::<SubstepDt>()
-            .register_type::<PhysicsPaused>()
-            .register_type::<PhysicsStepOnce>();
-
-        app.init_resource::<Gravity>()
-            .init_resource::<SubstepCount>()
-            .init_resource::<SubstepDt>()
-            .init_resource::<PhysicsPaused>()
-            .init_resource::<PhysicsStepOnce>()
-            .init_resource::<CollisionPairs>()
-            .init_resource::<Contacts>()
-            .insert_resource(Time::<Fixed>::from_seconds(DELTA_TIME as f64));
-
-        let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
-        substep_schedule.set_build_settings(ScheduleBuildSettings::default());
-        substep_schedule.configure_sets(
-            (
-                SubstepSet::Integrate,
-                SubstepSet::SolvePositions,
-                SubstepSet::UpdateVelocities,
-                SubstepSet::SolveVelocities,
-            )
-                .chain(),
-        );
-        substep_schedule.add_systems(integrate.in_set(SubstepSet::Integrate));
-        substep_schedule.add_systems(solve_positions.in_set(SubstepSet::SolvePositions));
-        substep_schedule.add_systems(update_velocities.in_set(SubstepSet::UpdateVelocities));
-        substep_schedule.add_systems(solve_velocities.in_set(SubstepSet::SolveVelocities));
-        app.add_schedule(substep_schedule);
-
-        app.configure_sets(
-            FixedUpdate,
-            (
-                PhysicsSet::Broadphase,
-                PhysicsSet::Substeps,
-                PhysicsSet::SyncTransforms,
-            )
-                .chain()
-                .run_if(physics_should_run),
-        );
-        app.add_systems(
-            FixedUpdate,
-            (update_aabbs, collect_collision_pairs)
-                .chain()
-                .in_set(PhysicsSet::Broadphase),
-        );
-        app.add_systems(
-            FixedUpdate,
-            run_substep_schedule.in_set(PhysicsSet::Substeps),
-        );
-        app.add_systems(
-            FixedUpdate,
-            (sync_transforms, consume_step_once)
-                .chain()
-                .in_set(PhysicsSet::SyncTransforms),
-        );
+#             .register_type::<CircleCollider>()
+#             .register_type::<BoxCollider>()
+#             .register_type::<Collider>()
+#             .register_type::<Aabb>()
+#             .register_type::<DynamicBody>()
+#             .register_type::<StaticBody>()
+#             .register_type::<Gravity>()
+#             .register_type::<SubstepCount>()
+#             .register_type::<SubstepDt>()
+#             .register_type::<PhysicsPaused>()
+#             .register_type::<PhysicsStepOnce>();
+#
+#         app.init_resource::<Gravity>()
+#             .init_resource::<SubstepCount>()
+#             .init_resource::<SubstepDt>()
+#             .init_resource::<PhysicsPaused>()
+#             .init_resource::<PhysicsStepOnce>()
+#             .init_resource::<CollisionPairs>()
+#             .init_resource::<Contacts>()
+#             .insert_resource(Time::<Fixed>::from_seconds(DELTA_TIME as f64));
+#
+#         let mut substep_schedule = Schedule::new(PhysicsSubstepSchedule);
+#         substep_schedule.set_build_settings(ScheduleBuildSettings::default());
+#         substep_schedule.configure_sets(
+#             (
+#                 SubstepSet::Integrate,
+#                 SubstepSet::SolvePositions,
+#                 SubstepSet::UpdateVelocities,
+#                 SubstepSet::SolveVelocities,
+#             )
+#                 .chain(),
+#         );
+#         substep_schedule.add_systems(integrate.in_set(SubstepSet::Integrate));
+#         substep_schedule.add_systems(solve_positions.in_set(SubstepSet::SolvePositions));
+#         substep_schedule.add_systems(update_velocities.in_set(SubstepSet::UpdateVelocities));
+#         substep_schedule.add_systems(solve_velocities.in_set(SubstepSet::SolveVelocities));
+#         app.add_schedule(substep_schedule);
+#
+#         app.configure_sets(
+#             FixedUpdate,
+#             (
+#                 PhysicsSet::Broadphase,
+#                 PhysicsSet::Substeps,
+#                 PhysicsSet::SyncTransforms,
+#             )
+#                 .chain()
+#                 .run_if(physics_should_run),
+#         );
+#         app.add_systems(
+#             FixedUpdate,
+#             (update_aabbs, collect_collision_pairs)
+#                 .chain()
+#                 .in_set(PhysicsSet::Broadphase),
+#         );
+#         app.add_systems(
+#             FixedUpdate,
+#             run_substep_schedule.in_set(PhysicsSet::Substeps),
+#         );
+#         app.add_systems(
+#             FixedUpdate,
+#             (sync_transforms, consume_step_once)
+#                 .chain()
+#                 .in_set(PhysicsSet::SyncTransforms),
+#         );
     }
 }
 ```
@@ -1164,7 +388,7 @@ let impulse = dl * normal;
 在前 6 章里，用 `dl * normal` 推开两个重叠刚体之后，局部变量 `dl` 就直接丢弃了。但在 XPBD 中，累计的法向位置拉格朗日乘子 $\lambda_n = \sum \text{dl}$（单位 $\text{kg}\cdot\text{m} = \text{N}\cdot\text{s}^2$）与真实法向支持力满足 $F_n = \lambda_n / \Delta t_{\text{sub}}^2$！将 $|F_t| \le \mu_s F_n$ 两边同乘 $\Delta t_{\text{sub}}^2$，步长平方直接约掉，库仑静摩擦锥判据化简为极简形式：
 $$\Delta \lambda_t \le \mu_s \lambda_n$$
 
-一分钱额外计算都不用花！我们先把 `src/friction.rs` 中的 `solve_infinite_friction_v1` 重构为正式版 **`solve_static_friction`（v2）**——注意看，核心改动仅仅是传入静摩擦预算 `max_static_impulse`（即 $\mu_s \lambda_n$）并套上一道 `if` 闸门：
+一分钱额外计算都不用花！我们把 `src/friction.rs` 中的 `solve_infinite_friction_v1` 重构为正式版 **`solve_static_friction`（v2）**——注意看，核心改动仅仅是传入静摩擦预算 `max_static_impulse`（即 $\mu_s \lambda_n$）并套上一道 `if` 闸门：
 
 **📄 文件：`my_xpbd/src/friction.rs`（将 `fn solve_infinite_friction_v1` 重构替换为正式版 `pub fn solve_static_friction`）**
 <!-- @step file="src/friction.rs" action="replace_item" item="fn solve_infinite_friction_v1" check="compile" -->
@@ -1254,7 +478,7 @@ pub fn solve_static_friction(
 
 不过，如果你现在只跑 `v2` 的 `solve_static_friction`，会立刻看到一个有趣的“半成品”现象：在 $85^\circ$ 峭壁上，木箱终于不再悬空粘死、干脆利落地脱钩下落了；但在中等摩擦的金属坡（比如坡角 $25^\circ$、$\mu_s = 0.25 < \tan 25^\circ \approx 0.466$）上，**木箱一旦冲破静摩擦锥走了 `else { 0.0 }` 分支，滑下山坡的速度竟然跟 $\mu = 0.0$ 的冰面一模一样快**！
 
-原因不言自明：位置层放手之后，滑动途中的持续动摩擦阻尼还没上岗呢。我们马上进入 Step 3 完成第三版拼图！
+原因不言自明：位置层放手之后，滑动途中的持续动摩擦阻尼还没上岗呢。我们马上进入 Step 3 完成第三块拼图！
 
 ---
 
@@ -1334,20 +558,20 @@ pub fn solve_dynamic_friction(
 ### 2. 升级 `SolvedContact` 并把静/动摩擦接入 `src/solver.rs`
 
 现在打开 `src/solver.rs` 完成全套求解器接线：
-1. 在文件顶部导入 `serde::{Deserialize, Serialize}` 与 `crate::friction::{ ... }`，并删掉原先留在 `src/solver.rs` 里的三处重复辅助函数（`cross_2d`、`contact_velocity`、`generalized_inverse_mass` 已统一移入 `src/friction.rs`）；
+1. 在文件顶部导入 `serde::{Deserialize, Serialize}` 与 `crate::friction::{ ... }`，并删掉原先留在 `src/solver.rs` 里的三处重复辅助函数（已统一移入 `src/friction.rs`）；
 2. 给第 6 章的 `SolvedContact` 补上保存法向与切向位置乘子的 `normal_lambda` 与 `tangent_lambda` 字段；
 3. 在 `solve_positions` 中按法向载荷权重算出接触质心锚点 `weighted_lra` / `weighted_lrb`（这样平放的对称木箱两个底角受力相等时，静摩擦作用在正中心，绝不会歪斜偏转！），调用 `solve_static_friction` 并把每个接触点的 `normal_lambda` 存入 `SolvedContact`；
 4. 在 `solve_velocities` 中先用 `total_ln` 与载荷加权质心调用 `solve_dynamic_friction` 刹减切向滑速，再做法向弹性恢复（`Restitution`）。
 
-按顺序在 `src/solver.rs` 中完成以下更新：
+按顺序在 `src/solver.rs` 中完成以下更新（未改动的第 5 章法向投影与弹性恢复代码已折叠，点击右上角 `👁️` 可展开完整函数）：
 
-**📄 文件：`my_xpbd/src/solver.rs`（在顶部第 1 行 `use bevy::...` 下方插入 `serde` 导入，并更新 `use crate::{ ... };` 与移除已迁入 `src/friction.rs` 的三个辅助函数）**
+**📄 文件：`my_xpbd/src/solver.rs`（在顶部第 1 行 `use bevy::...` 下方插入 `serde` 导入）**
 <!-- @step file="src/solver.rs" action="insert_after" anchor="use bevy::" -->
 ```rust
 use serde::{Deserialize, Serialize};
 ```
 
-**📄 文件：`my_xpbd/src/solver.rs`（替换顶部 `use crate::{ ... };` 导入列表）**
+**📄 文件：`my_xpbd/src/solver.rs`（替换顶部 `use crate::{ ... };` 导入列表，引入 `friction` 模块）**
 <!-- @step file="src/solver.rs" action="replace_between" start="use crate::{" end="};" -->
 ```rust
 use crate::{
@@ -1364,7 +588,6 @@ use crate::{
     },
     rotation::{PrevRot, Rot},
 };
-
 ```
 
 顺手从 `my_xpbd/src/solver.rs` 顶部删掉已移入 `src/friction.rs` 的 `cross_2d`、`contact_velocity` 与 `generalized_inverse_mass` 三处旧函数定义：
@@ -1392,206 +615,209 @@ pub struct SolvedContact {
 **📄 文件：`my_xpbd/src/solver.rs`（替换 `pub fn solve_positions`，接入载荷加权质心静摩擦）**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_positions" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn solve_positions(
     pairs: Res<CollisionPairs>,
     mut contacts: ResMut<Contacts>,
     mut bodies: Query<(
-        &mut Pos,
-        Option<&PrevPos>,
-        Option<&mut Rot>,
-        Option<&PrevRot>,
-        Option<&Mass>,
-        Option<&MomentOfInertia>,
-        Option<&Friction>,
-        Option<&StaticBody>,
-        Option<&Collider>,
-        Option<&CircleCollider>,
-        Option<&BoxCollider>,
+        // ...（在刚体查询元组中加入 Option<&PrevPos>, Option<&PrevRot>, Option<&Friction>，点击 👁️ 展开）...
+#         &mut Pos,
+#         Option<&PrevPos>,
+#         Option<&mut Rot>,
+#         Option<&PrevRot>,
+#         Option<&Mass>,
+#         Option<&MomentOfInertia>,
+#         Option<&Friction>,
+#         Option<&StaticBody>,
+#         Option<&Collider>,
+#         Option<&CircleCollider>,
+#         Option<&BoxCollider>,
     )>,
 ) {
     contacts.0.clear();
 
     for &(entity_a, entity_b) in &pairs.0 {
-        if entity_a == entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
-            continue;
-        };
-        let Some(shape_a) = Collider::resolve(a.8, a.9, a.10) else {
-            continue;
-        };
-        let Some(shape_b) = Collider::resolve(b.8, b.9, b.10) else {
-            continue;
-        };
-
-        let rot_a_val = a.2.as_deref().copied().unwrap_or(Rot::ZERO);
-        let rot_b_val = b.2.as_deref().copied().unwrap_or(Rot::ZERO);
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.7, a.4, a.5, a.2.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.7, b.4, b.5, b.2.is_some());
-        if inv_mass_a + inv_mass_b <= 0.0 {
-            continue;
-        }
-
-        let Some(manifold) =
-            collide_shapes(a.0.0, rot_a_val, shape_a, b.0.0, rot_b_val, shape_b)
-        else {
-            continue;
-        };
-
+        // ...（窄相碰撞检测与逆质量检查保持不变，点击 👁️ 展开）...
+#         if entity_a == entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+#             continue;
+#         };
+#         let Some(shape_a) = Collider::resolve(a.8, a.9, a.10) else {
+#             continue;
+#         };
+#         let Some(shape_b) = Collider::resolve(b.8, b.9, b.10) else {
+#             continue;
+#         };
+#
+#         let rot_a_val = a.2.as_deref().copied().unwrap_or(Rot::ZERO);
+#         let rot_b_val = b.2.as_deref().copied().unwrap_or(Rot::ZERO);
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.7, a.4, a.5, a.2.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.7, b.4, b.5, b.2.is_some());
+#         if inv_mass_a + inv_mass_b <= 0.0 {
+#             continue;
+#         }
+#
+#         let Some(manifold) =
+#             collide_shapes(a.0.0, rot_a_val, shape_a, b.0.0, rot_b_val, shape_b)
+#         else {
+#             continue;
+#         };
+#
         let normal = manifold.normal;
         let combined_friction = Friction::combine(
             a.6.copied().unwrap_or_default(),
             b.6.copied().unwrap_or_default(),
         );
 
-        let pt_count = manifold.points.len();
-        let mut local_anchors: Vec<(Vec2, Vec2, f32)> = Vec::with_capacity(pt_count);
-        for cp in &manifold.points {
-            let surface_ra = cp.r_a + normal * (0.5 * cp.penetration);
-            let surface_rb = cp.r_b - normal * (0.5 * cp.penetration);
-            local_anchors.push((
-                rot_a_val.inv().rotate_vec(surface_ra),
-                rot_b_val.inv().rotate_vec(surface_rb),
-                cp.penetration,
-            ));
-        }
-
-        let mut f_body_a = FrictionBodyPos {
-            pos: a.0.0,
-            prev_pos: a.1.map_or(a.0.0, |p| p.0),
-            rot: rot_a_val,
-            prev_rot: a.3.map_or(rot_a_val, |r| r.0),
-            inv_mass: inv_mass_a,
-            inv_inertia: inv_inertia_a,
-        };
-        let mut f_body_b = FrictionBodyPos {
-            pos: b.0.0,
-            prev_pos: b.1.map_or(b.0.0, |p| p.0),
-            rot: rot_b_val,
-            prev_rot: b.3.map_or(rot_b_val, |r| r.0),
-            inv_mass: inv_mass_b,
-            inv_inertia: inv_inertia_b,
-        };
-
-        let mut point_normal_lambdas = vec![0.0f32; pt_count];
-        let mut point_tangent_lambdas = vec![0.0f32; pt_count];
-        let mut total_normal_lambda = 0.0f32;
-        let mut total_tangent_lambda = 0.0f32;
-
-        let micro_passes = if combined_friction.static_coeff > 0.0 || pt_count > 1 {
-            4
-        } else {
-            1
-        };
-
+#         let pt_count = manifold.points.len();
+#         let mut local_anchors: Vec<(Vec2, Vec2, f32)> = Vec::with_capacity(pt_count);
+#         for cp in &manifold.points {
+#             let surface_ra = cp.r_a + normal * (0.5 * cp.penetration);
+#             let surface_rb = cp.r_b - normal * (0.5 * cp.penetration);
+#             local_anchors.push((
+#                 rot_a_val.inv().rotate_vec(surface_ra),
+#                 rot_b_val.inv().rotate_vec(surface_rb),
+#                 cp.penetration,
+#             ));
+#         }
+#
+#         let mut f_body_a = FrictionBodyPos {
+#             pos: a.0.0,
+#             prev_pos: a.1.map_or(a.0.0, |p| p.0),
+#             rot: rot_a_val,
+#             prev_rot: a.3.map_or(rot_a_val, |r| r.0),
+#             inv_mass: inv_mass_a,
+#             inv_inertia: inv_inertia_a,
+#         };
+#         let mut f_body_b = FrictionBodyPos {
+#             pos: b.0.0,
+#             prev_pos: b.1.map_or(b.0.0, |p| p.0),
+#             rot: rot_b_val,
+#             prev_rot: b.3.map_or(rot_b_val, |r| r.0),
+#             inv_mass: inv_mass_b,
+#             inv_inertia: inv_inertia_b,
+#         };
+#
+#         let mut point_normal_lambdas = vec![0.0f32; pt_count];
+#         let mut point_tangent_lambdas = vec![0.0f32; pt_count];
+#         let mut total_normal_lambda = 0.0f32;
+#         let mut total_tangent_lambda = 0.0f32;
+#
+#         let micro_passes = if combined_friction.static_coeff > 0.0 || pt_count > 1 {
+#             4
+#         } else {
+#             1
+#         };
+#
         for _ in 0..micro_passes {
-            if pt_count == 2 {
-                let (lra0, lrb0, _) = local_anchors[0];
-                let (lra1, lrb1, _) = local_anchors[1];
-                let ra0 = f_body_a.rot.rotate_vec(lra0);
-                let rb0 = f_body_b.rot.rotate_vec(lrb0);
-                let ra1 = f_body_a.rot.rotate_vec(lra1);
-                let rb1 = f_body_b.rot.rotate_vec(lrb1);
-
-                let d0 = ((f_body_a.pos + ra0) - (f_body_b.pos + rb0)).dot(normal);
-                let d1 = ((f_body_a.pos + ra1) - (f_body_b.pos + rb1)).dot(normal);
-
-                let rn_a0 = cross_2d(ra0, normal);
-                let rn_b0 = cross_2d(rb0, normal);
-                let rn_a1 = cross_2d(ra1, normal);
-                let rn_b1 = cross_2d(rb1, normal);
-
-                let k00 = inv_mass_a
-                    + inv_mass_b
-                    + inv_inertia_a * rn_a0 * rn_a0
-                    + inv_inertia_b * rn_b0 * rn_b0;
-                let k11 = inv_mass_a
-                    + inv_mass_b
-                    + inv_inertia_a * rn_a1 * rn_a1
-                    + inv_inertia_b * rn_b1 * rn_b1;
-                let k01 = inv_mass_a
-                    + inv_mass_b
-                    + inv_inertia_a * rn_a0 * rn_a1
-                    + inv_inertia_b * rn_b0 * rn_b1;
-
-                let det = k00 * k11 - k01 * k01;
-                let mut dl0 = 0.0f32;
-                let mut dl1 = 0.0f32;
-                let mut solved_block = false;
-
-                if d0 > 0.0 && d1 > 0.0 && det > 1e-10 {
-                    let cand0 = (k11 * d0 - k01 * d1) / det;
-                    let cand1 = (k00 * d1 - k01 * d0) / det;
-                    if cand0 >= 0.0 && cand1 >= 0.0 {
-                        dl0 = cand0;
-                        dl1 = cand1;
-                        solved_block = true;
-                    }
-                }
-                if !solved_block {
-                    if d0 >= d1 && d0 > 0.0 && k00 > 1e-12 {
-                        dl0 = d0 / k00;
-                    } else if d1 > 0.0 && k11 > 1e-12 {
-                        dl1 = d1 / k11;
-                    }
-                }
-
-                let dl_sum = dl0 + dl1;
-                if dl_sum > 0.0 {
-                    let imp0 = dl0 * normal;
-                    let imp1 = dl1 * normal;
-                    let imp_total = imp0 + imp1;
-
-                    f_body_a.pos -= inv_mass_a * imp_total;
-                    f_body_b.pos += inv_mass_b * imp_total;
-
-                    if inv_inertia_a > 0.0 {
-                        let dtheta_a =
-                            -inv_inertia_a * (cross_2d(ra0, imp0) + cross_2d(ra1, imp1));
-                        f_body_a.rot = f_body_a.rot.mul(Rot::from_angle(dtheta_a)).normalize();
-                    }
-                    if inv_inertia_b > 0.0 {
-                        let dtheta_b =
-                            inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
-                        f_body_b.rot = f_body_b.rot.mul(Rot::from_angle(dtheta_b)).normalize();
-                    }
-
-                    point_normal_lambdas[0] += dl0;
-                    point_normal_lambdas[1] += dl1;
-                    total_normal_lambda += dl_sum;
-                }
-            } else if pt_count == 1 {
-                let (local_ra, local_rb, _) = local_anchors[0];
-                let curr_ra = f_body_a.rot.rotate_vec(local_ra);
-                let curr_rb = f_body_b.rot.rotate_vec(local_rb);
-                let depth = ((f_body_a.pos + curr_ra) - (f_body_b.pos + curr_rb)).dot(normal);
-                if depth > 0.0 {
-                    let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, curr_ra, normal);
-                    let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, curr_rb, normal);
-                    let denom = w_a + w_b;
-                    if denom > 1e-12 {
-                        let dl = depth / denom;
-                        let impulse = dl * normal;
-                        f_body_a.pos -= inv_mass_a * impulse;
-                        f_body_b.pos += inv_mass_b * impulse;
-                        if inv_inertia_a > 0.0 {
-                            let dtheta_a = -inv_inertia_a * cross_2d(curr_ra, impulse);
-                            f_body_a.rot = f_body_a.rot.mul(Rot::from_angle(dtheta_a)).normalize();
-                        }
-                        if inv_inertia_b > 0.0 {
-                            let dtheta_b = inv_inertia_b * cross_2d(curr_rb, impulse);
-                            f_body_b.rot = f_body_b.rot.mul(Rot::from_angle(dtheta_b)).normalize();
-                        }
-                        point_normal_lambdas[0] += dl;
-                        total_normal_lambda += dl;
-                    }
-                }
-            }
+            // ...（第 5 章 Catto 双点/单点法向穿透投影保持不变，累计出 point_normal_lambdas 与 total_normal_lambda）...
+#             if pt_count == 2 {
+#                 let (lra0, lrb0, _) = local_anchors[0];
+#                 let (lra1, lrb1, _) = local_anchors[1];
+#                 let ra0 = f_body_a.rot.rotate_vec(lra0);
+#                 let rb0 = f_body_b.rot.rotate_vec(lrb0);
+#                 let ra1 = f_body_a.rot.rotate_vec(lra1);
+#                 let rb1 = f_body_b.rot.rotate_vec(lrb1);
+#
+#                 let d0 = ((f_body_a.pos + ra0) - (f_body_b.pos + rb0)).dot(normal);
+#                 let d1 = ((f_body_a.pos + ra1) - (f_body_b.pos + rb1)).dot(normal);
+#
+#                 let rn_a0 = cross_2d(ra0, normal);
+#                 let rn_b0 = cross_2d(rb0, normal);
+#                 let rn_a1 = cross_2d(ra1, normal);
+#                 let rn_b1 = cross_2d(rb1, normal);
+#
+#                 let k00 = inv_mass_a
+#                     + inv_mass_b
+#                     + inv_inertia_a * rn_a0 * rn_a0
+#                     + inv_inertia_b * rn_b0 * rn_b0;
+#                 let k11 = inv_mass_a
+#                     + inv_mass_b
+#                     + inv_inertia_a * rn_a1 * rn_a1
+#                     + inv_inertia_b * rn_b1 * rn_b1;
+#                 let k01 = inv_mass_a
+#                     + inv_mass_b
+#                     + inv_inertia_a * rn_a0 * rn_a1
+#                     + inv_inertia_b * rn_b0 * rn_b1;
+#
+#                 let det = k00 * k11 - k01 * k01;
+#                 let mut dl0 = 0.0f32;
+#                 let mut dl1 = 0.0f32;
+#                 let mut solved_block = false;
+#
+#                 if d0 > 0.0 && d1 > 0.0 && det > 1e-10 {
+#                     let cand0 = (k11 * d0 - k01 * d1) / det;
+#                     let cand1 = (k00 * d1 - k01 * d0) / det;
+#                     if cand0 >= 0.0 && cand1 >= 0.0 {
+#                         dl0 = cand0;
+#                         dl1 = cand1;
+#                         solved_block = true;
+#                     }
+#                 }
+#                 if !solved_block {
+#                     if d0 >= d1 && d0 > 0.0 && k00 > 1e-12 {
+#                         dl0 = d0 / k00;
+#                     } else if d1 > 0.0 && k11 > 1e-12 {
+#                         dl1 = d1 / k11;
+#                     }
+#                 }
+#
+#                 let dl_sum = dl0 + dl1;
+#                 if dl_sum > 0.0 {
+#                     let imp0 = dl0 * normal;
+#                     let imp1 = dl1 * normal;
+#                     let imp_total = imp0 + imp1;
+#
+#                     f_body_a.pos -= inv_mass_a * imp_total;
+#                     f_body_b.pos += inv_mass_b * imp_total;
+#
+#                     if inv_inertia_a > 0.0 {
+#                         let dtheta_a =
+#                             -inv_inertia_a * (cross_2d(ra0, imp0) + cross_2d(ra1, imp1));
+#                         f_body_a.rot = f_body_a.rot.mul(Rot::from_angle(dtheta_a)).normalize();
+#                     }
+#                     if inv_inertia_b > 0.0 {
+#                         let dtheta_b =
+#                             inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
+#                         f_body_b.rot = f_body_b.rot.mul(Rot::from_angle(dtheta_b)).normalize();
+#                     }
+#
+#                     point_normal_lambdas[0] += dl0;
+#                     point_normal_lambdas[1] += dl1;
+#                     total_normal_lambda += dl_sum;
+#                 }
+#             } else if pt_count == 1 {
+#                 let (local_ra, local_rb, _) = local_anchors[0];
+#                 let curr_ra = f_body_a.rot.rotate_vec(local_ra);
+#                 let curr_rb = f_body_b.rot.rotate_vec(local_rb);
+#                 let depth = ((f_body_a.pos + curr_ra) - (f_body_b.pos + curr_rb)).dot(normal);
+#                 if depth > 0.0 {
+#                     let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, curr_ra, normal);
+#                     let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, curr_rb, normal);
+#                     let denom = w_a + w_b;
+#                     if denom > 1e-12 {
+#                         let dl = depth / denom;
+#                         let impulse = dl * normal;
+#                         f_body_a.pos -= inv_mass_a * impulse;
+#                         f_body_b.pos += inv_mass_b * impulse;
+#                         if inv_inertia_a > 0.0 {
+#                             let dtheta_a = -inv_inertia_a * cross_2d(curr_ra, impulse);
+#                             f_body_a.rot = f_body_a.rot.mul(Rot::from_angle(dtheta_a)).normalize();
+#                         }
+#                         if inv_inertia_b > 0.0 {
+#                             let dtheta_b = inv_inertia_b * cross_2d(curr_rb, impulse);
+#                             f_body_b.rot = f_body_b.rot.mul(Rot::from_angle(dtheta_b)).normalize();
+#                         }
+#                         point_normal_lambdas[0] += dl;
+#                         total_normal_lambda += dl;
+#                     }
+#                 }
+#             }
 
             if combined_friction.static_coeff > 0.0 && total_normal_lambda > 0.0 {
                 let remaining_cone = (combined_friction.static_coeff * total_normal_lambda
@@ -1615,27 +841,27 @@ pub fn solve_positions(
                         normal,
                         remaining_cone,
                     );
-                    if applied > 0.0 {
-                        for (idx, ln) in point_normal_lambdas.iter().copied().enumerate() {
-                            point_tangent_lambdas[idx] += applied * (ln / total_normal_lambda);
-                        }
-                        total_tangent_lambda += applied;
-                    }
+#                     if applied > 0.0 {
+#                         for (idx, ln) in point_normal_lambdas.iter().copied().enumerate() {
+#                             point_tangent_lambdas[idx] += applied * (ln / total_normal_lambda);
+#                         }
+#                         total_tangent_lambda += applied;
+#                     }
                 }
             }
         }
 
-        if total_normal_lambda <= 0.0 {
-            continue;
-        }
-
-        for (idx, &(local_ra, local_rb, init_depth)) in local_anchors.iter().enumerate() {
-            if point_normal_lambdas[idx] <= 0.0 {
-                continue;
-            }
-            let r_a_final = f_body_a.rot.rotate_vec(local_ra);
-            let r_b_final = f_body_b.rot.rotate_vec(local_rb);
-            let world_pt = 0.5 * ((f_body_a.pos + r_a_final) + (f_body_b.pos + r_b_final));
+#         if total_normal_lambda <= 0.0 {
+#             continue;
+#         }
+#
+#         for (idx, &(local_ra, local_rb, init_depth)) in local_anchors.iter().enumerate() {
+#             if point_normal_lambdas[idx] <= 0.0 {
+#                 continue;
+#             }
+#             let r_a_final = f_body_a.rot.rotate_vec(local_ra);
+#             let r_b_final = f_body_b.rot.rotate_vec(local_rb);
+#             let world_pt = 0.5 * ((f_body_a.pos + r_a_final) + (f_body_b.pos + r_b_final));
 
             contacts.0.push(SolvedContact {
                 entity_a,
@@ -1649,81 +875,83 @@ pub fn solve_positions(
                 tangent_lambda: point_tangent_lambdas[idx],
             });
         }
-
-        a.0.0 = f_body_a.pos;
-        b.0.0 = f_body_b.pos;
-        if let Some(ref mut rot_a_comp) = a.2 {
-            **rot_a_comp = f_body_a.rot;
-        }
-        if let Some(ref mut rot_b_comp) = b.2 {
-            **rot_b_comp = f_body_b.rot;
-        }
+#
+#         a.0.0 = f_body_a.pos;
+#         b.0.0 = f_body_b.pos;
+#         if let Some(ref mut rot_a_comp) = a.2 {
+#             **rot_a_comp = f_body_a.rot;
+#         }
+#         if let Some(ref mut rot_b_comp) = b.2 {
+#             **rot_b_comp = f_body_b.rot;
+#         }
     }
 }
 ```
 
-**📄 文件：`my_xpbd/src/solver.rs`（替换 `pub fn solve_velocities`，在弹性恢复前接入速度级动摩擦）**
+**📄 文件：`my_xpbd/src/solver.rs`（替换 `pub fn solve_velocities`，在法向弹性恢复前接入速度级动摩擦）**
 <!-- @step file="src/solver.rs" action="replace_item" item="fn solve_velocities" check="compile" -->
 ```rust
-#[allow(clippy::type_complexity)]
+# #[allow(clippy::type_complexity)]
 pub fn solve_velocities(
     sub_dt: Res<SubstepDt>,
     gravity: Res<Gravity>,
     contacts: Res<Contacts>,
     mut bodies: Query<(
-        Option<&mut Vel>,
-        Option<&PreSolveVel>,
-        Option<&mut AngVel>,
-        Option<&PreSolveAngVel>,
-        Option<&Mass>,
-        Option<&MomentOfInertia>,
-        Option<&Restitution>,
-        Option<&Friction>,
-        Option<&StaticBody>,
+        // ...（刚体速度查询元组新增 Option<&Friction>，点击 👁️ 展开）...
+#         Option<&mut Vel>,
+#         Option<&PreSolveVel>,
+#         Option<&mut AngVel>,
+#         Option<&PreSolveAngVel>,
+#         Option<&Mass>,
+#         Option<&MomentOfInertia>,
+#         Option<&Restitution>,
+#         Option<&Friction>,
+#         Option<&StaticBody>,
     )>,
 ) {
-    let h = sub_dt.0;
-    if h <= 0.0 {
-        return;
-    }
-    let bounce_threshold = 2.0 * gravity.0.length() * h;
-
-    let mut ci = 0usize;
-    while ci < contacts.0.len() {
-        let first = contacts.0[ci];
-        let second = contacts.0.get(ci + 1).copied().filter(|c2| {
-            c2.entity_a == first.entity_a
-                && c2.entity_b == first.entity_b
-                && (c2.normal - first.normal).length_squared() < 1e-6
-        });
-        ci += if second.is_some() { 2 } else { 1 };
-
-        if first.entity_a == first.entity_b {
-            continue;
-        }
-        let Ok([mut a, mut b]) = bodies.get_many_mut([first.entity_a, first.entity_b]) else {
-            continue;
-        };
-
-        let (inv_mass_a, inv_inertia_a) =
-            effective_inv_mass_inertia(a.8, a.4, a.5, a.2.is_some());
-        let (inv_mass_b, inv_inertia_b) =
-            effective_inv_mass_inertia(b.8, b.4, b.5, b.2.is_some());
-        if inv_mass_a + inv_inertia_a + inv_mass_b + inv_inertia_b <= 0.0 {
-            continue;
-        }
-
-        let mut vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let mut vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
-        let mut ang_vel_a = a.2.as_deref().map_or(0.0, |w| w.0);
-        let mut ang_vel_b = b.2.as_deref().map_or(0.0, |w| w.0);
-
-        let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
-        let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
-        let pre_ang_a = a.3.map_or(ang_vel_a, |w| w.0);
-        let pre_ang_b = b.3.map_or(ang_vel_b, |w| w.0);
-
-        let n = first.normal;
+    // ...（接触对配对与速度/历史速度解包保持不变，点击 👁️ 展开）...
+#     let h = sub_dt.0;
+#     if h <= 0.0 {
+#         return;
+#     }
+#     let bounce_threshold = 2.0 * gravity.0.length() * h;
+#
+#     let mut ci = 0usize;
+#     while ci < contacts.0.len() {
+#         let first = contacts.0[ci];
+#         let second = contacts.0.get(ci + 1).copied().filter(|c2| {
+#             c2.entity_a == first.entity_a
+#                 && c2.entity_b == first.entity_b
+#                 && (c2.normal - first.normal).length_squared() < 1e-6
+#         });
+#         ci += if second.is_some() { 2 } else { 1 };
+#
+#         if first.entity_a == first.entity_b {
+#             continue;
+#         }
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([first.entity_a, first.entity_b]) else {
+#             continue;
+#         };
+#
+#         let (inv_mass_a, inv_inertia_a) =
+#             effective_inv_mass_inertia(a.8, a.4, a.5, a.2.is_some());
+#         let (inv_mass_b, inv_inertia_b) =
+#             effective_inv_mass_inertia(b.8, b.4, b.5, b.2.is_some());
+#         if inv_mass_a + inv_inertia_a + inv_mass_b + inv_inertia_b <= 0.0 {
+#             continue;
+#         }
+#
+#         let mut vel_a = a.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let mut vel_b = b.0.as_deref().map_or(Vec2::ZERO, |v| v.0);
+#         let mut ang_vel_a = a.2.as_deref().map_or(0.0, |w| w.0);
+#         let mut ang_vel_b = b.2.as_deref().map_or(0.0, |w| w.0);
+#
+#         let pre_vel_a = a.1.map_or(vel_a, |v| v.0);
+#         let pre_vel_b = b.1.map_or(vel_b, |v| v.0);
+#         let pre_ang_a = a.3.map_or(ang_vel_a, |w| w.0);
+#         let pre_ang_b = b.3.map_or(ang_vel_b, |w| w.0);
+#
+#         let n = first.normal;
 
         let (total_ln, centroid_ra, centroid_rb) = if let Some(c2) = second {
             let sum_ln = (first.normal_lambda + c2.normal_lambda).max(1e-12);
@@ -1771,107 +999,899 @@ pub fn solve_velocities(
             ang_vel_b = f_b.ang_vel;
         }
 
-        let base_e = Restitution::combine(
-            a.6.copied().unwrap_or_default(),
-            b.6.copied().unwrap_or_default(),
-        );
+        // ...（紧接着执行第 5 章原有的法向 Restitution 弹性恢复并写回速度，点击 👁️ 展开）...
+#         let base_e = Restitution::combine(
+#             a.6.copied().unwrap_or_default(),
+#             b.6.copied().unwrap_or_default(),
+#         );
+#
+#         let compute_target_dvn =
+#             |ra: Vec2, rb: Vec2, va: Vec2, wa: f32, vb: Vec2, wb: f32| -> f32 {
+#                 let vn = (contact_velocity(va, wa, ra) - contact_velocity(vb, wb, rb)).dot(n);
+#                 let pre_vn = (contact_velocity(pre_vel_a, pre_ang_a, ra)
+#                     - contact_velocity(pre_vel_b, pre_ang_b, rb))
+#                 .dot(n);
+#                 let e = if pre_vn.abs() <= bounce_threshold {
+#                     0.0
+#                 } else {
+#                     base_e
+#                 };
+#                 let target_vn = if pre_vn > 0.0 { -e * pre_vn } else { 0.0 };
+#                 (target_vn - vn).min(0.0)
+#             };
+#
+#         if let Some(c2) = second {
+#             let (ra0, rb0, ra1, rb1) = (first.r_a, first.r_b, c2.r_a, c2.r_b);
+#             let dvn0 = compute_target_dvn(ra0, rb0, vel_a, ang_vel_a, vel_b, ang_vel_b);
+#             let dvn1 = compute_target_dvn(ra1, rb1, vel_a, ang_vel_a, vel_b, ang_vel_b);
+#
+#             let (rn_a0, rn_b0) = (cross_2d(ra0, n), cross_2d(rb0, n));
+#             let (rn_a1, rn_b1) = (cross_2d(ra1, n), cross_2d(rb1, n));
+#
+#             let k00 = inv_mass_a
+#                 + inv_mass_b
+#                 + inv_inertia_a * rn_a0 * rn_a0
+#                 + inv_inertia_b * rn_b0 * rn_b0;
+#             let k11 = inv_mass_a
+#                 + inv_mass_b
+#                 + inv_inertia_a * rn_a1 * rn_a1
+#                 + inv_inertia_b * rn_b1 * rn_b1;
+#             let k01 = inv_mass_a
+#                 + inv_mass_b
+#                 + inv_inertia_a * rn_a0 * rn_a1
+#                 + inv_inertia_b * rn_b0 * rn_b1;
+#
+#             let det = k00 * k11 - k01 * k01;
+#             let (mut j0, mut j1, mut solved_block) = (0.0f32, 0.0f32, false);
+#
+#             if dvn0 < 0.0 && dvn1 < 0.0 && det > 1e-10 {
+#                 let cand0 = (k11 * dvn0 - k01 * dvn1) / det;
+#                 let cand1 = (k00 * dvn1 - k01 * dvn0) / det;
+#                 if cand0 <= 0.0 && cand1 <= 0.0 {
+#                     j0 = cand0;
+#                     j1 = cand1;
+#                     solved_block = true;
+#                 }
+#             }
+#             if !solved_block {
+#                 if dvn0 <= dvn1 && dvn0 < 0.0 && k00 > 1e-12 {
+#                     j0 = dvn0 / k00;
+#                 } else if dvn1 < 0.0 && k11 > 1e-12 {
+#                     j1 = dvn1 / k11;
+#                 }
+#             }
+#
+#             if j0 < 0.0 || j1 < 0.0 {
+#                 let (imp0, imp1) = (j0 * n, j1 * n);
+#                 let imp_total = imp0 + imp1;
+#                 vel_a += inv_mass_a * imp_total;
+#                 vel_b -= inv_mass_b * imp_total;
+#                 ang_vel_a += inv_inertia_a * (cross_2d(ra0, imp0) + cross_2d(ra1, imp1));
+#                 ang_vel_b -= inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
+#             }
+#         } else {
+#             let (r_a, r_b) = (first.r_a, first.r_b);
+#             let delta_vn = compute_target_dvn(r_a, r_b, vel_a, ang_vel_a, vel_b, ang_vel_b);
+#             if delta_vn < 0.0 {
+#                 let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, r_a, n);
+#                 let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, r_b, n);
+#                 let w_sum = w_a + w_b;
+#                 if w_sum > 1e-12 {
+#                     let vel_impulse = (delta_vn / w_sum) * n;
+#                     vel_a += inv_mass_a * vel_impulse;
+#                     vel_b -= inv_mass_b * vel_impulse;
+#                     ang_vel_a += inv_inertia_a * cross_2d(r_a, vel_impulse);
+#                     ang_vel_b -= inv_inertia_b * cross_2d(r_b, vel_impulse);
+#                 }
+#             }
+#         }
+#
+#         if let Some(ref mut v_a) = a.0 {
+#             v_a.0 = vel_a;
+#         }
+#         if let Some(ref mut v_b) = b.0 {
+#             v_b.0 = vel_b;
+#         }
+#         if let Some(ref mut w_a) = a.2 {
+#             w_a.0 = ang_vel_a;
+#         }
+#         if let Some(ref mut w_b) = b.2 {
+#             w_b.0 = ang_vel_b;
+#         }
+#     }
+}
+```
 
-        let compute_target_dvn =
-            |ra: Vec2, rb: Vec2, va: Vec2, wa: f32, vb: Vec2, wb: f32| -> f32 {
-                let vn = (contact_velocity(va, wa, ra) - contact_velocity(vb, wb, rb)).dot(n);
-                let pre_vn = (contact_velocity(pre_vel_a, pre_ang_a, ra)
-                    - contact_velocity(pre_vel_b, pre_ang_b, rb))
-                .dot(n);
-                let e = if pre_vn.abs() <= bounce_threshold {
-                    0.0
-                } else {
-                    base_e
-                };
-                let target_vn = if pre_vn > 0.0 { -e * pre_vn } else { 0.0 };
-                (target_vn - vn).min(0.0)
-            };
+### 3. 同步构建器与快照支持（`src/builders.rs` & `src/debug.rs`）
 
-        if let Some(c2) = second {
-            let (ra0, rb0, ra1, rb1) = (first.r_a, first.r_b, c2.r_a, c2.r_b);
-            let dvn0 = compute_target_dvn(ra0, rb0, vel_a, ang_vel_a, vel_b, ang_vel_b);
-            let dvn1 = compute_target_dvn(ra1, rb1, vel_a, ang_vel_a, vel_b, ang_vel_b);
+核心摩擦求解器已经全部编译跑通！为了在下一节的三坡道对比实验室里直接用 `.friction_coeff(mu)` 链式设置坡面材质，并让 `K` / `L` 快照完整保留每个刚体的摩擦系数，我们顺手把 `Friction` 同步进 `src/builders.rs` 与 `src/debug.rs`：
 
-            let (rn_a0, rn_b0) = (cross_2d(ra0, n), cross_2d(rb0, n));
-            let (rn_a1, rn_b1) = (cross_2d(ra1, n), cross_2d(rb1, n));
+````admonish note title="同步更新 src/builders.rs 与 src/debug.rs 支持 Friction（重复样板已折叠）"
+打开 `src/builders.rs`，为各 Bundle 与 Builder 补上 `friction: Friction` 字段以及 `.friction(...)` / `.friction_coeff(mu)` 链式设置方法（下面以 `StaticBoxBuilder` 为代表展示新增方法，点击 `👁️` 可展开完整文件）：
 
-            let k00 = inv_mass_a
-                + inv_mass_b
-                + inv_inertia_a * rn_a0 * rn_a0
-                + inv_inertia_b * rn_b0 * rn_b0;
-            let k11 = inv_mass_a
-                + inv_mass_b
-                + inv_inertia_a * rn_a1 * rn_a1
-                + inv_inertia_b * rn_b1 * rn_b1;
-            let k01 = inv_mass_a
-                + inv_mass_b
-                + inv_inertia_a * rn_a0 * rn_a1
-                + inv_inertia_b * rn_b0 * rn_b1;
+**📄 文件：`my_xpbd/src/builders.rs`（加入 `Friction` 字段与 `.friction_coeff(mu)` 链式方法）**
+<!-- @step file="src/builders.rs" action="write" -->
+```rust
+use std::f32::consts::PI;
 
-            let det = k00 * k11 - k01 * k01;
-            let (mut j0, mut j1, mut solved_block) = (0.0f32, 0.0f32, false);
+use bevy::prelude::*;
 
-            if dvn0 < 0.0 && dvn1 < 0.0 && det > 1e-10 {
-                let cand0 = (k11 * dvn0 - k01 * dvn1) / det;
-                let cand1 = (k00 * dvn1 - k01 * dvn0) / det;
-                if cand0 <= 0.0 && cand1 <= 0.0 {
-                    j0 = cand0;
-                    j1 = cand1;
-                    solved_block = true;
-                }
-            }
-            if !solved_block {
-                if dvn0 <= dvn1 && dvn0 < 0.0 && k00 > 1e-12 {
-                    j0 = dvn0 / k00;
-                } else if dvn1 < 0.0 && k11 > 1e-12 {
-                    j1 = dvn1 / k11;
-                }
-            }
+use crate::{
+    components::{
+        Aabb, AngVel, BoxCollider, CircleCollider, DEFAULT_SUB_DT, DynamicBody, Friction, Mass,
+        MomentOfInertia, Pos, PreSolveAngVel, PreSolveVel, PrevPos, Restitution, StaticBody, Vel,
+    },
+    rotation::{PrevRot, Rot},
+};
 
-            if j0 < 0.0 || j1 < 0.0 {
-                let (imp0, imp1) = (j0 * n, j1 * n);
-                let imp_total = imp0 + imp1;
-                vel_a += inv_mass_a * imp_total;
-                vel_b -= inv_mass_b * imp_total;
-                ang_vel_a += inv_inertia_a * (cross_2d(ra0, imp0) + cross_2d(ra1, imp1));
-                ang_vel_b -= inv_inertia_b * (cross_2d(rb0, imp0) + cross_2d(rb1, imp1));
-            }
-        } else {
-            let (r_a, r_b) = (first.r_a, first.r_b);
-            let delta_vn = compute_target_dvn(r_a, r_b, vel_a, ang_vel_a, vel_b, ang_vel_b);
-            if delta_vn < 0.0 {
-                let w_a = generalized_inverse_mass(inv_mass_a, inv_inertia_a, r_a, n);
-                let w_b = generalized_inverse_mass(inv_mass_b, inv_inertia_b, r_b, n);
-                let w_sum = w_a + w_b;
-                if w_sum > 1e-12 {
-                    let vel_impulse = (delta_vn / w_sum) * n;
-                    vel_a += inv_mass_a * vel_impulse;
-                    vel_b -= inv_mass_b * vel_impulse;
-                    ang_vel_a += inv_inertia_a * cross_2d(r_a, vel_impulse);
-                    ang_vel_b -= inv_inertia_b * cross_2d(r_b, vel_impulse);
-                }
-            }
-        }
+// ...（ParticleBundle、DynamicBoxBundle、StaticBoxBundle 与两个动态 Builder 同样加入 friction 字段与方法，点击右上角 👁️ 展开全部 436 行）...
+# #[derive(Bundle, Debug, Clone)]
+# pub struct ParticleBundle {
+#     pub marker: DynamicBody,
+#     pub pos: Pos,
+#     pub prev_pos: PrevPos,
+#     pub rot: Rot,
+#     pub prev_rot: PrevRot,
+#     pub vel: Vel,
+#     pub pre_solve_vel: PreSolveVel,
+#     pub ang_vel: AngVel,
+#     pub pre_solve_ang_vel: PreSolveAngVel,
+#     pub mass: Mass,
+#     pub inertia: MomentOfInertia,
+#     pub collider: CircleCollider,
+#     pub restitution: Restitution,
+#     pub friction: Friction,
+#     pub aabb: Aabb,
+# }
+#
+# impl Default for ParticleBundle {
+#     fn default() -> Self {
+#         let radius = 0.5;
+#         let mass = 1.0;
+#         Self {
+#             marker: DynamicBody,
+#             pos: Pos::default(),
+#             prev_pos: PrevPos::default(),
+#             rot: Rot::ZERO,
+#             prev_rot: PrevRot(Rot::ZERO),
+#             vel: Vel::default(),
+#             pre_solve_vel: PreSolveVel::default(),
+#             ang_vel: AngVel::default(),
+#             pre_solve_ang_vel: PreSolveAngVel::default(),
+#             mass: Mass(mass),
+#             inertia: MomentOfInertia::for_circle(mass, radius),
+#             collider: CircleCollider::new(radius),
+#             restitution: Restitution::default(),
+#             friction: Friction::default(),
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
+#
+# impl ParticleBundle {
+#     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+#         Self {
+#             pos: Pos(pos),
+#             prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+#             vel: Vel(vel),
+#             pre_solve_vel: PreSolveVel(vel),
+#             ..Default::default()
+#         }
+#     }
+# }
+#
+# #[derive(Bundle, Debug, Clone)]
+# pub struct DynamicBoxBundle {
+#     pub marker: DynamicBody,
+#     pub pos: Pos,
+#     pub prev_pos: PrevPos,
+#     pub rot: Rot,
+#     pub prev_rot: PrevRot,
+#     pub vel: Vel,
+#     pub pre_solve_vel: PreSolveVel,
+#     pub ang_vel: AngVel,
+#     pub pre_solve_ang_vel: PreSolveAngVel,
+#     pub mass: Mass,
+#     pub inertia: MomentOfInertia,
+#     pub collider: BoxCollider,
+#     pub restitution: Restitution,
+#     pub friction: Friction,
+#     pub aabb: Aabb,
+# }
+#
+# impl Default for DynamicBoxBundle {
+#     fn default() -> Self {
+#         let size = Vec2::ONE;
+#         let mass = 1.0;
+#         Self {
+#             marker: DynamicBody,
+#             pos: Pos::default(),
+#             prev_pos: PrevPos::default(),
+#             rot: Rot::ZERO,
+#             prev_rot: PrevRot(Rot::ZERO),
+#             vel: Vel::default(),
+#             pre_solve_vel: PreSolveVel::default(),
+#             ang_vel: AngVel::default(),
+#             pre_solve_ang_vel: PreSolveAngVel::default(),
+#             mass: Mass(mass),
+#             inertia: MomentOfInertia::for_box(mass, size),
+#             collider: BoxCollider::from_size(size),
+#             restitution: Restitution::default(),
+#             friction: Friction::default(),
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
+#
+# impl DynamicBoxBundle {
+#     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
+#         Self {
+#             pos: Pos(pos),
+#             prev_pos: PrevPos(pos - vel * DEFAULT_SUB_DT),
+#             vel: Vel(vel),
+#             pre_solve_vel: PreSolveVel(vel),
+#             ..Default::default()
+#         }
+#     }
+# }
+#
+# #[derive(Bundle, Debug, Default, Clone)]
+# pub struct StaticBoxBundle {
+#     pub marker: StaticBody,
+#     pub pos: Pos,
+#     pub rot: Rot,
+#     pub collider: BoxCollider,
+#     pub restitution: Restitution,
+#     pub friction: Friction,
+#     pub aabb: Aabb,
+# }
+#
+# #[derive(Debug, Clone)]
+# pub struct DynamicCircleBuilder {
+#     radius: f32,
+#     pos: Vec2,
+#     rot: Rot,
+#     vel: Vec2,
+#     ang_vel: f32,
+#     density: f32,
+#     explicit_mass: Option<f32>,
+#     explicit_inertia: Option<MomentOfInertia>,
+#     restitution: Restitution,
+#     friction: Friction,
+# }
+#
+# impl Default for DynamicCircleBuilder {
+#     fn default() -> Self {
+#         Self::new(0.5)
+#     }
+# }
+#
+# impl DynamicCircleBuilder {
+#     pub fn new(radius: f32) -> Self {
+#         Self {
+#             radius: radius.max(1e-4),
+#             pos: Vec2::ZERO,
+#             rot: Rot::ZERO,
+#             vel: Vec2::ZERO,
+#             ang_vel: 0.0,
+#             density: 1.0,
+#             explicit_mass: None,
+#             explicit_inertia: None,
+#             restitution: Restitution::default(),
+#             friction: Friction::default(),
+#         }
+#     }
+#
+#     pub fn pos(mut self, pos: Vec2) -> Self {
+#         self.pos = pos;
+#         self
+#     }
+#
+#     pub fn rot(mut self, rot: Rot) -> Self {
+#         self.rot = rot;
+#         self
+#     }
+#
+#     pub fn vel(mut self, vel: Vec2) -> Self {
+#         self.vel = vel;
+#         self
+#     }
+#
+#     pub fn ang_vel(mut self, ang_vel: f32) -> Self {
+#         self.ang_vel = ang_vel;
+#         self
+#     }
+#
+#     pub fn density(mut self, density: f32) -> Self {
+#         self.density = density.max(1e-4);
+#         self
+#     }
+#
+#     pub fn mass(mut self, mass: f32) -> Self {
+#         self.explicit_mass = Some(mass);
+#         self
+#     }
+#
+#     pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
+#         self.explicit_inertia = Some(inertia);
+#         self
+#     }
+#
+#     pub fn restitution(mut self, e: f32) -> Self {
+#         self.restitution = Restitution(e);
+#         self
+#     }
+#
+#     pub fn friction(mut self, friction: Friction) -> Self {
+#         self.friction = friction;
+#         self
+#     }
+#
+#     pub fn friction_coeff(mut self, mu: f32) -> Self {
+#         self.friction = Friction::coefficient(mu);
+#         self
+#     }
+#
+#     pub fn build(self) -> ParticleBundle {
+#         let mass_val = self
+#             .explicit_mass
+#             .unwrap_or(PI * self.radius * self.radius * self.density);
+#         let inertia = self
+#             .explicit_inertia
+#             .unwrap_or_else(|| MomentOfInertia::for_circle(mass_val, self.radius));
+#         let prev_pos = self.pos - self.vel * DEFAULT_SUB_DT;
+#         let prev_rot = self
+#             .rot
+#             .mul(Rot::from_angle(-self.ang_vel * DEFAULT_SUB_DT))
+#             .normalize();
+#
+#         ParticleBundle {
+#             marker: DynamicBody,
+#             pos: Pos(self.pos),
+#             prev_pos: PrevPos(prev_pos),
+#             rot: self.rot,
+#             prev_rot: PrevRot(prev_rot),
+#             vel: Vel(self.vel),
+#             pre_solve_vel: PreSolveVel(self.vel),
+#             ang_vel: AngVel(self.ang_vel),
+#             pre_solve_ang_vel: PreSolveAngVel(self.ang_vel),
+#             mass: Mass(mass_val),
+#             inertia,
+#             collider: CircleCollider::new(self.radius),
+#             restitution: self.restitution,
+#             friction: self.friction,
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
+#
+# #[derive(Debug, Clone)]
+# pub struct DynamicBoxBuilder {
+#     size: Vec2,
+#     pos: Vec2,
+#     rot: Rot,
+#     vel: Vec2,
+#     ang_vel: f32,
+#     density: f32,
+#     explicit_mass: Option<f32>,
+#     explicit_inertia: Option<MomentOfInertia>,
+#     restitution: Restitution,
+#     friction: Friction,
+# }
+#
+# impl Default for DynamicBoxBuilder {
+#     fn default() -> Self {
+#         Self::new(Vec2::ONE)
+#     }
+# }
+#
+# impl DynamicBoxBuilder {
+#     pub fn new(size: Vec2) -> Self {
+#         Self {
+#             size: size.max(Vec2::splat(1e-4)),
+#             pos: Vec2::ZERO,
+#             rot: Rot::ZERO,
+#             vel: Vec2::ZERO,
+#             ang_vel: 0.0,
+#             density: 1.0,
+#             explicit_mass: None,
+#             explicit_inertia: None,
+#             restitution: Restitution::default(),
+#             friction: Friction::default(),
+#         }
+#     }
+#
+#     pub fn from_wh(width: f32, height: f32) -> Self {
+#         Self::new(Vec2::new(width, height))
+#     }
+#
+#     pub fn pos(mut self, pos: Vec2) -> Self {
+#         self.pos = pos;
+#         self
+#     }
+#
+#     pub fn rot(mut self, rot: Rot) -> Self {
+#         self.rot = rot;
+#         self
+#     }
+#
+#     pub fn vel(mut self, vel: Vec2) -> Self {
+#         self.vel = vel;
+#         self
+#     }
+#
+#     pub fn ang_vel(mut self, ang_vel: f32) -> Self {
+#         self.ang_vel = ang_vel;
+#         self
+#     }
+#
+#     pub fn density(mut self, density: f32) -> Self {
+#         self.density = density.max(1e-4);
+#         self
+#     }
+#
+#     pub fn mass(mut self, mass: f32) -> Self {
+#         self.explicit_mass = Some(mass);
+#         self
+#     }
+#
+#     pub fn inertia(mut self, inertia: MomentOfInertia) -> Self {
+#         self.explicit_inertia = Some(inertia);
+#         self
+#     }
+#
+#     pub fn restitution(mut self, e: f32) -> Self {
+#         self.restitution = Restitution(e);
+#         self
+#     }
+#
+#     pub fn friction(mut self, friction: Friction) -> Self {
+#         self.friction = friction;
+#         self
+#     }
+#
+#     pub fn friction_coeff(mut self, mu: f32) -> Self {
+#         self.friction = Friction::coefficient(mu);
+#         self
+#     }
+#
+#     pub fn build(self) -> DynamicBoxBundle {
+#         let mass_val = self
+#             .explicit_mass
+#             .unwrap_or(self.size.x * self.size.y * self.density);
+#         let inertia = self
+#             .explicit_inertia
+#             .unwrap_or_else(|| MomentOfInertia::for_box(mass_val, self.size));
+#         let prev_pos = self.pos - self.vel * DEFAULT_SUB_DT;
+#         let prev_rot = self
+#             .rot
+#             .mul(Rot::from_angle(-self.ang_vel * DEFAULT_SUB_DT))
+#             .normalize();
+#
+#         DynamicBoxBundle {
+#             marker: DynamicBody,
+#             pos: Pos(self.pos),
+#             prev_pos: PrevPos(prev_pos),
+#             rot: self.rot,
+#             prev_rot: PrevRot(prev_rot),
+#             vel: Vel(self.vel),
+#             pre_solve_vel: PreSolveVel(self.vel),
+#             ang_vel: AngVel(self.ang_vel),
+#             pre_solve_ang_vel: PreSolveAngVel(self.ang_vel),
+#             mass: Mass(mass_val),
+#             inertia,
+#             collider: BoxCollider::from_size(self.size),
+#             restitution: self.restitution,
+#             friction: self.friction,
+#             aabb: Aabb::default(),
+#         }
+#     }
+# }
+#
+# #[derive(Debug, Clone)]
+pub struct StaticBoxBuilder {
+    size: Vec2,
+    pos: Vec2,
+    rot: Rot,
+    restitution: Restitution,
+    friction: Friction,
+}
 
-        if let Some(ref mut v_a) = a.0 {
-            v_a.0 = vel_a;
-        }
-        if let Some(ref mut v_b) = b.0 {
-            v_b.0 = vel_b;
-        }
-        if let Some(ref mut w_a) = a.2 {
-            w_a.0 = ang_vel_a;
-        }
-        if let Some(ref mut w_b) = b.2 {
-            w_b.0 = ang_vel_b;
+impl StaticBoxBuilder {
+    pub fn new(size: Vec2) -> Self {
+#         Self {
+#             size: size.max(Vec2::splat(1e-4)),
+#             pos: Vec2::ZERO,
+#             rot: Rot::ZERO,
+#             restitution: Restitution::default(),
+#             friction: Friction::default(),
+#         }
+#     }
+#
+#     pub fn from_wh(width: f32, height: f32) -> Self {
+#         Self::new(Vec2::new(width, height))
+#     }
+#
+#     pub fn pos(mut self, pos: Vec2) -> Self {
+#         self.pos = pos;
+#         self
+#     }
+#
+#     pub fn rot(mut self, rot: Rot) -> Self {
+#         self.rot = rot;
+#         self
+#     }
+#
+#     pub fn restitution(mut self, e: f32) -> Self {
+#         self.restitution = Restitution(e);
+#         self
+#     }
+#
+    pub fn friction(mut self, friction: Friction) -> Self {
+        self.friction = friction;
+        self
+    }
+
+    pub fn friction_coeff(mut self, mu: f32) -> Self {
+        self.friction = Friction::coefficient(mu);
+        self
+    }
+
+    pub fn build(self) -> StaticBoxBundle {
+        StaticBoxBundle {
+            marker: StaticBody,
+            pos: Pos(self.pos),
+            rot: self.rot,
+            collider: BoxCollider::from_size(self.size),
+            restitution: self.restitution,
+            friction: self.friction,
+            aabb: Aabb::default(),
         }
     }
 }
 ```
+
+再打开第 6 章的 `src/debug.rs`，在顶部导入 `Friction`，并把 `friction` 加入 `BodySnapshot`、`PhysicsSnapshot` 的存取逻辑与鼠标弹弓默认参数：
+
+**📄 文件：`my_xpbd/src/debug.rs`（在顶部 `use crate::{ ... };` 中导入 `Friction`）**
+<!-- @step file="src/debug.rs" action="replace_between" start="use crate::{" end="};" -->
+```rust
+use crate::{
+    builders::{DynamicBoxBuilder, DynamicCircleBuilder},
+    collision::update_aabbs,
+    components::{
+        Aabb, AngVel, BoxCollider, CircleCollider, Collider, DynamicBody, Friction, Gravity, Mass,
+        MomentOfInertia, PhysicsPaused, PhysicsStepOnce, Pos, PreSolveAngVel, PreSolveVel, PrevPos,
+        Restitution, StaticBody, SubstepCount, Vel,
+    },
+    integrator::sync_transforms,
+    rotation::{PrevRot, Rot},
+    solver::Contacts,
+};
+```
+
+**📄 文件：`my_xpbd/src/debug.rs`（更新 `pub struct BodySnapshot`，新增第 15 个字段 `pub friction: Friction`）**
+<!-- @step file="src/debug.rs" action="replace_item" item="struct BodySnapshot" -->
+```rust
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BodySnapshot {
+    pub is_static: bool,
+    pub pos: Vec2,
+    pub prev_pos: Vec2,
+    pub rot: Rot,
+    pub prev_rot: Rot,
+    pub vel: Vec2,
+    pub pre_solve_vel: Vec2,
+    pub ang_vel: f32,
+    pub pre_solve_ang_vel: f32,
+    pub mass: f32,
+    pub inertia: f32,
+    pub restitution: f32,
+    pub friction: Friction,
+    pub collider: Collider,
+    pub color_rgba: Option<[f32; 4]>,
+}
+```
+
+**📄 文件：`my_xpbd/src/debug.rs`（更新 `impl PhysicsSnapshot` 以捕获与还原 `friction`）**
+<!-- @step file="src/debug.rs" action="replace_item" item="impl PhysicsSnapshot" -->
+```rust
+impl PhysicsSnapshot {
+    pub fn capture(world: &mut World) -> Self {
+        // ...（第 6 章已有的刚体位置/速度/质量读取保持不变，点击 👁️ 展开）...
+#         let gravity = world.get_resource::<Gravity>().copied().unwrap_or_default().0;
+#         let substeps = world
+#             .get_resource::<SubstepCount>()
+#             .copied()
+#             .unwrap_or_default()
+#             .0;
+#
+#         let mut entity_list: Vec<(Entity, BodySnapshot)> = Vec::new();
+#         let raw_entities: Vec<Entity> = {
+#             let mut q = world.query_filtered::<Entity, With<Pos>>();
+#             q.iter(world).collect()
+#         };
+#
+#         for entity in raw_entities {
+#             let col = world.get::<Collider>(entity);
+#             let circle = world.get::<CircleCollider>(entity);
+#             let rbox = world.get::<BoxCollider>(entity);
+#             let Some(collider) = Collider::resolve(col, circle, rbox) else {
+#                 continue;
+#             };
+#
+#             let pos = world.get::<Pos>(entity).copied().unwrap_or_default().0;
+#             let prev_pos = world.get::<PrevPos>(entity).map_or(pos, |p| p.0);
+#             let rot = world.get::<Rot>(entity).copied().unwrap_or(Rot::ZERO);
+#             let prev_rot = world.get::<PrevRot>(entity).map_or(rot, |r| r.0);
+#             let vel = world.get::<Vel>(entity).map_or(Vec2::ZERO, |v| v.0);
+#             let pre_solve_vel = world.get::<PreSolveVel>(entity).map_or(vel, |v| v.0);
+#             let ang_vel = world.get::<AngVel>(entity).map_or(0.0, |w| w.0);
+#             let pre_solve_ang_vel = world.get::<PreSolveAngVel>(entity).map_or(ang_vel, |w| w.0);
+#             let mass_opt = world.get::<Mass>(entity).copied();
+#             let is_static =
+#                 world.get::<StaticBody>(entity).is_some() || mass_opt.is_none_or(|m| m.inv() == 0.0);
+#             let mass = mass_opt.map_or(0.0, |m| m.0);
+#             let inertia = world.get::<MomentOfInertia>(entity).map_or(0.0, |i| i.0);
+#             let restitution = world
+#                 .get::<Restitution>(entity)
+#                 .copied()
+#                 .unwrap_or_default()
+#                 .0;
+            let friction = world
+                .get::<Friction>(entity)
+                .copied()
+                .unwrap_or_default();
+
+#             let color_rgba = world
+#                 .get::<MeshMaterial2d<ColorMaterial>>(entity)
+#                 .and_then(|mat_handle| {
+#                     world
+#                         .get_resource::<Assets<ColorMaterial>>()
+#                         .and_then(|assets| assets.get(&mat_handle.0))
+#                         .map(|mat| mat.color.to_srgba().to_f32_array())
+#                 });
+#
+            entity_list.push((
+                entity,
+                BodySnapshot {
+#                     is_static,
+#                     pos,
+#                     prev_pos,
+#                     rot,
+#                     prev_rot,
+#                     vel,
+#                     pre_solve_vel,
+#                     ang_vel,
+#                     pre_solve_ang_vel,
+#                     mass,
+#                     inertia,
+#                     restitution,
+                    friction,
+#                     collider,
+#                     color_rgba,
+#                 },
+#             ));
+#         }
+#
+#         entity_list.sort_by_key(|(e, _)| e.to_bits());
+#
+#         Self {
+#             gravity,
+#             substeps,
+#             bodies: entity_list.into_iter().map(|(_, b)| b).collect(),
+#         }
+    }
+
+    pub fn restore(&self, world: &mut World) {
+        // ...（清空旧实体后，在重生静态/动态刚体时一并插回 b.friction，点击 👁️ 展开）...
+#         world.insert_resource(Gravity(self.gravity));
+#         world.insert_resource(SubstepCount(self.substeps.max(1)));
+#         if let Some(mut contacts) = world.get_resource_mut::<Contacts>() {
+#             contacts.0.clear();
+#         }
+#
+#         let to_despawn: Vec<Entity> = {
+#             let mut q = world.query_filtered::<Entity, Or<(
+#                 With<Pos>,
+#                 With<CircleCollider>,
+#                 With<BoxCollider>,
+#                 With<Collider>,
+#             )>>();
+#             q.iter(world).collect()
+#         };
+#         for entity in to_despawn {
+#             let _ = world.despawn(entity);
+#         }
+#
+#         let has_render_assets = world.contains_resource::<Assets<Mesh>>()
+#             && world.contains_resource::<Assets<ColorMaterial>>();
+#
+#         for b in &self.bodies {
+#             let mut entity_mut = if b.is_static {
+                world.spawn((
+                    StaticBody,
+                    Pos(b.pos),
+                    b.rot,
+                    Restitution(b.restitution),
+                    b.friction,
+#                     Aabb::default(),
+#                     Transform {
+#                         translation: b.pos.extend(0.0),
+#                         rotation: Quat::from(b.rot),
+#                         ..default()
+#                     },
+#                 ))
+#             } else {
+#                 world.spawn((
+#                     (
+#                         DynamicBody,
+#                         Pos(b.pos),
+#                         PrevPos(b.prev_pos),
+#                         b.rot,
+#                         PrevRot(b.prev_rot),
+#                         Vel(b.vel),
+#                         PreSolveVel(b.pre_solve_vel),
+#                     ),
+#                     (
+                        AngVel(b.ang_vel),
+                        PreSolveAngVel(b.pre_solve_ang_vel),
+                        Mass(b.mass),
+                        MomentOfInertia(b.inertia),
+                        Restitution(b.restitution),
+                        b.friction,
+#                         Aabb::default(),
+#                         Transform {
+#                             translation: b.pos.extend(0.0),
+#                             rotation: Quat::from(b.rot),
+#                             ..default()
+#                         },
+#                     ),
+#                 ))
+#             };
+#
+#             match b.collider {
+#                 Collider::Circle { radius } => {
+#                     entity_mut.insert(CircleCollider::new(radius));
+#                 }
+#                 Collider::Box { size } => {
+#                     entity_mut.insert(BoxCollider::from_size(size));
+#                 }
+#             }
+#
+#             let entity = entity_mut.id();
+#
+#             if has_render_assets {
+#                 let rgba = b.color_rgba.unwrap_or(if b.is_static {
+#                     [0.28, 0.33, 0.42, 1.0]
+#                 } else {
+#                     [0.22, 0.74, 0.97, 1.0]
+#                 });
+#                 let mesh_handle = {
+#                     let mut meshes = world.resource_mut::<Assets<Mesh>>();
+#                     match b.collider {
+#                         Collider::Circle { radius } => meshes.add(Circle::new(radius)),
+#                         Collider::Box { size } => meshes.add(Rectangle::new(size.x, size.y)),
+#                     }
+#                 };
+#                 let mat_handle = {
+#                     let mut mats = world.resource_mut::<Assets<ColorMaterial>>();
+#                     mats.add(Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3]))
+#                 };
+#                 world
+#                     .entity_mut(entity)
+#                     .insert((Mesh2d(mesh_handle), MeshMaterial2d(mat_handle)));
+#             }
+#         }
+#
+#         let _ = world.run_system_cached(update_aabbs);
+#         let _ = world.run_system_cached(sync_transforms);
+#     }
+#
+#     pub fn to_json(&self) -> Result<String, serde_json::Error> {
+#         serde_json::to_string_pretty(self)
+#     }
+#
+#     pub fn from_json(json: &str) -> Result<Self, serde_json::Error> {
+#         serde_json::from_str(json)
+#     }
+#
+#     pub fn save_to_file(&self, path: impl AsRef<Path>) -> std::io::Result<()> {
+#         let json = self
+#             .to_json()
+#             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+#         std::fs::write(path, json)
+#     }
+#
+#     pub fn load_from_file(path: impl AsRef<Path>) -> std::io::Result<Self> {
+#         let json = std::fs::read_to_string(path)?;
+#         Self::from_json(&json)
+#             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))
+#     }
+}
+```
+
+**📄 文件：`my_xpbd/src/debug.rs`（更新 `fn debug_mouse_slingshot`，为弹射物附带默认摩擦系数）**
+<!-- @step file="src/debug.rs" action="replace_item" item="fn debug_mouse_slingshot" check="compile" -->
+```rust
+# #[allow(clippy::too_many_arguments)]
+fn debug_mouse_slingshot(
+    // ...（相机坐标转换与拖拽起点记录保持不变，仅在生成弹射物时附上默认摩擦系数，点击 👁️ 展开）...
+#     mut commands: Commands,
+#     config: Res<DebugGizmoConfig>,
+#     mouse: Option<Res<ButtonInput<MouseButton>>>,
+#     windows: Query<&Window>,
+#     cameras: Query<(&Camera, &GlobalTransform)>,
+#     mut meshes: Option<ResMut<Assets<Mesh>>>,
+#     mut materials: Option<ResMut<Assets<ColorMaterial>>>,
+#     mut slingshot: ResMut<SlingshotState>,
+# ) {
+#     if !config.enable_mouse_spawn {
+#         return;
+#     }
+#     let (Some(mouse), Some(meshes), Some(materials)) = (mouse, meshes.as_mut(), materials.as_mut())
+#     else {
+#         return;
+#     };
+#     let (Ok(window), Ok((camera, cam_transform))) = (windows.single(), cameras.single()) else {
+#         return;
+#     };
+#
+#     let world_pos = window
+#         .cursor_position()
+#         .and_then(|cursor| camera.viewport_to_world_2d(cam_transform, cursor).ok());
+#     slingshot.cursor_world = world_pos;
+#
+#     let Some(pos) = world_pos else {
+#         return;
+#     };
+#
+#     if mouse.just_pressed(MouseButton::Left) {
+#         slingshot.left_drag_start = Some(pos);
+#     }
+#     if mouse.just_released(MouseButton::Left)
+#         && let Some(start) = slingshot.left_drag_start.take()
+#     {
+#         let launch_vel = (start - pos) * 3.5;
+#         let radius = 0.35;
+#         commands.spawn((
+#             Mesh2d(meshes.add(Circle::new(radius))),
+#             MeshMaterial2d(materials.add(Color::srgb(0.25, 0.82, 0.96))),
+#             Transform::from_translation(start.extend(0.0)),
+            DynamicCircleBuilder::new(radius)
+                .pos(start)
+                .vel(launch_vel)
+                .restitution(0.55)
+                .friction_coeff(0.45)
+                .build(),
+        ));
+    }
+#
+#     if mouse.just_pressed(MouseButton::Right) {
+#         slingshot.right_drag_start = Some(pos);
+#     }
+#     if mouse.just_released(MouseButton::Right)
+#         && let Some(start) = slingshot.right_drag_start.take()
+#     {
+#         let launch_vel = (start - pos) * 3.5;
+#         let size = Vec2::new(0.75, 0.55);
+#         commands.spawn((
+#             Mesh2d(meshes.add(Rectangle::new(size.x, size.y))),
+#             MeshMaterial2d(materials.add(Color::srgb(0.98, 0.62, 0.24))),
+#             Transform::from_translation(start.extend(0.0)),
+            DynamicBoxBuilder::new(size)
+                .pos(start)
+                .rot(Rot::from_degrees(18.0))
+                .vel(launch_vel)
+                .ang_vel(1.5)
+                .restitution(0.35)
+                .friction_coeff(0.5)
+                .build(),
+        ));
+    }
+}
+```
+````
 
 整个子步的两阶段摩擦协作流程一目了然：
 
@@ -1919,9 +1939,9 @@ flowchart TB
 
 ## Step 4：手敲三坡道对比实验室（`examples/part7_friction.rs`）
 
-现在新建 `examples/part7_friction.rs`，并排摆出三条 $-25^\circ$ 倾角（$\tan 25^\circ \approx 0.466$）的平行斜坡，分别赋予 $\mu = 0.0$、$\mu = 0.25$ 与 $\mu = 0.80$：
+现在新建 `examples/part7_friction.rs`，并排摆出三条 $-25^\circ$ 倾角（$\tan 25^\circ \approx 0.466$）的平行斜坡，分别赋予 $\mu = 0.0$（冰面）、$\mu = 0.25$（金属）与 $\mu = 0.80$（橡胶，叠放双层木箱）（渲染网格与说明文字样板已折叠，点击右上角 `👁️` 可展开完整示例）：
 
-**📄 文件：`my_xpbd/examples/part7_friction.rs`（新建完整三坡道摩擦对比示例）**
+**📄 文件：`my_xpbd/examples/part7_friction.rs`（新建三坡道摩擦同屏对比实验室）**
 <!-- @step file="examples/part7_friction.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
@@ -1940,55 +1960,56 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.022,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+    // ...（生成 2D 正交相机，点击 👁️ 展开）...
+#     commands.spawn((
+#         Camera2d,
+#         Projection::Orthographic(OrthographicProjection {
+#             scale: 0.022,
+#             ..OrthographicProjection::default_2d()
+#         }),
+#     ));
+#
     let slope_deg = -25.0f32;
     let rot = Rot::from_degrees(slope_deg);
-    let ramp_size = Vec2::new(11.0, 0.5);
-    let ramp_mesh = meshes.add(Rectangle::new(ramp_size.x, ramp_size.y));
-
+#     let ramp_size = Vec2::new(11.0, 0.5);
+#     let ramp_mesh = meshes.add(Rectangle::new(ramp_size.x, ramp_size.y));
+#
     let lanes = [
-        (
-            3.6f32,
-            0.0f32,
-            Color::srgb(0.32, 0.68, 0.95),
-            Color::srgb(0.72, 0.90, 1.0),
-        ),
-        (
-            0.0f32,
-            0.25f32,
-            Color::srgb(0.45, 0.52, 0.62),
-            Color::srgb(0.98, 0.72, 0.24),
-        ),
-        (
-            -3.6f32,
-            0.80f32,
-            Color::srgb(0.28, 0.58, 0.42),
-            Color::srgb(0.96, 0.44, 0.36),
-        ),
-    ];
+#         (
+#             3.6f32,
+#             0.0f32,
+#             Color::srgb(0.32, 0.68, 0.95),
+#             Color::srgb(0.72, 0.90, 1.0),
+#         ),
+#         (
+#             0.0f32,
+#             0.25f32,
+#             Color::srgb(0.45, 0.52, 0.62),
+#             Color::srgb(0.98, 0.72, 0.24),
+#         ),
+#         (
+#             -3.6f32,
+#             0.80f32,
+#             Color::srgb(0.28, 0.58, 0.42),
+#             Color::srgb(0.96, 0.44, 0.36),
+#         ),
+#     ];
 
-    let normal = rot.rotate_vec(Vec2::Y);
-    let tangent = rot.rotate_vec(Vec2::X);
-    let block_size = Vec2::new(0.95, 0.55);
-    let block_mesh = meshes.add(Rectangle::new(block_size.x, block_size.y));
-
+#     let normal = rot.rotate_vec(Vec2::Y);
+#     let tangent = rot.rotate_vec(Vec2::X);
+#     let block_size = Vec2::new(0.95, 0.55);
+#     let block_mesh = meshes.add(Rectangle::new(block_size.x, block_size.y));
+#
     for (center_y, mu, ramp_color, body_color) in lanes {
         let ramp_center = Vec2::new(-0.5, center_y);
         commands.spawn((
-            Mesh2d(ramp_mesh.clone()),
-            MeshMaterial2d(materials.add(ramp_color)),
-            Transform {
-                translation: ramp_center.extend(0.0),
-                rotation: Quat::from(rot),
-                ..default()
-            },
+#             Mesh2d(ramp_mesh.clone()),
+#             MeshMaterial2d(materials.add(ramp_color)),
+#             Transform {
+#                 translation: ramp_center.extend(0.0),
+#                 rotation: Quat::from(rot),
+#                 ..default()
+#             },
             StaticBoxBuilder::new(ramp_size)
                 .pos(ramp_center)
                 .rot(rot)
@@ -1997,17 +2018,17 @@ fn setup(
                 .build(),
         ));
 
-        let block_pos =
-            ramp_center - tangent * 3.2 + normal * (ramp_size.y * 0.5 + block_size.y * 0.5);
-        let body_mat = materials.add(body_color);
+#         let block_pos =
+#             ramp_center - tangent * 3.2 + normal * (ramp_size.y * 0.5 + block_size.y * 0.5);
+#         let body_mat = materials.add(body_color);
         commands.spawn((
-            Mesh2d(block_mesh.clone()),
-            MeshMaterial2d(body_mat.clone()),
-            Transform {
-                translation: block_pos.extend(0.0),
-                rotation: Quat::from(rot),
-                ..default()
-            },
+#             Mesh2d(block_mesh.clone()),
+#             MeshMaterial2d(body_mat.clone()),
+#             Transform {
+#                 translation: block_pos.extend(0.0),
+#                 rotation: Quat::from(rot),
+#                 ..default()
+#             },
             DynamicBoxBuilder::new(block_size)
                 .pos(block_pos)
                 .rot(rot)
@@ -2017,15 +2038,15 @@ fn setup(
         ));
 
         if mu >= 0.7 {
-            let top_block_pos = block_pos + normal * block_size.y;
+#             let top_block_pos = block_pos + normal * block_size.y;
             commands.spawn((
-                Mesh2d(block_mesh.clone()),
-                MeshMaterial2d(body_mat),
-                Transform {
-                    translation: top_block_pos.extend(0.0),
-                    rotation: Quat::from(rot),
-                    ..default()
-                },
+#                 Mesh2d(block_mesh.clone()),
+#                 MeshMaterial2d(body_mat),
+#                 Transform {
+#                     translation: top_block_pos.extend(0.0),
+#                     rotation: Quat::from(rot),
+#                     ..default()
+#                 },
                 DynamicBoxBuilder::new(block_size)
                     .pos(top_block_pos)
                     .rot(rot)
@@ -2034,12 +2055,12 @@ fn setup(
                     .build(),
             ));
         } else {
-            let r = 0.3;
-            let ball_pos = ramp_center - tangent * 1.4 + normal * (ramp_size.y * 0.5 + r);
-            commands.spawn((
-                Mesh2d(meshes.add(Circle::new(r))),
-                MeshMaterial2d(body_mat),
-                Transform::from_translation(ball_pos.extend(0.0)),
+#             let r = 0.3;
+#             let ball_pos = ramp_center - tangent * 1.4 + normal * (ramp_size.y * 0.5 + r);
+#             commands.spawn((
+#                 Mesh2d(meshes.add(Circle::new(r))),
+#                 MeshMaterial2d(body_mat),
+#                 Transform::from_translation(ball_pos.extend(0.0)),
                 DynamicCircleBuilder::new(r)
                     .pos(ball_pos)
                     .restitution(0.0)
@@ -2049,24 +2070,25 @@ fn setup(
         }
     }
 
-    commands.spawn((
-        Text::new(
-            "25 deg Inclined Ramps (tan 25 deg = 0.466)
-             Top:    mu = 0.00 (Icy — fast slide, zero ball spin)
-             Middle: mu = 0.25 (Metal — damped kinetic slide + rolling ball)
-             Bottom: mu = 0.80 (Rubber — static friction locks 2-box angled stack!)",
-        ),
-        TextFont {
-            font_size: FontSize::Px(15.0),
-            ..default()
-        },
-        Node {
-            position_type: PositionType::Absolute,
-            top: px(12),
-            left: px(12),
-            ..default()
-        },
-    ));
+    // ...（左上角三坡道说明文字 UI 节点已折叠，点击 👁️ 展开）...
+#     commands.spawn((
+#         Text::new(
+#             "25 deg Inclined Ramps (tan 25 deg = 0.466)
+#              Top:    mu = 0.00 (Icy — fast slide, zero ball spin)
+#              Middle: mu = 0.25 (Metal — damped kinetic slide + rolling ball)
+#              Bottom: mu = 0.80 (Rubber — static friction locks 2-box angled stack!)",
+#         ),
+#         TextFont {
+#             font_size: FontSize::Px(15.0),
+#             ..default()
+#         },
+#         Node {
+#             position_type: PositionType::Absolute,
+#             top: px(12),
+#             left: px(12),
+#             ..default()
+#         },
+#     ));
 }
 ```
 

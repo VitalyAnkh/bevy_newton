@@ -33,10 +33,10 @@ my_xpbd/
 
 在序章的 `examples/ball.rs` 里，生成一颗球要手动写 `Pos`、`PrevPos(start_pos - initial_vel * DELTA_TIME)` 和 `Mass` 三个组件，既啰嗦又容易漏算 `DELTA_TIME`。而且到目前为止，我们的物体在物理世界里只是一个没有体积的几何点（只有位置 $(x, y)$ **两个平动自由度，2 DoF**）；想让两颗球撞上，至少得告诉引擎每颗球的半径有多大。
 
-打开 `my_xpbd/src/lib.rs`，在 `impl Default for Mass` 下方新增求逆质量方法 `Mass::inv()`、圆形碰撞体组件 `CircleCollider` 以及一键打包初速度的 `ParticleBundle`：
+打开 `my_xpbd/src/lib.rs`，先给 `Mass` 补一个后面马上要用的求逆质量方法 `inv()`，再在 `impl Default for Mass` 下方新增圆形碰撞体 `CircleCollider` 与一键打包初速度的 `ParticleBundle`：
 
-**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for Mass` 代码块下方插入以下代码）**
-<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+**📄 文件：`my_xpbd/src/lib.rs`（在 `pub struct Mass` 下方插入 `impl Mass`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="struct Mass" -->
 ```rust
 impl Mass {
     /// <-- 新增: 计算逆质量 w = 1 / m；非正数返回 0.0（为第 02 章推不动的静态墙埋下伏笔！）
@@ -48,7 +48,11 @@ impl Mass {
         }
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for Mass` 下方插入 `CircleCollider` 与 `ParticleBundle`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+```rust
 /// <-- 新增: 圆形碰撞体（半径单位：米），默认半径 0.5 m
 #[derive(Component, Debug, Clone, Copy)]
 pub struct CircleCollider {
@@ -326,23 +330,15 @@ $$
 
 注意符号：因为 $\Delta v_n < 0$，$\mathbf{J}_v$ 指向 $-\mathbf{n}$ 方向，所以 $\mathbf{v}_a$ **加上** $w_a \mathbf{J}_v$ 是把 $A$ 往 $-\mathbf{n}$ 推，$\mathbf{v}_b$ **减去** $w_b \mathbf{J}_v$ 是把 $B$ 往 $+\mathbf{n}$ 推；总动量改变量 $m_a (w_a \mathbf{J}_v) + m_b (-w_b \mathbf{J}_v) = \mathbf{J}_v - \mathbf{J}_v = \mathbf{0}$，动量严格守恒！
 
-### 动手升级完整的第 01 章引擎（`src/lib.rs`）
+### 动手按模块把 `src/lib.rs` 升级为四阶段 XPBD 循环
 
-把升级后的四阶段代码敲进 `my_xpbd/src/lib.rs`（注意注释里标出的 `<-- 新增` 改动点，全部代码仅 175 行，可直接整篇替换编译）：
+不需要推倒重写我们已经敲好的 `Pos`、`PrevPos`、`Mass`、`CircleCollider`、`Gravity` 和 `sync_transforms`——只需在 `my_xpbd/src/lib.rs` 里分三小步把新组件和速度求解阶段补进去：
 
-**📄 文件：`my_xpbd/src/lib.rs`（用完整的四阶段 XPBD 内核替换整个 `src/lib.rs`）**
-<!-- @step file="src/lib.rs" action="write" check="compile" -->
+#### 1. 补入速度、恢复系数与接触记录表
+
+**📄 文件：`my_xpbd/src/lib.rs`（在 `pub struct PrevPos` 下方插入 `Vel` 与 `PreSolveVel`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="struct PrevPos" -->
 ```rust
-use bevy::prelude::*;
-
-pub const DELTA_TIME: f32 = 1.0 / 60.0;
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct Pos(pub Vec2);
-
-#[derive(Component, Debug, Default, Clone, Copy)]
-pub struct PrevPos(pub Vec2);
-
 /// <-- 新增: 2D 线速度（单位：m/s）
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct Vel(pub Vec2);
@@ -350,26 +346,11 @@ pub struct Vel(pub Vec2);
 /// <-- 新增: 进入 solve_pos 之前拍下的预测速度快照，供弹性反弹计算使用
 #[derive(Component, Debug, Default, Clone, Copy)]
 pub struct PreSolveVel(pub Vec2);
+```
 
-#[derive(Component, Debug, Clone, Copy)]
-pub struct Mass(pub f32);
-
-impl Mass {
-    pub fn inv(self) -> f32 {
-        if self.0 > 0.0 && self.0.is_finite() {
-            1.0 / self.0
-        } else {
-            0.0
-        }
-    }
-}
-
-impl Default for Mass {
-    fn default() -> Self {
-        Self(1.0)
-    }
-}
-
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for Mass` 下方插入恢复系数组件 `Restitution`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Mass" -->
+```rust
 /// <-- 新增: 恢复系数 e ∈ [0, 1]（0.0 = 完全非弹性湿泥，1.0 = 完全弹性台球）
 #[derive(Component, Debug, Clone, Copy)]
 pub struct Restitution(pub f32);
@@ -388,24 +369,11 @@ impl Default for Restitution {
         Self(0.3)
     }
 }
+```
 
-#[derive(Component, Debug, Clone, Copy)]
-pub struct CircleCollider {
-    pub radius: f32,
-}
-
-impl CircleCollider {
-    pub const fn new(radius: f32) -> Self {
-        Self { radius }
-    }
-}
-
-impl Default for CircleCollider {
-    fn default() -> Self {
-        Self { radius: 0.5 }
-    }
-}
-
+**📄 文件：`my_xpbd/src/lib.rs`（替换原有的 `ParticleBundle` 定义与构造函数，挂齐速度与恢复系数）**
+<!-- @step file="src/lib.rs" action="replace_item" item="struct ParticleBundle" -->
+```rust
 #[derive(Bundle, Default)]
 pub struct ParticleBundle {
     pub pos: Pos,
@@ -416,7 +384,11 @@ pub struct ParticleBundle {
     pub collider: CircleCollider,
     pub restitution: Restitution,   // <-- 新增
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（替换紧随其后的 `impl ParticleBundle`）**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl ParticleBundle" -->
+```rust
 impl ParticleBundle {
     pub fn new_with_pos_and_vel(pos: Vec2, vel: Vec2) -> Self {
         Self {
@@ -428,20 +400,23 @@ impl ParticleBundle {
         }
     }
 }
+```
 
-#[derive(Resource, Debug, Clone, Copy)]
-pub struct Gravity(pub Vec2);
-
-impl Default for Gravity {
-    fn default() -> Self {
-        Self(Vec2::new(0.0, -9.81))
-    }
-}
-
+**📄 文件：`my_xpbd/src/lib.rs`（在 `impl Default for Gravity` 下方插入接触记录表 `Contacts`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="impl Default for Gravity" -->
+```rust
 /// <-- 新增: 仅记录本步真实碰撞的三元组 (entity_a, entity_b, normal_a_to_b)
 #[derive(Resource, Debug, Default)]
 pub struct Contacts(pub Vec<(Entity, Entity, Vec2)>);
+```
 
+#### 2. 升级阶段 ① `integrate` 与阶段 ② `solve_pos`
+
+让 `integrate` 改为推进显式 `Vel` 并在末尾拍下 `PreSolveVel` 快照；让 `solve_pos` 把碰撞对 `(entity_a, entity_b, n)` 记入 `Contacts`（未改动的内层距离检测代码已默认折叠，点击代码块右上角 `👁️` 图标可随时展开完整函数）：
+
+**📄 文件：`my_xpbd/src/lib.rs`（替换 `fn integrate`，备份碰撞前速度 `PreSolveVel`）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn integrate" -->
+```rust
 /// 阶段 ①：保存起点 PrevPos，由显式 Vel 叠加重力推进试探位置 Pos，并拍下 PreSolveVel 快照
 fn integrate(
     mut query: Query<(&mut Pos, &mut PrevPos, &mut Vel, &mut PreSolveVel, &Mass)>,
@@ -457,11 +432,15 @@ fn integrate(
         pre_solve_vel.0 = vel.0; // <-- 新增: 在 solve_pos 改位置前备份入射速度！
     }
 }
+```
 
+**📄 文件：`my_xpbd/src/lib.rs`（替换 `fn solve_pos`，记录接触对与法线 `Contacts`）**
+<!-- @step file="src/lib.rs" action="replace_item" item="fn solve_pos" -->
+```rust
 /// 阶段 ②：消除几何重叠，并把接触对与法线记入 Contacts
 fn solve_pos(
-    mut query: Query<(Entity, &mut Pos, &CircleCollider, &Mass)>,
-    mut contacts: ResMut<Contacts>, // <-- 新增
+    mut query: Query<(Entity, &mut Pos, &CircleCollider, &Mass)>, // <-- 新增 Entity
+    mut contacts: ResMut<Contacts>,                               // <-- 新增
 ) {
     contacts.0.clear(); // <-- 新增: 每步重新收集接触对
     let mut iter = query.iter_combinations_mut();
@@ -469,27 +448,28 @@ fn solve_pos(
         [(entity_a, mut pos_a, circle_a, mass_a), (entity_b, mut pos_b, circle_b, mass_b)],
     ) = iter.fetch_next()
     {
-        let w_a = mass_a.inv();
-        let w_b = mass_b.inv();
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        let ab = pos_b.0 - pos_a.0;
-        let combined_radius = circle_a.radius + circle_b.radius;
-        let dist_sq = ab.length_squared();
-        if dist_sq >= combined_radius * combined_radius {
-            continue;
-        }
-
-        let (n, depth) = if dist_sq > 1e-12 {
-            let dist = dist_sq.sqrt();
-            (ab / dist, combined_radius - dist)
-        } else {
-            (Vec2::Y, combined_radius)
-        };
-
+        # let w_a = mass_a.inv();
+        # let w_b = mass_b.inv();
+        # let w_sum = w_a + w_b;
+        # if w_sum <= 0.0 {
+        #     continue;
+        # }
+        #
+        # let ab = pos_b.0 - pos_a.0;
+        # let combined_radius = circle_a.radius + circle_b.radius;
+        # let dist_sq = ab.length_squared();
+        # if dist_sq >= combined_radius * combined_radius {
+        #     continue;
+        # }
+        #
+        # let (n, depth) = if dist_sq > 1e-12 {
+        #     let dist = dist_sq.sqrt();
+        #     (ab / dist, combined_radius - dist)
+        # } else {
+        #     (Vec2::Y, combined_radius)
+        # };
+        #
+        // （上方双圆距离与重合保护与第 2 步一致，点击右上角 👁️ 可展开查看）
         // 法向位置冲量乘子 Δλ_n = depth / w_sum（第 07 章算摩擦时我们将回头保存它！）
         let delta_lambda_n = depth / w_sum;
         pos_a.0 -= n * (w_a * delta_lambda_n);
@@ -497,7 +477,13 @@ fn solve_pos(
         contacts.0.push((entity_a, entity_b, n)); // <-- 新增: 留给阶段 ④ 做速度反射
     }
 }
+```
 
+#### 3. 新增阶段 ③ `update_vel`、阶段 ④ `solve_vel` 并串联插件
+
+**📄 文件：`my_xpbd/src/lib.rs`（在 `fn solve_pos` 下方插入 `update_vel` 与 `solve_vel`）**
+<!-- @step file="src/lib.rs" action="insert_after_item" item="fn solve_pos" -->
+```rust
 /// <-- 新增 阶段 ③：根据位置修正后的真实位移反推隐式速度
 fn update_vel(mut query: Query<(&Pos, &PrevPos, &mut Vel, &Mass)>) {
     for (pos, prev_pos, mut vel, mass) in &mut query {
@@ -553,16 +539,11 @@ fn solve_vel(
         }
     }
 }
+```
 
-fn sync_transforms(mut query: Query<(&mut Transform, &Pos)>) {
-    for (mut transform, pos) in &mut query {
-        transform.translation = pos.0.extend(0.0);
-    }
-}
-
-#[derive(Default)]
-pub struct NewtonPlugin;
-
+**📄 文件：`my_xpbd/src/lib.rs`（替换文件末尾的 `impl Plugin for NewtonPlugin`，串联完整四阶段循环）**
+<!-- @step file="src/lib.rs" action="replace_item" item="impl Plugin for NewtonPlugin" check="compile" -->
+```rust
 impl Plugin for NewtonPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<Gravity>()
@@ -586,36 +567,36 @@ impl Plugin for NewtonPlugin {
 
 ### 升级三轨道对比实验室（`examples/balls.rs`）
 
-把 `examples/balls.rs` 升级为上、中、下三条平行实验轨道，一次性同屏检验三种经典碰撞：
+把 `examples/balls.rs` 的 `setup` 升级为上、中、下三条平行实验轨道，一次性同屏检验三种经典碰撞（`main` 与相机初始化代码与第 1 步一致，点击右上角 `👁️` 可展开完整文件）：
 
 **📄 文件：`my_xpbd/examples/balls.rs`（用三轨道对比实验场景替换 `examples/balls.rs`）**
 <!-- @step file="examples/balls.rs" action="write" check="compile" -->
 ```rust
 use bevy::prelude::*;
 use my_xpbd::*;
-
-fn main() {
-    App::new()
-        .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.13)))
-        .add_plugins((DefaultPlugins, NewtonPlugin))
-        .insert_resource(Gravity(Vec2::ZERO))
-        .add_systems(Startup, setup)
-        .run();
-}
+#
+# fn main() {
+#     App::new()
+#         .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.13)))
+#         .add_plugins((DefaultPlugins, NewtonPlugin))
+#         .insert_resource(Gravity(Vec2::ZERO))
+#         .add_systems(Startup, setup)
+#         .run();
+# }
 
 fn setup(
     mut commands: Commands,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+    # commands.spawn((
+    #     Camera2d,
+    #     Projection::Orthographic(OrthographicProjection {
+    #         scale: 0.02,
+    #         ..OrthographicProjection::default_2d()
+    #     }),
+    # ));
+    #
     let small = meshes.add(Circle::new(0.5));
     let heavy = meshes.add(Circle::new(0.75));
     let cyan = materials.add(Color::srgb(0.20, 0.78, 0.96));

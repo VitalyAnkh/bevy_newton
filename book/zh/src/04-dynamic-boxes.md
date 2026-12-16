@@ -524,36 +524,37 @@ pub fn collide_circle_aabb(
     box_pos: Vec2,
     box_size: Vec2,
 ) -> Option<ContactManifold> {
-    let half = box_size * 0.5;
-    let local_c = circle_pos - box_pos;
-    let clamped = local_c.clamp(-half, half);
-    let delta = local_c - clamped;
-    let dist_sq = delta.length_squared();
-
+#     let half = box_size * 0.5;
+#     let local_c = circle_pos - box_pos;
+#     let clamped = local_c.clamp(-half, half);
+#     let delta = local_c - clamped;
+#     let dist_sq = delta.length_squared();
+#
+    // （局部钳制与内部最浅面救援分支与第 02 章完全一致，仅顺手带出局部表面点 `local_point`，点击 👁️ 展开）
     let (normal, penetration, local_point) = if dist_sq > 1e-12 {
-        if dist_sq >= circle_radius * circle_radius {
-            return None;
-        }
-        let dist = dist_sq.sqrt();
+#         if dist_sq >= circle_radius * circle_radius {
+#             return None;
+#         }
+#         let dist = dist_sq.sqrt();
         (-delta / dist, circle_radius - dist, clamped)
     } else {
-        let dx = half.x - local_c.x.abs();
-        let dy = half.y - local_c.y.abs();
-        if dx < dy {
-            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
-            (
-                Vec2::new(-out_x, 0.0),
-                circle_radius + dx,
-                Vec2::new(out_x * half.x, local_c.y),
-            )
-        } else {
-            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
-            (
-                Vec2::new(0.0, -out_y),
-                circle_radius + dy,
-                Vec2::new(local_c.x, out_y * half.y),
-            )
-        }
+#         let dx = half.x - local_c.x.abs();
+#         let dy = half.y - local_c.y.abs();
+#         if dx < dy {
+#             let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+#             (
+#                 Vec2::new(-out_x, 0.0),
+#                 circle_radius + dx,
+#                 Vec2::new(out_x * half.x, local_c.y),
+#             )
+#         } else {
+#             let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+#             (
+#                 Vec2::new(0.0, -out_y),
+#                 circle_radius + dy,
+#                 Vec2::new(local_c.x, out_y * half.y),
+#             )
+#         }
     };
 
     let box_surface_point = box_pos + local_point;
@@ -649,7 +650,7 @@ flowchart TD
     SAT --> Clip
 ```
 
-现在替换 `src/collision.rs` 中的 `collide_box_box` 为带完整边裁剪的第 2 版（注意看 `// <-- 新增` 标记处是如何在第 1 版 SAT 基础上丝滑生长出来的）：
+现在替换 `src/collision.rs` 中的 `collide_box_box` 为带完整边裁剪的第 2 版（第 2 步刚敲过的 4 轴投影循环未改动部分已折叠，点击右上角 **`👁️`** 可展开完整 130 行函数）：
 
 **📄 文件：`my_xpbd/src/collision.rs`（替换 `collide_box_box` 为输出 `ContactManifold` 的第 2 版实现）**
 <!-- @step file="src/collision.rs" action="replace_item" item="fn collide_box_box" -->
@@ -665,11 +666,11 @@ pub fn collide_box_box(
     v_b: Vec2,
     size_b: Vec2,
 ) -> Option<ContactManifold> {
-    let half_a = size_a * 0.5;
-    let half_b = size_b * 0.5;
-    let d = pos_b - pos_a;
-
-    // <-- 新增第三个元组字段 local_idx (0 代表局部 u 轴，1 代表局部 v 轴)
+#     let half_a = size_a * 0.5;
+#     let half_b = size_b * 0.5;
+#     let d = pos_b - pos_a;
+#
+    // <-- 在第 2 步 4 轴数组上新增 local_idx (0 = 局部 u 轴, 1 = 局部 v 轴)，记录胜出参考面归属
     let axes = [
         (u_a, true, 0usize),
         (v_a, true, 1usize),
@@ -677,22 +678,22 @@ pub fn collide_box_box(
         (v_b, false, 1usize),
     ];
 
-    let mut min_overlap = f32::MAX;
-    let mut best_axis = u_a;
-    let mut ref_is_a = true;       // <-- 新增：记录胜出轴属于 A 还是 B
+#     let mut min_overlap = f32::MAX;
+#     let mut best_axis = u_a;
+    let mut ref_is_a = true;         // <-- 新增：记录胜出轴属于 A 还是 B
     let mut best_local_idx = 0usize; // <-- 新增：记录胜出的是该箱的 u 轴还是 v 轴
 
     for (axis, is_a, local_idx) in axes {
-        let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
-        let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
-        let dist = d.dot(axis).abs();
-        let overlap = proj_a + proj_b - dist;
-
-        if overlap <= 0.0 {
-            return None;
-        }
-
-        let bias = if is_a { 0.0 } else { 1e-5 };
+#         let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
+#         let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
+#         let dist = d.dot(axis).abs();
+#         let overlap = proj_a + proj_b - dist;
+#
+#         if overlap <= 0.0 {
+#             return None;
+#         }
+#
+#         let bias = if is_a { 0.0 } else { 1e-5 };
         if overlap < min_overlap - bias {
             min_overlap = overlap;
             best_axis = axis;
@@ -700,16 +701,15 @@ pub fn collide_box_box(
             best_local_idx = local_idx;
         }
     }
-
-    let mut normal = best_axis;
-    if d.dot(normal) < 0.0 {
-        normal = -normal;
-    }
+#
+#     let mut normal = best_axis;
+#     if d.dot(normal) < 0.0 {
+#         normal = -normal;
+#     }
 
     // ==================== 以下为第 3b 步新增的边裁剪流水线 ====================
 
     // ① 分清“参考箱（贡献胜出轴的那只）”与“入射箱（另一只）”
-    // 注意 ref_outward_dir：若 A 是参考箱，朝向对方 B 的方向是 +normal；若 B 是参考箱，朝向对方 A 的方向是 -normal！
     let (ref_pos, ref_u, ref_v, ref_half, ref_outward_dir, inc_pos, inc_u, inc_v, inc_half) =
         if ref_is_a {
             (pos_a, u_a, v_a, half_a, normal, pos_b, u_b, v_b, half_b)
@@ -717,7 +717,7 @@ pub fn collide_box_box(
             (pos_b, u_b, v_b, half_b, -normal, pos_a, u_a, v_a, half_a)
         };
 
-    // 取出参考箱上朝向对方的那条“参考面”：外法线 face_normal、面中心 face_center、沿边切向 side_dir、半边长 side_extent
+    // 取出参考箱上朝向对方的参考面：外法线 face_normal、面中心 face_center、切向 side_dir、半长 side_extent
     let (face_normal, face_center, side_dir, side_extent) = if best_local_idx == 0 {
         let sign = if ref_u.dot(ref_outward_dir) >= 0.0 { 1.0 } else { -1.0 };
         let fn_vec = ref_u * sign;
@@ -728,7 +728,7 @@ pub fn collide_box_box(
         (fn_vec, ref_pos + fn_vec * ref_half.y, ref_u, ref_half.x)
     };
 
-    // ② 在入射箱的 4 条边里，挑出外法线与 face_normal 最“迎头相对（反向平行，点乘最负）”的那条入射边 [v0, v1]
+    // ② 在入射箱的 4 条边里，挑出外法线与 face_normal 最反向平行（点乘最负）的入射边 [v0, v1]
     let du = inc_u.dot(face_normal);
     let dv = inc_v.dot(face_normal);
     let incident_edge = if du.abs() >= dv.abs() {
@@ -765,7 +765,6 @@ pub fn collide_box_box(
         let depth = front_offset - v.dot(face_normal);
         if depth >= -1e-6 {
             let clamped_depth = depth.max(0.0);
-            // 取刺入顶点 *v 与参考面之间的穿透中点作为世界接触点
             let contact_pt = *v + face_normal * (0.5 * clamped_depth);
             points.push(ContactPoint {
                 point: contact_pt,
@@ -848,7 +847,7 @@ pub fn solve_positions(
         &mut Pos,
         Option<&Mass>,
         Option<&StaticBody>,
-        Option<&Collider>,       // <-- 新增：支持统一 Collider 枚举
+        Option<&Collider>,
         Option<&CircleCollider>,
         Option<&BoxCollider>,
     )>,
@@ -856,32 +855,32 @@ pub fn solve_positions(
     contacts.0.clear();
 
     for &(entity_a, entity_b) in &pairs.0 {
-        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
-            continue;
-        };
-        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
-            continue;
-        };
-        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
-            continue;
-        };
-
-        let w_a = if a.2.is_some() {
-            0.0
-        } else {
-            a.1.map_or(0.0, |m| m.inv())
-        };
-        let w_b = if b.2.is_some() {
-            0.0
-        } else {
-            b.1.map_or(0.0, |m| m.inv())
-        };
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        // <-- 新增：一行统一处理 Circle-Circle、Circle-Box、Box-Circle、Box-Box 四种组合！
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+#             continue;
+#         };
+#         let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
+#             continue;
+#         };
+#         let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
+#             continue;
+#         };
+#
+#         let w_a = if a.2.is_some() {
+#             0.0
+#         } else {
+#             a.1.map_or(0.0, |m| m.inv())
+#         };
+#         let w_b = if b.2.is_some() {
+#             0.0
+#         } else {
+#             b.1.map_or(0.0, |m| m.inv())
+#         };
+#         let w_sum = w_a + w_b;
+#         if w_sum <= 0.0 {
+#             continue;
+#         }
+#
+        // （双实体查询与逆质量 w_a / w_b 提取同第 2 步 v1，点击右上角 👁️ 展开）
         let Some(manifold) = collide_shapes(a.0.0, shape_a, b.0.0, shape_b) else {
             continue;
         };
@@ -907,25 +906,24 @@ pub fn solve_positions(
 use bevy::prelude::*;
 use my_xpbd::*;
 
-#[derive(Resource)]
-struct MixedPourSpawner {
-    timer: Timer,
-    rng: u64,
-    count: u32,
-    ball_mesh: Handle<Mesh>,
-    box_mesh: Handle<Mesh>,
-    ball_mat: Handle<ColorMaterial>,
-    box_mat: Handle<ColorMaterial>,
-}
-
-/// 确定性线性同余伪随机数生成器（LCG），确保跨运行复现完全一致的倾泻轨迹。
-fn next_rand(state: &mut u64) -> f32 {
-    *state = state
-        .wrapping_mul(6364136223846793005)
-        .wrapping_add(1442695040888963407);
-    ((*state >> 40) as u32) as f32 / ((1u32 << 24) as f32)
-}
-
+# #[derive(Resource)]
+# struct MixedPourSpawner {
+#     timer: Timer,
+#     rng: u64,
+#     count: u32,
+#     ball_mesh: Handle<Mesh>,
+#     box_mesh: Handle<Mesh>,
+#     ball_mat: Handle<ColorMaterial>,
+#     box_mat: Handle<ColorMaterial>,
+# }
+#
+# fn next_rand(state: &mut u64) -> f32 {
+#     *state = state
+#         .wrapping_mul(6364136223846793005)
+#         .wrapping_add(1442695040888963407);
+#     ((*state >> 40) as u32) as f32 / ((1u32 << 24) as f32)
+# }
+#
 fn main() {
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.14)))
@@ -940,16 +938,16 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+#     commands.spawn((
+#         Camera2d,
+#         Projection::Orthographic(OrthographicProjection {
+#             scale: 0.02,
+#             ..OrthographicProjection::default_2d()
+#         }),
+#     ));
+#
     let wall_mat = materials.add(Color::srgb(0.23, 0.29, 0.39));
-    // 底部地板、左右高墙 + 两块交错悬挑货架台面
+    // 底部地板、左右高墙 + 两块交错悬挑货架台面（内侧崖边位于 x = -0.7 与 x = 0.7）
     let platforms = [
         (Vec2::new(0.0, -5.2), Vec2::new(15.0, 0.9)),
         (Vec2::new(-7.2, -1.5), Vec2::new(0.8, 8.0)),
@@ -972,30 +970,31 @@ fn setup(
         ));
     }
 
-    commands.insert_resource(MixedPourSpawner {
-        timer: Timer::from_seconds(0.14, TimerMode::Repeating),
-        rng: 0x1234_5678_9ABC_DEF0,
-        count: 0,
-        ball_mesh: meshes.add(Circle::new(0.32)),
-        box_mesh: meshes.add(Rectangle::new(0.65, 0.65)),
-        ball_mat: materials.add(Color::srgb(0.22, 0.80, 0.96)),
-        box_mat: materials.add(Color::srgb(0.98, 0.64, 0.22)),
-    });
+#     commands.insert_resource(MixedPourSpawner {
+#         timer: Timer::from_seconds(0.14, TimerMode::Repeating),
+#         rng: 0x1234_5678_9ABC_DEF0,
+#         count: 0,
+#         ball_mesh: meshes.add(Circle::new(0.32)),
+#         box_mesh: meshes.add(Rectangle::new(0.65, 0.65)),
+#         ball_mat: materials.add(Color::srgb(0.22, 0.80, 0.96)),
+#         box_mat: materials.add(Color::srgb(0.98, 0.64, 0.22)),
+#     });
 }
 
+// （发射器资源、伪随机 LCG 与越界清理样板已折叠，点击右上角 👁️ 展开完整文件）
 fn spawn_mixed_bodies(
     mut commands: Commands,
     time: Res<Time>,
     mut spawner: ResMut<MixedPourSpawner>,
     active: Query<Entity, (With<Pos>, Without<StaticBody>)>,
 ) {
-    spawner.timer.tick(time.delta());
-    if !spawner.timer.just_finished() || active.iter().count() >= 140 {
-        return;
-    }
-
-    let rx = (next_rand(&mut spawner.rng) - 0.5) * 4.5;
-    let vx = (next_rand(&mut spawner.rng) - 0.5) * 1.6;
+#     spawner.timer.tick(time.delta());
+#     if !spawner.timer.just_finished() || active.iter().count() >= 140 {
+#         return;
+#     }
+#
+#     let rx = (next_rand(&mut spawner.rng) - 0.5) * 4.5;
+#     let vx = (next_rand(&mut spawner.rng) - 0.5) * 1.6;
     let pos = Vec2::new(rx, 5.5);
     let vel = Vec2::new(vx, -0.6);
     spawner.count += 1;
@@ -1024,17 +1023,17 @@ fn spawn_mixed_bodies(
         ));
     }
 }
-
-fn despawn_offscreen(
-    mut commands: Commands,
-    query: Query<(Entity, &Pos), Without<StaticBody>>,
-) {
-    for (entity, pos) in &query {
-        if pos.0.y < -15.0 {
-            commands.entity(entity).despawn();
-        }
-    }
-}
+#
+# fn despawn_offscreen(
+#     mut commands: Commands,
+#     query: Query<(Entity, &Pos), Without<StaticBody>>,
+# ) {
+#     for (entity, pos) in &query {
+#         if pos.0.y < -15.0 {
+#             commands.entity(entity).despawn();
+#         }
+#     }
+# }
 ```
 
 按下 `cargo run --example part4_dynamic_boxes`，盯住左右两块悬挑货架的内侧崖边（`x = -0.7` 与 `x = 0.7`），你会立刻看到一幕极具喜剧效果的画面：**橙色木箱哪怕只剩左底角 $20\%$ 搭在货架边缘、右边整整 $80\%$ 的身体悬空探出悬崖外，整只箱子居然也纹丝不动地端平悬在半空，像被无形升降机托住的“冰球砖块”一样绝不低头翻倒；就算被后面的圆球撞下台面，它也是笔直竖着平移坠落，连一度都不会歪！**

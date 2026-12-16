@@ -524,36 +524,37 @@ pub fn collide_circle_aabb(
     box_pos: Vec2,
     box_size: Vec2,
 ) -> Option<ContactManifold> {
-    let half = box_size * 0.5;
-    let local_c = circle_pos - box_pos;
-    let clamped = local_c.clamp(-half, half);
-    let delta = local_c - clamped;
-    let dist_sq = delta.length_squared();
-
+#     let half = box_size * 0.5;
+#     let local_c = circle_pos - box_pos;
+#     let clamped = local_c.clamp(-half, half);
+#     let delta = local_c - clamped;
+#     let dist_sq = delta.length_squared();
+#
+    // (Clamping & shallowest-face rescue match Ch 02, returning `local_point` alongside `(normal, penetration)` — click 👁️ to expand)
     let (normal, penetration, local_point) = if dist_sq > 1e-12 {
-        if dist_sq >= circle_radius * circle_radius {
-            return None;
-        }
-        let dist = dist_sq.sqrt();
+#         if dist_sq >= circle_radius * circle_radius {
+#             return None;
+#         }
+#         let dist = dist_sq.sqrt();
         (-delta / dist, circle_radius - dist, clamped)
     } else {
-        let dx = half.x - local_c.x.abs();
-        let dy = half.y - local_c.y.abs();
-        if dx < dy {
-            let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
-            (
-                Vec2::new(-out_x, 0.0),
-                circle_radius + dx,
-                Vec2::new(out_x * half.x, local_c.y),
-            )
-        } else {
-            let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
-            (
-                Vec2::new(0.0, -out_y),
-                circle_radius + dy,
-                Vec2::new(local_c.x, out_y * half.y),
-            )
-        }
+#         let dx = half.x - local_c.x.abs();
+#         let dy = half.y - local_c.y.abs();
+#         if dx < dy {
+#             let out_x = if local_c.x >= 0.0 { 1.0 } else { -1.0 };
+#             (
+#                 Vec2::new(-out_x, 0.0),
+#                 circle_radius + dx,
+#                 Vec2::new(out_x * half.x, local_c.y),
+#             )
+#         } else {
+#             let out_y = if local_c.y >= 0.0 { 1.0 } else { -1.0 };
+#             (
+#                 Vec2::new(0.0, -out_y),
+#                 circle_radius + dy,
+#                 Vec2::new(local_c.x, out_y * half.y),
+#             )
+#         }
     };
 
     let box_surface_point = box_pos + local_point;
@@ -647,7 +648,7 @@ flowchart TD
     SAT --> Clip
 ```
 
-Now replace `collide_box_box` in `src/collision.rs` with `v2`, showing `// <-- NEW:` markers on every addition onto Step 2:
+Now replace `collide_box_box` in `src/collision.rs` with `v2` (unchanged `v1` SAT projection lines from Step 2 are collapsed by default—click **`👁️`** to view all 130 lines):
 
 **📄 File: `my_xpbd/src/collision.rs` (replace `collide_box_box` with `v2` returning `Option<ContactManifold>`)**
 <!-- @step file="src/collision.rs" action="replace_item" item="fn collide_box_box" -->
@@ -663,11 +664,11 @@ pub fn collide_box_box(
     v_b: Vec2,
     size_b: Vec2,
 ) -> Option<ContactManifold> {
-    let half_a = size_a * 0.5;
-    let half_b = size_b * 0.5;
-    let d = pos_b - pos_a;
-
-    // <-- NEW third tuple slot `local_idx` (0 = local u-axis, 1 = local v-axis)
+#     let half_a = size_a * 0.5;
+#     let half_b = size_b * 0.5;
+#     let d = pos_b - pos_a;
+#
+    // <-- NEW third tuple slot `local_idx` (0 = local u-axis, 1 = local v-axis) on Step 2's 4 axes
     let axes = [
         (u_a, true, 0usize),
         (v_a, true, 1usize),
@@ -675,22 +676,22 @@ pub fn collide_box_box(
         (v_b, false, 1usize),
     ];
 
-    let mut min_overlap = f32::MAX;
-    let mut best_axis = u_a;
+#     let mut min_overlap = f32::MAX;
+#     let mut best_axis = u_a;
     let mut ref_is_a = true;         // <-- NEW: did Box A or Box B own the winning axis?
     let mut best_local_idx = 0usize; // <-- NEW: was it that box's u-axis (0) or v-axis (1)?
 
     for (axis, is_a, local_idx) in axes {
-        let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
-        let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
-        let dist = d.dot(axis).abs();
-        let overlap = proj_a + proj_b - dist;
-
-        if overlap <= 0.0 {
-            return None;
-        }
-
-        let bias = if is_a { 0.0 } else { 1e-5 };
+#         let proj_a = half_a.x * u_a.dot(axis).abs() + half_a.y * v_a.dot(axis).abs();
+#         let proj_b = half_b.x * u_b.dot(axis).abs() + half_b.y * v_b.dot(axis).abs();
+#         let dist = d.dot(axis).abs();
+#         let overlap = proj_a + proj_b - dist;
+#
+#         if overlap <= 0.0 {
+#             return None;
+#         }
+#
+#         let bias = if is_a { 0.0 } else { 1e-5 };
         if overlap < min_overlap - bias {
             min_overlap = overlap;
             best_axis = axis;
@@ -698,16 +699,15 @@ pub fn collide_box_box(
             best_local_idx = local_idx;
         }
     }
-
-    let mut normal = best_axis;
-    if d.dot(normal) < 0.0 {
-        normal = -normal;
-    }
+#
+#     let mut normal = best_axis;
+#     if d.dot(normal) < 0.0 {
+#         normal = -normal;
+#     }
 
     // ==================== NEW IN STEP 3b: EDGE CLIPPING ====================
 
-    // ① Assign Reference Box (owner of winning SAT axis) vs. Incident Box (the other box).
-    // Note `ref_outward_dir`: if A is Reference, outward toward B is `+normal`; if B is Reference, outward toward A is `-normal`!
+    // ① Assign Reference Box (owner of winning SAT axis) vs. Incident Box (the other box)
     let (ref_pos, ref_u, ref_v, ref_half, ref_outward_dir, inc_pos, inc_u, inc_v, inc_half) =
         if ref_is_a {
             (pos_a, u_a, v_a, half_a, normal, pos_b, u_b, v_b, half_b)
@@ -763,7 +763,6 @@ pub fn collide_box_box(
         let depth = front_offset - v.dot(face_normal);
         if depth >= -1e-6 {
             let clamped_depth = depth.max(0.0);
-            // Midpoint between penetrating vertex `*v` and the reference face plane
             let contact_pt = *v + face_normal * (0.5 * clamped_depth);
             points.push(ContactPoint {
                 point: contact_pt,
@@ -846,7 +845,7 @@ pub fn solve_positions(
         &mut Pos,
         Option<&Mass>,
         Option<&StaticBody>,
-        Option<&Collider>,       // <-- NEW: unified Collider support
+        Option<&Collider>,
         Option<&CircleCollider>,
         Option<&BoxCollider>,
     )>,
@@ -854,32 +853,32 @@ pub fn solve_positions(
     contacts.0.clear();
 
     for &(entity_a, entity_b) in &pairs.0 {
-        let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
-            continue;
-        };
-        let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
-            continue;
-        };
-        let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
-            continue;
-        };
-
-        let w_a = if a.2.is_some() {
-            0.0
-        } else {
-            a.1.map_or(0.0, |m| m.inv())
-        };
-        let w_b = if b.2.is_some() {
-            0.0
-        } else {
-            b.1.map_or(0.0, |m| m.inv())
-        };
-        let w_sum = w_a + w_b;
-        if w_sum <= 0.0 {
-            continue;
-        }
-
-        // <-- NEW: handles Circle-Circle, Circle-Box, Box-Circle, and Box-Box in one call!
+#         let Ok([mut a, mut b]) = bodies.get_many_mut([entity_a, entity_b]) else {
+#             continue;
+#         };
+#         let Some(shape_a) = Collider::resolve(a.3, a.4, a.5) else {
+#             continue;
+#         };
+#         let Some(shape_b) = Collider::resolve(b.3, b.4, b.5) else {
+#             continue;
+#         };
+#
+#         let w_a = if a.2.is_some() {
+#             0.0
+#         } else {
+#             a.1.map_or(0.0, |m| m.inv())
+#         };
+#         let w_b = if b.2.is_some() {
+#             0.0
+#         } else {
+#             b.1.map_or(0.0, |m| m.inv())
+#         };
+#         let w_sum = w_a + w_b;
+#         if w_sum <= 0.0 {
+#             continue;
+#         }
+#
+        // (Query borrow & inverse-mass w_a / w_b extraction match Step 2 v1 — click 👁️ to expand)
         let Some(manifold) = collide_shapes(a.0.0, shape_a, b.0.0, shape_b) else {
             continue;
         };
@@ -905,25 +904,24 @@ Now create `my_xpbd/examples/part4_dynamic_boxes.rs`—an arena with two stagger
 use bevy::prelude::*;
 use my_xpbd::*;
 
-#[derive(Resource)]
-struct MixedPourSpawner {
-    timer: Timer,
-    rng: u64,
-    count: u32,
-    ball_mesh: Handle<Mesh>,
-    box_mesh: Handle<Mesh>,
-    ball_mat: Handle<ColorMaterial>,
-    box_mat: Handle<ColorMaterial>,
-}
-
-/// Deterministic linear congruential generator (LCG) for reproducible mixed pours.
-fn next_rand(state: &mut u64) -> f32 {
-    *state = state
-        .wrapping_mul(6364136223846793005)
-        .wrapping_add(1442695040888963407);
-    ((*state >> 40) as u32) as f32 / ((1u32 << 24) as f32)
-}
-
+# #[derive(Resource)]
+# struct MixedPourSpawner {
+#     timer: Timer,
+#     rng: u64,
+#     count: u32,
+#     ball_mesh: Handle<Mesh>,
+#     box_mesh: Handle<Mesh>,
+#     ball_mat: Handle<ColorMaterial>,
+#     box_mat: Handle<ColorMaterial>,
+# }
+#
+# fn next_rand(state: &mut u64) -> f32 {
+#     *state = state
+#         .wrapping_mul(6364136223846793005)
+#         .wrapping_add(1442695040888963407);
+#     ((*state >> 40) as u32) as f32 / ((1u32 << 24) as f32)
+# }
+#
 fn main() {
     App::new()
         .insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.14)))
@@ -938,16 +936,16 @@ fn setup(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<ColorMaterial>>,
 ) {
-    commands.spawn((
-        Camera2d,
-        Projection::Orthographic(OrthographicProjection {
-            scale: 0.02,
-            ..OrthographicProjection::default_2d()
-        }),
-    ));
-
+#     commands.spawn((
+#         Camera2d,
+#         Projection::Orthographic(OrthographicProjection {
+#             scale: 0.02,
+#             ..OrthographicProjection::default_2d()
+#         }),
+#     ));
+#
     let wall_mat = materials.add(Color::srgb(0.23, 0.29, 0.39));
-    // Floor, side walls, and two staggered overhanging shelves
+    // Floor, side walls, and two staggered overhanging shelves (inner ledges at x = -0.7 and x = 0.7)
     let platforms = [
         (Vec2::new(0.0, -5.2), Vec2::new(15.0, 0.9)),
         (Vec2::new(-7.2, -1.5), Vec2::new(0.8, 8.0)),
@@ -970,30 +968,31 @@ fn setup(
         ));
     }
 
-    commands.insert_resource(MixedPourSpawner {
-        timer: Timer::from_seconds(0.14, TimerMode::Repeating),
-        rng: 0x1234_5678_9ABC_DEF0,
-        count: 0,
-        ball_mesh: meshes.add(Circle::new(0.32)),
-        box_mesh: meshes.add(Rectangle::new(0.65, 0.65)),
-        ball_mat: materials.add(Color::srgb(0.22, 0.80, 0.96)),
-        box_mat: materials.add(Color::srgb(0.98, 0.64, 0.22)),
-    });
+#     commands.insert_resource(MixedPourSpawner {
+#         timer: Timer::from_seconds(0.14, TimerMode::Repeating),
+#         rng: 0x1234_5678_9ABC_DEF0,
+#         count: 0,
+#         ball_mesh: meshes.add(Circle::new(0.32)),
+#         box_mesh: meshes.add(Rectangle::new(0.65, 0.65)),
+#         ball_mat: materials.add(Color::srgb(0.22, 0.80, 0.96)),
+#         box_mat: materials.add(Color::srgb(0.98, 0.64, 0.22)),
+#     });
 }
 
+// (Spawner resource, LCG RNG & offscreen cleanup boilerplate collapsed — click 👁️ to expand)
 fn spawn_mixed_bodies(
     mut commands: Commands,
     time: Res<Time>,
     mut spawner: ResMut<MixedPourSpawner>,
     active: Query<Entity, (With<Pos>, Without<StaticBody>)>,
 ) {
-    spawner.timer.tick(time.delta());
-    if !spawner.timer.just_finished() || active.iter().count() >= 140 {
-        return;
-    }
-
-    let rx = (next_rand(&mut spawner.rng) - 0.5) * 4.5;
-    let vx = (next_rand(&mut spawner.rng) - 0.5) * 1.6;
+#     spawner.timer.tick(time.delta());
+#     if !spawner.timer.just_finished() || active.iter().count() >= 140 {
+#         return;
+#     }
+#
+#     let rx = (next_rand(&mut spawner.rng) - 0.5) * 4.5;
+#     let vx = (next_rand(&mut spawner.rng) - 0.5) * 1.6;
     let pos = Vec2::new(rx, 5.5);
     let vel = Vec2::new(vx, -0.6);
     spawner.count += 1;
@@ -1022,17 +1021,17 @@ fn spawn_mixed_bodies(
         ));
     }
 }
-
-fn despawn_offscreen(
-    mut commands: Commands,
-    query: Query<(Entity, &Pos), Without<StaticBody>>,
-) {
-    for (entity, pos) in &query {
-        if pos.0.y < -15.0 {
-            commands.entity(entity).despawn();
-        }
-    }
-}
+#
+# fn despawn_offscreen(
+#     mut commands: Commands,
+#     query: Query<(Entity, &Pos), Without<StaticBody>>,
+# ) {
+#     for (entity, pos) in &query {
+#         if pos.0.y < -15.0 {
+#             commands.entity(entity).despawn();
+#         }
+#     }
+# }
 ```
 
 Run `cargo run --example part4_dynamic_boxes` and watch the inner shelf ledges (`x = -0.7` and `x = 0.7`): **orange crates catch the very tip of a shelf corner with $80\%$ of their width overhanging thin air, yet perch dead-level like upright "ice-hockey bricks" refusing to tip! When an incoming marble bumps one past the edge, it glides straight down like a frozen elevator without tilting a single degree!**

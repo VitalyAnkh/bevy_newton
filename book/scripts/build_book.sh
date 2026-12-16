@@ -41,7 +41,7 @@ copy_theme_assets() {
   local dest_assets="${dest_root}/theme-assets"
   mkdir -p "${dest_assets}"
   cp -a "${THEME_DIR}/katex" "${dest_assets}/"
-  for asset in mdbook-admonish.css custom.css katex-init.js mermaid.min.js mermaid-init.js lang-switcher.js; do
+  for asset in mdbook-admonish.css custom.css katex-init.js mermaid.min.js mermaid-init.js syntax-enhance.js lang-switcher.js; do
     cp -a "${THEME_DIR}/${asset}" "${dest_assets}/${asset}"
   done
 }
@@ -83,6 +83,13 @@ for html_file in sorted(dist_dir.glob("*/*.html")):
         return tag[:-1] + ' target="_blank" rel="noopener noreferrer">'
 
     main_body = re.sub(r'<a\s+href="https?://[^"]*"[^>]*>', add_target, main_body)
+
+    # Pre-tag `📄` file header banner paragraphs to prevent any first-paint FOUC.
+    main_body = re.sub(
+        r'<p>(?=\s*(?:<strong>)?\s*📄)',
+        '<p class="bn-file-banner">',
+        main_body,
+    )
 
     if "katex-inline-wrap" not in main_body:
         if main_body != original_main:

@@ -141,24 +141,267 @@ html body .content main h4 code {
   font-size: 0.88em !important;
 }
 
-/* Code blocks (14px at default 16px) & inline code (0.875em), scaling smoothly */
-html body .content main pre {
-  font-size: 1em;
-  line-height: 1.55;
-  padding: 14px 18px;
-  margin: 1.15em 0;
-  border-radius: 10px;
-  border: 1px solid var(--bn-border-subtle);
-  overflow-x: auto;
+/* ==========================================================================
+   Code Cards, Docked `📄` File Banners, Inline Code & IDE Syntax Highlighting
+   - Fixes mdBook's triple-nested `<pre><pre class="playground"><code class="hljs">`
+     border/background bug so every code block has ONE crisp rounded card.
+   - Theme-aware token palette across Light (`rust`, `light`) & Dark (`navy`, `coal`, `ayu`).
+   ========================================================================== */
+
+html:root,
+html.light {
+  --bn-code-bg: #f6f8fa;
+  --bn-code-border: #d0d7de;
+  --bn-code-fg: #1f2328;
+  --bn-code-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+  --bn-banner-bg: #eef2f6;
+  --bn-banner-fg: #334155;
+  --bn-inline-code-bg: rgba(175, 184, 193, 0.22);
+  --bn-inline-code-border: rgba(175, 184, 193, 0.40);
+  --bn-inline-code-fg: #1f2328;
+  --tok-kw: #8250df;
+  --tok-type: #0e7490;
+  --tok-fn: #1d4ed8;
+  --tok-macro: #9a3412;
+  --tok-attr: #9a3412;
+  --tok-const: #c2410c;
+  --tok-str: #15803d;
+  --tok-comment: #64748b;
+  --tok-lifetime: #be185d;
 }
 
-html body .content main pre > code,
-html body .content main pre code.hljs {
+html.rust {
+  --bn-code-bg: #f8f6f0;
+  --bn-code-border: #cfc8b8;
+  --bn-code-fg: #1f242d;
+  --bn-code-shadow: 0 2px 10px rgba(42, 34, 24, 0.06);
+  --bn-banner-bg: #ede9df;
+  --bn-banner-fg: #2d3139;
+  --bn-inline-code-bg: rgba(255, 253, 247, 0.72);
+  --bn-inline-code-border: rgba(140, 128, 108, 0.34);
+  --bn-inline-code-fg: #292524;
+  --tok-kw: #7c3aed;
+  --tok-type: #0e7490;
+  --tok-fn: #1d4ed8;
+  --tok-macro: #9a3412;
+  --tok-attr: #9a3412;
+  --tok-const: #c2410c;
+  --tok-str: #15803d;
+  --tok-comment: #64748b;
+  --tok-lifetime: #be185d;
+}
+
+html.navy,
+html.coal,
+html.ayu {
+  --bn-code-fg: #e2e8f0;
+  --bn-code-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --bn-banner-fg: #cbd5e1;
+  --bn-inline-code-bg: rgba(148, 163, 184, 0.15);
+  --bn-inline-code-border: rgba(148, 163, 184, 0.26);
+  --bn-inline-code-fg: #e2e8f0;
+  --tok-kw: #c084fc;
+  --tok-type: #2dd4bf;
+  --tok-fn: #79c0ff;
+  --tok-macro: #f59e0b;
+  --tok-attr: #f59e0b;
+  --tok-const: #fb923c;
+  --tok-str: #86efac;
+  --tok-comment: #94a3b8;
+  --tok-lifetime: #f472b6;
+}
+
+html.navy {
+  --bn-code-bg: #151d2e;
+  --bn-code-border: rgba(148, 163, 184, 0.24);
+  --bn-banner-bg: #1d273d;
+}
+
+html.coal {
+  --bn-code-bg: #1b1e23;
+  --bn-code-border: rgba(148, 163, 184, 0.22);
+  --bn-banner-bg: #242830;
+}
+
+html.ayu {
+  --bn-code-bg: #161c23;
+  --bn-code-border: rgba(148, 163, 184, 0.22);
+  --bn-banner-bg: #1e2630;
+}
+
+/* Strip outer wrapper `<pre>` whenever mdBook nests `<pre><pre class="playground">` */
+html body .content main pre:has(> pre) {
+  margin: 1.15em 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  overflow: visible !important;
+}
+
+/* Single unified code card */
+html body .content main pre.playground,
+html body .content main pre:not(:has(> pre)):not(.mermaid) {
+  position: relative;
+  font-size: 1em;
+  line-height: 1.58;
+  margin: 1.15em 0;
+  padding: 0 !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--bn-code-border) !important;
+  background: var(--bn-code-bg) !important;
+  box-shadow: var(--bn-code-shadow) !important;
+  overflow: visible !important;
+}
+
+html body .content main pre > pre.playground {
+  margin: 0 !important;
+}
+
+html body .content main pre:not(.mermaid) > code,
+html body .content main pre:not(.mermaid) code.hljs {
+  display: block !important;
+  margin: 0 !important;
+  padding: 14px 18px !important;
+  border: 0 !important;
+  border-radius: 10px !important;
+  background: transparent !important;
+  color: var(--bn-code-fg) !important;
   font-family: var(--bn-font-mono) !important;
   font-size: calc(var(--reader-font-size) * 0.875) !important;
-  line-height: 1.55;
+  line-height: 1.58 !important;
+  overflow-x: auto !important;
+  tab-size: 4;
 }
 
+/* Docked `📄 文件：...` / `📄 File: ...` header tab bar above code cards */
+html body .content main p.bn-file-banner {
+  margin-top: 1.3em !important;
+  margin-bottom: 0 !important;
+  padding: 7px 14px !important;
+  font-size: 0.88em !important;
+  line-height: 1.45 !important;
+  color: var(--bn-banner-fg) !important;
+  background: var(--bn-banner-bg) !important;
+  border: 1px solid var(--bn-code-border) !important;
+  border-bottom: 0 !important;
+  border-radius: 10px 10px 0 0 !important;
+}
+
+html body .content main p.bn-file-banner strong {
+  font-weight: 600;
+}
+
+html body .content main p.bn-file-banner + pre:has(> pre) {
+  margin-top: 0 !important;
+}
+
+html body .content main p.bn-file-banner + pre:not(:has(> pre)):not(.mermaid),
+html body .content main p.bn-file-banner + pre:has(> pre) > pre.playground {
+  margin-top: 0 !important;
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+html body .content main p.bn-file-banner + pre:not(:has(> pre)):not(.mermaid) > code,
+html body .content main p.bn-file-banner + pre:has(> pre) > pre.playground > code {
+  border-top-left-radius: 0 !important;
+  border-top-right-radius: 0 !important;
+}
+
+/* Top-right `👁️` (toggle hidden lines) & `📋` (copy) buttons */
+html body .content main pre > .buttons {
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+}
+
+html body .content main pre:has(> code > .boring) > .buttons {
+  visibility: visible;
+  opacity: 0.82;
+}
+
+html body .content main pre:hover > .buttons {
+  visibility: visible;
+  opacity: 1;
+}
+
+html body .content main pre > .buttons button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  min-width: 28px;
+  margin: 0;
+  padding: 0 7px;
+  font-size: 14px;
+  border-radius: 6px;
+  border: 1px solid var(--bn-code-border);
+  background: var(--bn-code-bg);
+  color: var(--bn-banner-fg);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+html body .content main pre > .buttons button:hover {
+  border-color: var(--bn-accent);
+  color: var(--bn-accent);
+  background: var(--bn-banner-bg);
+}
+
+html body .content main pre > .buttons button.clip-button {
+  padding: 2px 5px 0 5px;
+}
+
+html body .content main pre > .buttons button.clip-button::before {
+  transform: scale(0.82);
+  display: inline-block;
+}
+
+html body .content main pre code .boring {
+  opacity: 0.68;
+}
+
+/* Syntax token colors */
+html body .content main pre code .tok-kw {
+  color: var(--tok-kw);
+  font-weight: 500;
+}
+
+html body .content main pre code .tok-type {
+  color: var(--tok-type);
+}
+
+html body .content main pre code .tok-fn {
+  color: var(--tok-fn);
+}
+
+html body .content main pre code .tok-macro,
+html body .content main pre code .tok-attr {
+  color: var(--tok-attr);
+}
+
+html body .content main pre code .tok-const {
+  color: var(--tok-const);
+}
+
+html body .content main pre code .tok-str {
+  color: var(--tok-str);
+}
+
+html body .content main pre code .tok-comment {
+  color: var(--tok-comment);
+  font-style: italic;
+}
+
+html body .content main pre code .tok-lifetime {
+  color: var(--tok-lifetime);
+}
+
+/* Crisp inline code pills across all themes */
 html body .content main p code,
 html body .content main li code,
 html body .content main td code,
@@ -166,8 +409,17 @@ html body .content main th code,
 html body .content main blockquote code {
   font-family: var(--bn-font-mono) !important;
   font-size: 0.875em;
-  padding: 0.14em 0.4em;
+  padding: 0.14em 0.42em;
   border-radius: 5px;
+  background: var(--bn-inline-code-bg) !important;
+  border: 1px solid var(--bn-inline-code-border);
+  color: var(--bn-inline-code-fg) !important;
+}
+
+html body .content main p.bn-file-banner code {
+  background: rgba(2, 132, 199, 0.11) !important;
+  border-color: rgba(2, 132, 199, 0.26) !important;
+  font-weight: 600;
 }
 
 /* Top-bar Controls: Font-Size Pill (`A- | 100% | A+`) & Bilingual Switcher (`🌐`) */
